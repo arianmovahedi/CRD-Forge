@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "crdforge-py"
+version = "0.1.0"
+description = "Interactive TUI that scaffolds Kubernetes custom-resource manifests from parsed CRD documentation"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "click>=8",
+    "PyYAML>=6",
+    "fastapi>=0.110",
+    "uvicorn>=0.27",
+]
+
+[project.optional-dependencies]
+dev = []
+
+[project.scripts]
+crdforge = "crdforge_py.cli:main"
+
+[tool.setuptools]
+packages = ["crdforge_py"]
+
+[tool.setuptools.package-data]
+crdforge_py = ["registry.json", "bundled.tar.gz", "web/*.html", "web/*.css", "web/*.js"]

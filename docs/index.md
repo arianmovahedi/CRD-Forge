@@ -1,0 +1,49 @@
+# crdforge documentation
+
+This folder documents the Python version of `crdforge`. The repository is
+self-contained: the package, docs, and Docker files all live at the root.
+
+## Guides
+
+| Document | What it covers |
+| --- | --- |
+| [Installation](installation.md) | Requirements, install, run from source, reinstall, verify |
+| [Usage](usage.md) | CLI commands, TUI screens, key bindings, docs commands, workflows |
+| [Features](features.md) | Every feature and how it works in the UI and docs site |
+| [Architecture](architecture.md) | Layers, state, data flow, screen flow, docs server |
+| [Configuration](configuration.md) | `config.toml` location, keys, defaults, validation |
+| [Docker](docker.md) | Container with the TUI browser terminal and the docs website |
+| [Development](development.md) | Source layout, how to change things, schema refresh, packaging |
+
+## Module reference
+
+| Module | Role |
+| --- | --- |
+| [`__init__.py`](modules/__init__.md) | Package version |
+| [`__main__.py`](modules/__main__.md) | `python -m crdforge_py` entry point |
+| [`cli.py`](modules/cli.md) | Click command group and subcommands |
+| [`config.py`](modules/config.md) | TOML configuration read/write/edit |
+| [`app.py`](modules/app.md) | Central application state and behavior |
+| [`schema.py`](modules/schema.md) | CRD parser and bundled registry |
+| [`emit.py`](modules/emit.md) | YAML manifest emitter and validation |
+| [`editors.py`](modules/editors.md) | Modal editors for field values |
+| [`helm.py`](modules/helm.md) | Helm chart builder and Go-template renderer |
+| [`kubectl.py`](modules/kubectl.md) | kubectl command builder state and assembly |
+| [`import.py`](modules/import.md) | Import existing manifests |
+| [`refresh.py`](modules/refresh.md) | Re-download CRD schemas (maintainer) |
+| [`render.py`](modules/render.md) | Draws every screen and modal |
+| [`tui.py`](modules/tui.md) | Event loop and shell handoff |
+| [`term.py`](modules/term.md) | Terminal screen buffer and key reader |
+| [`keys.py`](modules/keys.md) | Key identifier constants |
+| [`docdata.py`](modules/docdata.md) | Docs page model, Markdown rendering, page search |
+| [`docpages.py`](modules/docpages.md) | Documentation page content for terminal and web |
+| [`doc.py`](modules/doc.md) | Terminal documentation browser |
+| [`web.py`](modules/web.md) | FastAPI docs server, JSON API, and web UI assets |
+| [`registry.json` + `bundled.tar.gz`](modules/registry.md) | Bundled type index and schema data |
+
+## In-app documentation
+
+- `crdforge doc` opens the same pages in a two-pane terminal browser.
+- `crdforge doc --web` starts the interactive web page on port 8999
+  (`web_port` in config). Each page has a short animated terminal demo, written
+  examples, and an interactive example where it makes sense.

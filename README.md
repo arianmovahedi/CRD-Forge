@@ -1,0 +1,158 @@
+# crdforge
+
+`crdforge` is a terminal UI (TUI) and command-line tool that builds Kubernetes
+custom-resource manifests from bundled CRD schemas. You pick a resource kind,
+fill in fields in a tree, and get a clean YAML manifest. The tool also includes
+an interactive `kubectl` command builder, a Helm chart/template builder, a
+terminal documentation browser, and an interactive documentation website.
+
+This repository is the Python version of crdforge. The package lives at the
+repo root: `crdforge_py/`, `pyproject.toml`, `docs/`, and the Docker files.
+
+## Features
+
+- Browse 216 bundled CRD/native types, grouped by project.
+- Tree editor with typed fields: strings, integers, numbers, booleans, enums,
+  quantities, maps, arrays, and free-form YAML objects.
+- Live YAML render pane, search, required-field warnings, and comment toggle.
+- Open and edit existing manifests, including multi-document files.
+- Queue several documents and generate a multi-document manifest with `---`.
+- Interactive `kubectl` command builder with copy and run actions.
+- Helm chart builder: `Chart.yaml`, `values.yaml`, release values, `.tpl`
+  files, per-document templates, raw template editing, autocomplete, and a live
+  rendered preview.
+- TOML configuration with a per-user file at `~/.config/crdforge/config.toml`.
+- Documentation in the terminal: `crdforge doc` shows one page per command,
+  screen, key, editor, config option, and module.
+- Interactive documentation website: `crdforge doc --web` starts a local
+  FastAPI server on port 8999 (set `web_port` in config). It has TUI-style
+  pages, short animated terminal demos, and live interactive examples backed by
+  the real schemas, emitter, and Helm renderer.
+- Docker image with the TUI in a browser terminal (ttyd, port 7681) and the
+  docs website on another port (8999).
+- Maintainer command to re-download the bundled schemas (`crdforge refresh`).
+
+## Install
+
+Requires Python 3.9+ on a Unix-like terminal (Linux or macOS). Runtime
+dependencies: `click`, `PyYAML`, `fastapi`, and `uvicorn`.
+
+```sh
+pip3 install --break-system-packages .
+```
+
+For local development (reinstall the current tree without touching deps):
+
+```sh
+pip3 install --force-reinstall --no-deps --break-system-packages .
+```
+
+Run from source without installing:
+
+```sh
+PYTHONPATH=. python3 -m crdforge_py --help
+```
+
+## Quick start
+
+```sh
+crdforge                 # open the TUI menu
+crdforge edit db.yaml    # open an existing manifest in the TUI
+crdforge doc             # read the docs in the terminal
+crdforge doc --web       # open the interactive docs website on port 8999
+crdforge config          # print the active TOML configuration
+crdforge config edit     # open config.toml in your editor
+crdforge helm init .     # create an empty Helm chart directory
+```
+
+In the TUI, pick a resource kind, move with the arrow keys, press Enter to edit
+a value, and press `g` to generate and save the manifest.
+
+## Docker
+
+Build the image from the repository root:
+
+```sh
+docker build -t crdforge .
+docker run --rm -p 7681:7681 -p 8999:8999 crdforge
+```
+
+Then open:
+
+| URL | What you get |
+| --- | --- |
+| `http://localhost:7681/` | A terminal in the browser running `crdforge` |
+| `http://localhost:8999/` | The interactive documentation website |
+
+Change the ports with `CRDFORGE_TUI_PORT` and `CRDFORGE_WEB_PORT`. Mount a host
+folder to `/work` to keep generated manifests and charts. See
+[`docs/docker.md`](docs/docker.md).
+
+## Configuration
+
+`crdforge config` prints the active settings and the file path. `crdforge
+config edit` creates and opens `~/.config/crdforge/config.toml`. Keys: `indent`,
+`save_dir`, `helm_dir`, `comments`, `wrap`, `refresh_dir`, and `web_port`.
+
+## Documentation
+
+Start at [`docs/index.md`](docs/index.md). It links the architecture overview,
+usage guide, feature list, configuration reference, Docker guide, development
+notes, and one page per module in [`docs/modules/`](docs/modules/README.md).
+
+The same content is available in the app:
+
+- `crdforge doc` — terminal browser with search. Press `w` to open the web
+  version.
+- `crdforge doc --web` — interactive web page on port 8999 (`--port`, `--host`,
+  `--no-open`).
+
+## Layout
+
+```text
+.
+├── pyproject.toml          package metadata and console script entry
+├── README.md               this file
+├── Dockerfile              container with ttyd and the docs server
+├── docker-entrypoint.sh    starts the docs server and ttyd
+├── docker-compose.yml      optional Compose service
+├── .gitignore              Python/build ignores
+├── .dockerignore           keeps build output out of the image
+├── docs/                   documentation guides and module pages
+└── crdforge_py/
+    ├── __init__.py         package version
+    ├── __main__.py         python -m crdforge_py entry
+    ├── cli.py              Click commands (TUI, edit, refresh, helm, config, doc)
+    ├── config.py           config.toml handling
+    ├── app.py              application state and screen logic
+    ├── editors.py          modal value editors
+    ├── emit.py             YAML emitter and validation
+    ├── helm.py             Helm chart builder and template renderer
+    ├── kubectl.py          kubectl command builder state
+    ├── import.py           manifest import
+    ├── refresh.py          schema downloader (maintainer)
+    ├── render.py           screen drawing
+    ├── tui.py              terminal event loop
+    ├── term.py             raw terminal screen and key reader
+    ├── keys.py             shared key names
+    ├── schema.py           CRD data model and parser
+    ├── docdata.py          docs page model, Markdown rendering, page search
+    ├── docpages.py         all documentation page content
+    ├── doc.py              terminal docs browser
+    ├── web.py              FastAPI docs server and JSON API
+    ├── web/                HTML, CSS, and JS for the docs web page
+    ├── registry.json       index of bundled types
+    └── bundled.tar.gz      bundled CRD YAML files
+```
+
+## Notes and limits
+
+- The terminal layer uses `termios`, `tty`, `fcntl`, and `select`. It works on
+  Linux and macOS, not on native Windows. The Docker guide gives a browser
+  terminal option.
+- The Helm template engine is a small built-in renderer. It supports common
+  Helm functions and control flow, not the full Go `text/template` language.
+- `crdforge refresh` writes CRD YAML files from the network. It is a
+  maintainer tool; you must rebuild and reinstall the package afterwards.
+- The docs website binds to `127.0.0.1` by default. Use `--host 0.0.0.0` only
+  when you want other machines or a Docker port mapping to reach it.

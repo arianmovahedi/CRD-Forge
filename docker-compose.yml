@@ -1,0 +1,14 @@
+services:
+  crdforge:
+    build: .
+    image: crdforge
+    ports:
+      - "7681:7681"   # crdforge TUI in the browser terminal (ttyd)
+      - "8999:8999"   # interactive docs page (crdforge doc --web)
+    environment:
+      CRDFORGE_TUI_PORT: "7681"
+      CRDFORGE_WEB_PORT: "8999"
+    volumes:
+      - ./out:/work
+    stdin_open: true
+    tty: true

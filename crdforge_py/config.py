@@ -1,0 +1,210 @@
+"""User configuration for crdforge: reading, writing and editing config.toml."""
+from __future__ import annotations
+
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+
+from . import emit
+
+APP_NAME = "crdforge"
+FILE_NAME = "config.toml"
+
+DEFAULTS = {
+    "indent": 2,
+    "save_dir": ".",
+    "helm_dir": "helm-chart",
+    "comments": True,
+    "wrap": 78,
+    "refresh_dir": "src/bundled",
+    "web_port": 8999,
+}
+
+# key -> (type, min, max, description)
+DOCS = {
+    "indent": ("int", 1, 16, "spaces per indentation level (YAML output and editor Tab)"),
+    "save_dir": ("str", None, None,
+                 "directory for generated manifests ('.' = current directory)"),
+    "helm_dir": ("str", None, None,
+                 "directory/name of the generated Helm chart"),
+    "comments": ("bool", None, None,
+                 "include CRD documentation comments in generated manifests"),
+    "wrap": ("int", 20, 500, "wrap width for comment and description text"),
+    "refresh_dir": ("str", None, None,
+                    "default output directory for 'crdforge refresh'"),
+    "web_port": ("int", 1024, 65535,
+                 "port for 'crdforge doc --web' (the local docs web page)"),
+}
+
+_current = dict(DEFAULTS)
+
+
+class ConfigError(Exception):
+    pass
+
+
+def config_path() -> str:
+    override = os.environ.get("CRDFORGE_CONFIG")
+    if override:
+        return os.path.expanduser(override)
+    return os.path.join(os.path.expanduser("~"), ".config", APP_NAME, FILE_NAME)
+
+
+def _toml_str(s: str) -> str:
+    import json
+    return json.dumps(s)
+
+
+def _toml_value(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    return _toml_str(str(v))
+
+
+def dump(cfg: dict | None = None) -> str:
+    """Render the configuration as TOML, with comments."""
+    if cfg is None:
+        cfg = dict(_current)
+    lines = ["# crdforge configuration file", ""]
+    for key, (kind, lo, hi, desc) in DOCS.items():
+        val = cfg.get(key, DEFAULTS[key])
+        lines.append(f"# {desc}")
+        if kind == "int" and lo is not None:
+            lines.append(f"# range: {lo}..{hi}")
+        lines.append(f"{key} = {_toml_value(val)}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def _parse(text: str) -> dict:
+    try:
+        import tomllib
+    except ImportError:  # Python < 3.11
+        return _mini_parse(text)
+    try:
+        return tomllib.loads(text)
+    except Exception as e:
+        raise ConfigError(str(e))
+
+
+def _mini_parse(text: str) -> dict:
+    """Small fallback parser for flat scalar TOML values."""
+    out = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith("["):
+            continue
+        if "#" in line:
+            line = line.split("#", 1)[0].strip()
+        if "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip().strip('"')
+        val = val.strip()
+        if val.startswith(('"', "'")) and val.endswith(('"', "'")) and len(val) >= 2:
+            out[key] = val[1:-1]
+        elif val in ("true", "false"):
+            out[key] = val == "true"
+        else:
+            try:
+                out[key] = int(val)
+            except ValueError:
+                out[key] = val
+    return out
+
+
+def _clean(raw: dict) -> dict:
+    cfg = dict(DEFAULTS)
+    for key, (kind, lo, hi, _desc) in DOCS.items():
+        if key not in raw:
+            continue
+        val = raw[key]
+        if kind == "bool":
+            if isinstance(val, bool):
+                cfg[key] = val
+        elif kind == "int":
+            if isinstance(val, int) and not isinstance(val, bool):
+                if lo is not None and (val < lo or val > hi):
+                    val = min(max(val, lo), hi)
+                cfg[key] = val
+        else:
+            if isinstance(val, str) and val != "":
+                cfg[key] = val
+    return cfg
+
+
+def load() -> dict:
+    """Read config.toml, merge with defaults, validate and apply it."""
+    global _current
+    path = config_path()
+    raw = {}
+    if os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+        except OSError as e:
+            raise ConfigError(str(e))
+        raw = _parse(text)
+    cfg = _clean(raw)
+    _current = cfg
+    emit.set_format(indent=cfg["indent"], wrap=cfg["wrap"])
+    return cfg
+
+
+def load_safe() -> dict:
+    try:
+        return load()
+    except ConfigError:
+        global _current
+        _current = dict(DEFAULTS)
+        emit.set_format(indent=DEFAULTS["indent"], wrap=DEFAULTS["wrap"])
+        return dict(_current)
+
+
+def get(key: str):
+    return _current.get(key, DEFAULTS[key])
+
+
+def ensure_file() -> str:
+    """Create config.toml with defaults if it does not exist yet."""
+    path = config_path()
+    if not os.path.exists(path):
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(dump(dict(DEFAULTS)))
+        except OSError as e:
+            raise ConfigError(str(e))
+    return path
+
+
+def edit() -> None:
+    """Open config.toml in the user's editor, creating it first if needed."""
+    path = ensure_file()
+    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+    if editor:
+        cmd = shlex.split(editor) + [path]
+    else:
+        if sys.platform == "win32":
+            cmd = ["notepad", path]
+        else:
+            cmd = None
+            for cand in ("nano", "vi", "vim"):
+                exe = shutil.which(cand)
+                if exe:
+                    cmd = [exe, path]
+                    break
+            if cmd is None:
+                cmd = ["vi", path]
+    try:
+        subprocess.call(cmd)
+    except OSError as e:
+        raise ConfigError(f"could not start editor: {e}")
+    try:
+        load()
+    except ConfigError as e:
+        raise ConfigError(f"config.toml has an error: {e}")

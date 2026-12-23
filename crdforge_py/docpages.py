@@ -1,0 +1,3336 @@
+"""Documentation page content for `crdforge doc` and `crdforge doc --web`.
+
+Each entry is a tuple passed to `docdata.page`:
+(id, category, title, summary, body, demo, widget)
+"""
+from .docdata import (config_widget, demo, helm_widget, kubectl_widget,
+                      search_widget, tui)
+
+RAW_PAGES = []
+
+# ===========================================================================
+# Start here
+# ===========================================================================
+
+RAW_PAGES += [
+    (
+        "overview", "Start here", "Overview",
+        "What crdforge does and how to read these docs.",
+        """
+        # crdforge
+
+        crdforge is a terminal tool that builds Kubernetes custom-resource
+        manifests from CRD schemas. It ships 216 bundled kinds and shows each
+        field with its type, validation, default, and documentation comment.
+
+        The workflow has four steps:
+
+        1. Pick a resource kind from the menu.
+        2. Fill in fields in the tree browser.
+        3. Check the live YAML render.
+        4. Press `g` to write the manifest file.
+
+        It also includes a `kubectl` command builder and a Helm chart builder.
+
+        ## Navigation
+
+        - `crdforge doc` opens this documentation inside the terminal.
+        - `crdforge doc --web` opens the same pages in a browser on port 8999.
+        - Each command, screen, key, editor, config key, and module has its
+          own page on both sides.
+
+        ## Documentation keys
+
+        - `↑` / `↓` pick a page in the left list.
+        - `Tab` or `→` moves focus to the page text.
+        - `↑` / `↓` / `PgUp` / `PgDn` scroll the page.
+        - `/` searches titles, summaries, and page text.
+        - `w` opens the web version.
+        - `q` quits.
+        """,
+        demo("Opening the docs and reading a page", [
+            ("$ ", ["$ crdforge doc", ""]),
+            ("↓", [
+                "┌ crdforge docs ─────────────────────────────────┐",
+                "│ Start here                                     │",
+                "▸ Overview                                       │",
+                "  Installation                                   │",
+                "  The TUI tour                                   │",
+                "│ CLI commands                                   │",
+                "  crdforge                                       │",
+            ]),
+            ("Tab", [
+                "▸ Overview                                       │",
+                "  crdforge is a terminal tool that builds        │",
+                "  Kubernetes custom-resource manifests from CRD  │",
+                "  schemas.                                       │",
+                "  ↑↓ scroll · Tab list · / search · w web · q quit│",
+            ]),
+        ]),
+        tui(),
+    ),
+    (
+        "install", "Start here", "Installation",
+        "Install, upgrade, and remove the Python version.",
+        """
+        ## Requirements
+
+        - Python 3.9 or newer on macOS or Linux.
+        - `pip3` (or `pip`).
+        - A terminal with 256 colors for the TUI.
+
+        ## Install from the repository root
+
+        ```sh
+        pip3 install --break-system-packages .
+        ```
+
+        For a reinstall during development:
+
+        ```sh
+        pip3 install --force-reinstall --no-deps --break-system-packages .
+        ```
+
+        The `--break-system-packages` flag is needed on systems where the
+        system Python is marked externally managed, such as Homebrew.
+
+        ## Check the install
+
+        ```sh
+        crdforge --version
+        crdforge --help
+        crdforge doc
+        ```
+
+        ## Dependencies
+
+        - `click` for the command line.
+        - `PyYAML` for schema and values parsing.
+        - `fastapi` and `uvicorn` for `crdforge doc --web`.
+
+        ## Uninstall
+
+        ```sh
+        pip3 uninstall crdforge-py
+        ```
+
+        ## Docker
+
+        See the `Docker` page for a container with the TUI and docs on two
+        ports.
+        """,
+        demo("Installing from source", [
+            ("$ ", ["$ cd python", ""]),
+            ("$ ", ["$ pip3 install --reinstall --no-deps .",
+                    "Successfully installed crdforge-py-0.1.0"]),
+            ("$ ", ["$ crdforge --version", "crdforge 0.1.0"]),
+        ]),
+        None,
+    ),
+    (
+        "docker", "Start here", "Docker",
+        "Run the TUI in a browser terminal and the docs on two ports.",
+        """
+        ## Build the image
+
+        From the repository root:
+
+        ```sh
+        docker build -t crdforge .
+        ```
+
+        ## Run the container
+
+        ```sh
+        docker run --rm -p 7681:7681 -p 8999:8999 crdforge
+        ```
+
+        ## Open the two web pages
+
+        | URL | What you get |
+        | --- | --- |
+        | `http://localhost:7681/` | A terminal in the browser running `crdforge` |
+        | `http://localhost:8999/` | The interactive documentation page |
+
+        The terminal page uses ttyd. You type, use arrow keys, and press `g`
+        to generate files inside the container. The docs page is the same
+        `crdforge doc --web` site.
+
+        ## Change the ports
+
+        ```sh
+        docker run --rm -e CRDFORGE_TUI_PORT=8080 -e CRDFORGE_WEB_PORT=9000 \\
+          -p 8080:8080 -p 9000:9000 crdforge
+        ```
+
+        | Variable | Default | Meaning |
+        | --- | --- | --- |
+        | `CRDFORGE_TUI_PORT` | `7681` | ttyd web terminal port |
+        | `CRDFORGE_WEB_PORT` | `8999` | docs web page port |
+
+        ## Keep generated files
+
+        The container starts in `/work`. Mount a folder there:
+
+        ```sh
+        docker run --rm -p 7681:7681 -p 8999:8999 -v "$PWD/out:/work" crdforge
+        ```
+
+        ## Without Docker
+
+        Install and run the two commands yourself:
+
+        ```sh
+        crdforge doc --web --host 0.0.0.0 --port 8999 --no-open &
+        ttyd -W -p 7681 crdforge
+        ```
+        """,
+        demo("Running the container", [
+            ("$ ", [
+                "$ docker build -t crdforge .",
+                "$ docker run --rm -p 7681:7681 -p 8999:8999 crdforge",
+                "crdforge TUI:  http://localhost:7681/",
+                "crdforge docs: http://localhost:8999/",
+            ]),
+            ("", [
+                "browser :7681  → terminal running crdforge",
+                "  crdforge · menu",
+                "  ▸ CloudNativePG",
+                "  ↑↓ select · Enter open · / search",
+                "browser :8999  → interactive docs web page",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "tour", "Start here", "The TUI tour",
+        "How the screens connect and how to move around.",
+        """
+        ## The screens
+
+        | Screen | How to reach it | Purpose |
+        | --- | --- | --- |
+        | Menu | start, `Esc` from a screen | pick a section, kind, or tool |
+        | Browser | `Enter` on a kind | edit fields of one document |
+        | Generate | `g` in the browser | review YAML and save path |
+        | Done | `Enter` on Generate | confirm the written file |
+        | Kubectl | menu: `kubectl command builder` | build a `kubectl` command |
+        | Helm | menu: `helm chart builder` | edit templates and write a chart |
+
+        The header shows the current screen. The footer always shows the keys
+        that work on that screen.
+
+        ## Moving around
+
+        - `↑` / `↓` move the selection on every screen.
+        - `Enter` opens or edits the selected item.
+        - `Esc` goes back one level. At the top menu it quits.
+        - `/` searches on the menu and in the browser.
+        - `q` quits from most screens.
+
+        ## Layout
+
+        Press `f` to switch between the wide and centered layout. The wide
+        layout uses the full terminal width for the right pane.
+
+        > Tip: start with a small kind such as `Cluster` or `Deployment`.
+        """,
+        demo("Walking from the menu into a kind", [
+            ("", [
+                " crdforge · menu                                  ",
+                " ▸ CloudNativePG                                  ",
+                "   HashiCorp Vault                                ",
+                "   Native Kubernetes                              ",
+                "   kubectl command builder                        ",
+                "   helm chart builder                             ",
+                " ↑↓ select · Enter open · / search · f layout     ",
+            ]),
+            ("Enter", [
+                " crdforge · CloudNativePG                         ",
+                " ▸ Cluster          PostgreSQL cluster            ",
+                "   Backup           backup to object storage      ",
+                "   Pooler           connection pooler             ",
+                " esc: back · / search kinds · q quit              ",
+            ]),
+            ("Enter", [
+                " crdforge · Cluster          v: help  c: comments ",
+                " ▾ metadata metadata                              ",
+                "   ▸ name       string (required)                 ",
+                " ▾ spec                                           ",
+                "   ▸ instances  integer                           ",
+                "   ▸ imageName  string                            ",
+                " ↑↓ move · Enter edit · g gen · q quit            ",
+            ]),
+        ]),
+        tui(),
+    ),
+    (
+        "workflow", "Start here", "Build your first manifest",
+        "A short end-to-end example from the menu to a written YAML file.",
+        """
+        ## Steps
+
+        1. Run `crdforge`.
+        2. Open `CloudNativePG`, then pick `Cluster`.
+        3. Press `Enter` on `metadata → name` and type `db`.
+        4. Open `spec` and set `instances` to `3`.
+        5. Press `v` until the right pane shows the live YAML.
+        6. Press `g` to open the Generate screen.
+        7. Press `Enter` to write `db.yaml` in the current directory.
+
+        ## Result
+
+        ```yaml
+        apiVersion: postgresql.cnpg.io/v1
+        kind: Cluster
+        metadata:
+          name: db
+        spec:
+          instances: 3
+        ```
+
+        ## Where the file goes
+
+        The default path is `save_dir` from config plus the file name. With
+        `save_dir = "."` the file is written in the current directory. You can
+        edit the path on the Generate screen before you press `Enter`.
+
+        ## Next steps
+
+        - Open `spec.storage.size` to set a volume size.
+        - Press `o` to start a second document.
+        - Press `g` again to write all documents separated by `---`.
+        """,
+        demo("Building and writing a Cluster", [
+            ("Enter", [
+                " crdforge · Cluster          v: yaml            ",
+                " ▾ metadata                                     ",
+                "   ▸ name       db                              ",
+                " ▾ spec                                         ",
+                "   ▸ instances  3                               ",
+                " ↑↓ move · Enter edit · v view · g gen          ",
+            ]),
+            ("g", [
+                " crdforge · Generate                            ",
+                " apiVersion: postgresql.cnpg.io/v1              ",
+                " kind: Cluster                                  ",
+                " metadata:                                      ",
+                "   name: db                                      ",
+                " spec:                                          ",
+                "   instances: 3                                 ",
+                " path: db.yaml   Enter: write · Esc: back       ",
+            ]),
+            ("Enter", [
+                " crdforge · Done                                ",
+                " wrote db.yaml                                  ",
+                " r: back to browser · q: quit                   ",
+            ]),
+        ]),
+        tui(preset={"metadata": {"name": "db"}, "spec": {"instances": 3}}),
+    ),
+]
+
+# ===========================================================================
+# CLI commands
+# ===========================================================================
+
+RAW_PAGES += [
+    (
+        "cmd-crdforge", "CLI commands", "crdforge",
+        "Start the interactive TUI.",
+        """
+        ## Usage
+
+        ```sh
+        crdforge
+        ```
+
+        With no subcommand, crdforge loads the config and starts the main menu.
+
+        ## What it does
+
+        - Reads `~/.config/crdforge/config.toml` if it exists.
+        - Applies `indent`, `wrap`, `comments`, `save_dir`, and `helm_dir`.
+        - Opens the menu on the alternate terminal screen.
+
+        ## Notes
+
+        - `crdforge --help` lists all commands.
+        - `crdforge --version` prints the version.
+        - `Ctrl+C` works as a safe quit from any screen.
+        """,
+        demo("Starting the app", [
+            ("$ ", ["$ crdforge", ""]),
+            ("", [
+                " crdforge · menu                                  ",
+                " ▸ CloudNativePG                                  ",
+                "   HashiCorp Vault                                ",
+                "   ArgoCD                                         ",
+                "   Native Kubernetes                              ",
+                "   kubectl command builder                        ",
+                "   helm chart builder                             ",
+            ]),
+        ]),
+        tui(),
+    ),
+    (
+        "cmd-edit", "CLI commands", "crdforge edit",
+        "Open an existing manifest in the TUI and write back to the same file.",
+        """
+        ## Usage
+
+        ```sh
+        crdforge edit FILE
+        ```
+
+        `FILE` is a path to a YAML manifest or a multi-document YAML file.
+
+        ## Behavior
+
+        - Parses every YAML document in the file.
+        - Matches `apiVersion` and `kind` against the bundled registry.
+        - Drops `apiVersion`, `kind`, and `status`.
+        - Loads the other fields into the browser.
+        - Writes back to the same path on the Generate screen.
+
+        For a multi-document file, earlier documents go to the queue. Press
+        `s` in the browser to switch between them.
+
+        Fields that are not in the schema are kept and emitted with a note
+        comment.
+
+        ## Example
+
+        ```sh
+        crdforge edit db.yaml
+        crdforge edit multi.yaml
+        ```
+
+        ## Error cases
+
+        A malformed file or an unknown kind stops the import. The footer shows
+        the error and lists supported kinds.
+        """,
+        demo("Editing an existing manifest", [
+            ("$ ", ["$ crdforge edit db.yaml"]),
+            ("", [
+                " crdforge · Cluster          v: help            ",
+                " ▾ metadata                                     ",
+                "   ▸ name       db                              ",
+                " ▾ spec                                         ",
+                "   ▸ instances  3                               ",
+                " path: db.yaml        (loaded from file)        ",
+                " ↑↓ move · Enter edit · g gen · q quit          ",
+            ]),
+            ("g", [
+                " crdforge · Generate                            ",
+                " metadata:                                      ",
+                "   name: db                                      ",
+                " spec:                                          ",
+                "   instances: 3                                 ",
+                " path: db.yaml   Enter: write · Esc: back       ",
+            ]),
+        ]),
+        tui(preset={"metadata": {"name": "db"}, "spec": {"instances": 3}}),
+    ),
+    (
+        "cmd-refresh", "CLI commands", "crdforge refresh",
+        "Download new CRD schemas for maintainers.",
+        """
+        ## Usage
+
+        ```sh
+        crdforge refresh
+        crdforge refresh --out DIR
+        ```
+
+        Without `--out`, the command uses `refresh_dir` from config. The
+        default is `src/bundled`.
+
+        ## What it does
+
+        - Downloads the CRD files listed in `refresh.py`.
+        - Splits the Rook bundle into one file per CRD.
+        - Expands native Kubernetes OpenAPI definitions from the swagger spec.
+        - Writes the YAML files into the output folder.
+
+        ## Notes
+
+        `refresh` does not rebuild `registry.json` or `bundled.tar.gz`. Those
+        are packaged by hand. See the "Modify crdforge" pages.
+
+        > This is a maintainer task. Normal users do not need it.
+        """,
+        demo("Refreshing the bundled schemas", [
+            ("$ ", ["$ crdforge refresh --out src/bundled"]),
+            ("", [
+                "downloading CloudNativePG CRDs…",
+                "downloading cert-manager CRDs…",
+                "downloading Kyverno CRDs…",
+                "expanding native Kubernetes kinds…",
+                "wrote 216 files to src/bundled",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "cmd-helm-init", "CLI commands", "crdforge helm init",
+        "Create an empty Helm chart folder with the standard layout.",
+        """
+        ## Usage
+
+        ```sh
+        crdforge helm init [OUT] [--name NAME]
+        ```
+
+        | Argument | Default | Meaning |
+        | --- | --- | --- |
+        | `OUT` | `.` | Parent folder for the chart |
+        | `NAME` | `crdforge-chart` | Chart folder and `Chart.yaml` name |
+
+        The command writes to `OUT/NAME`.
+
+        ## Files created
+
+        ```text
+        <OUT>/<NAME>/
+        ├── .helmignore
+        ├── Chart.yaml
+        ├── values.yaml
+        ├── charts/
+        └── templates/
+            ├── NOTES.txt
+            ├── _helpers.tpl
+            └── tests/test-connection.yaml
+        ```
+
+        Existing files are never overwritten.
+
+        ## Example
+
+        ```sh
+        crdforge helm init ./out --name my-chart
+        ```
+        """,
+        demo("Creating a chart folder", [
+            ("$ ", ["$ crdforge helm init ./out --name my-chart",
+                    "created out/my-chart"]),
+            ("$ ", ["$ find out/my-chart -type f",
+                    "out/my-chart/Chart.yaml",
+                    "out/my-chart/values.yaml",
+                    "out/my-chart/templates/NOTES.txt",
+                    "out/my-chart/templates/_helpers.tpl"]),
+        ]),
+        helm_widget(
+            template="apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ .Release.Name }}-demo\ndata:\n  replicas: {{ .Values.replicas | quote }}",
+            values="replicas: 2\nimage: nginx:latest\n",
+            focus="template",
+        ),
+    ),
+    (
+        "cmd-config", "CLI commands", "crdforge config",
+        "Print the config file path and the effective TOML.",
+        """
+        ## Usage
+
+        ```sh
+        crdforge config
+        ```
+
+        The output starts with `# config file: <path>` and then prints the
+        effective config as commented TOML. Missing keys show their default.
+
+        `crdforge config` does not create the file. Use `crdforge config edit`
+        to create and open it.
+
+        ## Example output
+
+        ```toml
+        # config file: /home/me/.config/crdforge/config.toml
+        indent = 2
+        save_dir = "."
+        helm_dir = "helm-chart"
+        comments = true
+        wrap = 78
+        refresh_dir = "src/bundled"
+        web_port = 8999
+        ```
+
+        If the file has a TOML error, the command prints the error to stderr
+        and shows the defaults.
+        """,
+        demo("Viewing the config", [
+            ("$ ", ["$ crdforge config",
+                    "# config file: ~/.config/crdforge/config.toml",
+                    "indent = 2",
+                    "save_dir = \".\"",
+                    "helm_dir = \"helm-chart\"",
+                    "comments = true",
+                    "web_port = 8999"]),
+        ]),
+        config_widget(),
+    ),
+    (
+        "cmd-config-edit", "CLI commands", "crdforge config edit",
+        "Create and edit config.toml in your editor, then check it.",
+        """
+        ## Usage
+
+        ```sh
+        crdforge config edit
+        ```
+
+        ## What it does
+
+        1. Creates `~/.config/crdforge/config.toml` with comments and defaults
+           if it does not exist.
+        2. Opens it in `$VISUAL`, then `$EDITOR`, then the first available of
+           `nano`, `vi`, or `vim` (`notepad` on Windows).
+        3. Loads the file again after the editor closes.
+        4. Reports a TOML error if the file is invalid.
+
+        ## Example
+
+        ```sh
+        crdforge config edit
+        # change indent = 4 and save
+        crdforge config
+        ```
+
+        ## Config location
+
+        Each user has their own file:
+
+        ```text
+        ~/.config/crdforge/config.toml
+        ```
+
+        Set `CRDFORGE_CONFIG` to test with a different file.
+        """,
+        demo("Changing indent with the editor", [
+            ("$ ", ["$ crdforge config edit"]),
+            ("", [
+                "# crdforge configuration file",
+                "",
+                "# spaces per indentation level",
+                "indent = 2              ← change to 4",
+                "",
+                "save_dir = \".\"",
+            ]),
+            ("$ ", ["saved ~/.config/crdforge/config.toml",
+                    "$ crdforge config | grep indent",
+                    "indent = 4"]),
+        ]),
+        config_widget("indent"),
+    ),
+    (
+        "cmd-doc", "CLI commands", "crdforge doc",
+        "Open the interactive documentation in the terminal.",
+        """
+        ## Usage
+
+        ```sh
+        crdforge doc
+        ```
+
+        ## What you get
+
+        - A left list of categories and pages.
+        - A right pane with the full page text.
+        - Each command, screen, key, editor, config key, and module has its
+          own page.
+
+        ## Keys
+
+        | Key | Action |
+        | --- | --- |
+        | `↑` / `↓` | Move in the page list (or scroll text when focused) |
+        | `→` / `Tab` | Focus the page text |
+        | `←` | Focus the page list |
+        | `PgUp` / `PgDn`, `Home` / `End` | Scroll the page text |
+        | `/` | Search all pages |
+        | `Enter` | Open selected page and focus text |
+        | `w` | Open the web version (`--web`) |
+        | `q` | Quit |
+
+        ## Plain output
+
+        When stdout is not a terminal, `crdforge doc` prints the overview page
+        as plain text. This is useful in scripts and pipes.
+
+        ```sh
+        crdforge doc | less
+        ```
+        """,
+        demo("Using the terminal docs", [
+            ("$ ", ["$ crdforge doc"]),
+            ("/", [
+                "┌ crdforge docs ───── search: helm ────────────┐",
+                "│ Helm builder                                   │",
+                "▸ helm raw template (t)                         │",
+                "  helm values, chart, release (H C R)           │",
+                "  helm write chart (g)                          │",
+                "└────────────────────────────────────────────────┘",
+            ]),
+            ("Enter", [
+                "┌ helm raw template (t) ────────────────────────┐",
+                "│ Press t in the browser while Helm mode is on.  │",
+                "│ Edit the raw template for this document.       │",
+                "│ Enter: new line · Tab: indent · Ctrl+S: save   │",
+                "│ ↑↓ scroll · Tab list · / search · q quit       │",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "cmd-doc-web", "CLI commands", "crdforge doc --web",
+        "Start the local docs website on port 8999 and open it.",
+        """
+        ## Usage
+
+        ```sh
+        crdforge doc --web
+        crdforge doc --web --port 9001
+        crdforge doc --web --no-open
+        crdforge doc --web --host 0.0.0.0
+        ```
+
+        ## What it does
+
+        - Starts a FastAPI server on `127.0.0.1` by default.
+        - Uses `web_port` from config. The default is `8999`.
+        - Opens `http://127.0.0.1:<port>/` in the default browser unless
+          `--no-open` is given.
+
+        ## Options
+
+        | Option | Meaning |
+        | --- | --- |
+        | `--port N` | Override `web_port` for this run |
+        | `--host HOST` | Bind address (default `127.0.0.1`; use `0.0.0.0` in Docker) |
+        | `--no-open` | Print the URL but do not open a browser |
+
+        ## Set the port in config
+
+        ```toml
+        web_port = 8999
+        ```
+
+        ## Stop the server
+
+        Press `Ctrl+C` in the terminal that runs the server.
+
+        ## What is on the page
+
+        - A left menu with the same categories as `crdforge doc`.
+        - A TUI-style terminal window.
+        - Animated short demos for each page.
+        - Interactive examples: mini TUI, config editor, kubectl builder,
+          Helm template playground, and kind search.
+        """,
+        demo("Starting the web docs", [
+            ("$ ", ["$ crdforge doc --web",
+                    "crdforge docs: http://127.0.0.1:8999/",
+                    "press Ctrl+C to stop"]),
+            ("", [
+                "browser opens:                                  ",
+                "┌ crdforge docs ─────────────── web ───────────┐",
+                "│ Start here     │  Overview                   │",
+                "│ ▸ Overview     │  crdforge is a terminal     │",
+                "│ CLI commands   │  tool that builds …         │",
+                "│ Config         │  ▶ animated demo            │",
+                "│ Modify         │  Try it: [mini TUI]         │",
+            ]),
+            ("Ctrl+C", ["crdforge docs stopped"]),
+        ]),
+        None,
+    ),
+    (
+        "cmd-help", "CLI commands", "Help and version flags",
+        "List commands and print the version.",
+        """
+        ## Usage
+
+        ```sh
+        crdforge --help
+        crdforge --version
+        crdforge COMMAND --help
+        ```
+
+        ## Commands
+
+        | Command | Purpose |
+        | --- | --- |
+        | `crdforge` | Open the TUI |
+        | `crdforge edit FILE` | Edit an existing manifest |
+        | `crdforge refresh [--out DIR]` | Download CRD schemas |
+        | `crdforge helm init [OUT] [--name NAME]` | Create a chart folder |
+        | `crdforge config [edit]` | Show or edit the config |
+        | `crdforge doc [--web] [--port N]` | Read the docs |
+
+        ## Examples
+
+        ```sh
+        crdforge helm --help
+        crdforge doc --help
+        crdforge config --help
+        ```
+        """,
+        demo("Reading help", [
+            ("$ ", ["$ crdforge --help",
+                    "Usage: crdforge [OPTIONS] COMMAND [ARGS]...",
+                    "",
+                    "  Interactive TUI that builds Kubernetes custom-resource",
+                    "  manifests from CRD schemas.",
+                    "",
+                    "Commands:",
+                    "  config  Show or edit the crdforge configuration",
+                    "  doc     Browse the crdforge documentation"]),
+        ]),
+        None,
+    ),
+]
+
+# ===========================================================================
+# TUI screens
+# ===========================================================================
+
+RAW_PAGES += [
+    (
+        "screen-menu", "TUI screens", "Menu screen",
+        "The start screen: sections, kinds, and tools.",
+        """
+        ## Layout
+
+        - Top-level rows are sections such as `CloudNativePG` and `Native
+          Kubernetes`, plus `kubectl command builder` and `helm chart builder`.
+        - `Enter` on a section lists its kinds.
+        - `Enter` on a kind opens the browser.
+        - `Enter` on a tool opens that tool.
+
+        ## Keys
+
+        | Key | Action |
+        | --- | --- |
+        | `↑` / `↓` | Move selection |
+        | `Enter` | Open section, kind, or tool |
+        | `/` | Search all kinds and tools |
+        | `s` | Open the queued-document picker |
+        | `f` | Toggle wide and centered layout |
+        | `Esc` | Leave a section, or quit at the top level |
+        | `q` | Quit |
+
+        ## Search
+
+        Search matches labels, descriptions, API versions, and tool names. Type
+        to filter, `↑` / `↓` to pick, `Enter` to open, `Esc` to close.
+
+        ## Sections
+
+        CloudNativePG, HashiCorp Vault, ArgoCD, Argo Rollouts, Kyverno, Gateway
+        API, Capsule, KEDA, cert-manager, Prometheus Operator, Jaeger, Velero,
+        Rook Ceph, Elastic (ECK), Grafana Operator, Loki Operator, OpenTelemetry,
+        Cilium, and Native Kubernetes.
+        """,
+        demo("Choosing a kind from the menu", [
+            ("", [
+                " crdforge · menu                                  ",
+                " ▸ CloudNativePG                                  ",
+                "   HashiCorp Vault                                ",
+                "   kubectl command builder                        ",
+                "   helm chart builder                             ",
+                " ↑↓ select · Enter open · / search · q quit       ",
+            ]),
+            ("/", [
+                " search: deployment",
+                " ▸ Deployment        apps/v1                      ",
+                "   DeploymentConfig  …                            ",
+                " Enter: open · ↑↓ pick · Esc: close               ",
+            ]),
+            ("Enter", [
+                " crdforge · Deployment      v: help               ",
+                " ▾ metadata                                     ",
+                "   ▸ name       string (required)               ",
+                " ▾ spec                                         ",
+                "   ▸ replicas   integer                          ",
+            ]),
+        ]),
+        search_widget(),
+    ),
+    (
+        "screen-browser", "TUI screens", "Browser screen",
+        "The field tree where you edit one document.",
+        """
+        ## Layout
+
+        - The left pane is the field tree. Open objects and arrays show `▾`,
+          closed ones show `▸`.
+        - The right pane has four modes, cycled with `v`: field help, live YAML
+          render, hover help, and hidden.
+        - The header shows the kind and the current right-pane mode.
+        - The footer shows the keys for this screen.
+
+        ## Rows
+
+        Each row shows the field name and a short preview: a type, the current
+        value, or a count for arrays and maps. Required fields are marked when
+        empty.
+
+        ## Keys
+
+        | Key | Action |
+        | --- | --- |
+        | `↑` / `↓` | Move through rows |
+        | `Enter` / `→` | Edit a value or expand an object or array |
+        | `←` | Collapse the current branch |
+        | `/` | Search paths and schema fields |
+        | `n` | Next match |
+        | `x` | Clear the value |
+        | `d` | Delete the selected array item |
+        | `o` | Queue this document and start another |
+        | `s` | Pick a queued document |
+        | `c` | Toggle documentation comments |
+        | `v` | Cycle the right pane |
+        | `Tab` | Focus the render pane for scrolling |
+        | `f` | Toggle layout |
+        | `g` | Open Generate (or write the chart in Helm mode) |
+        | `q` | Quit |
+
+        Try the interactive mini browser below. Click a row or use the keys.
+        """,
+        demo("Editing fields in the browser", [
+            ("", [
+                " crdforge · Cluster          v: help  c: comments ",
+                " ▾ metadata metadata                             ",
+                "   ▸ name       string (required)                ",
+                " ▾ spec                                          ",
+                "   ▸ instances  integer 3                        ",
+                "   ▸ imageName  string                           ",
+                " ↑↓ move · Enter edit · v view · g gen · q quit  ",
+            ]),
+            ("Enter", [
+                " enter value for spec.instances",
+                " 3_                                             ",
+                " Enter: save · Esc: cancel                      ",
+            ]),
+            ("v", [
+                " crdforge · Cluster          v: yaml             ",
+                " apiVersion: postgresql.cnpg.io/v1              ",
+                " kind: Cluster                                  ",
+                " metadata:                                      ",
+                "   name: db                                      ",
+                " spec:                                          ",
+                "   instances: 3                                 ",
+                " Tab: scroll render · v: next view              ",
+            ]),
+        ]),
+        tui(preset={"metadata": {"name": "db"}, "spec": {"instances": 3}}),
+    ),
+    (
+        "screen-generate", "TUI screens", "Generate screen",
+        "Review the final YAML and choose where to write it.",
+        """
+        ## How to open it
+
+        Press `g` in the browser.
+
+        ## Layout
+
+        - The preview shows the complete YAML for all queued documents.
+        - The bottom line shows the editable save path.
+        - The default path is `save_dir` plus the file name:
+          - `metadata.name.yaml`, for example `db.yaml`
+          - `KIND.yaml` when no name is set
+          - `manifest.yaml` for multi-document output
+          - the original path when the document came from `crdforge edit`
+
+        ## Keys
+
+        | Key | Action |
+        | --- | --- |
+        | `Enter` | Write the file to the shown path |
+        | `c` | Toggle comments in the preview |
+        | `↑` / `↓`, `PgUp` / `PgDn` | Scroll the preview |
+        | text keys | Edit the save path |
+        | `Esc` | Back to the browser |
+
+        ## Validation
+
+        Warnings appear under the preview. Common warnings are a missing
+        `metadata.name` and missing required fields in active objects.
+        """,
+        demo("Saving from the Generate screen", [
+            ("g", [
+                " crdforge · Generate                            ",
+                " apiVersion: postgresql.cnpg.io/v1              ",
+                " kind: Cluster                                  ",
+                " metadata:                                      ",
+                "   name: db                                      ",
+                " spec:                                          ",
+                "   instances: 3                                 ",
+                " path: db.yaml   Enter: write · Esc: back       ",
+            ]),
+            ("Enter", [
+                " crdforge · Done                                ",
+                " wrote db.yaml                                  ",
+                " r: back to browser · q: quit                   ",
+            ]),
+        ]),
+        tui(screen="generate",
+            preset={"metadata": {"name": "db"}, "spec": {"instances": 3}}),
+    ),
+    (
+        "screen-done", "TUI screens", "Done screen",
+        "Confirms the written file path.",
+        """
+        ## What it shows
+
+        The `Done` screen shows `wrote <path>` after a successful write.
+
+        ## Keys
+
+        | Key | Action |
+        | --- | --- |
+        | `r` | Back to the browser |
+        | `q` / `Esc` | Quit |
+
+        ## Notes
+
+        - Files are written as UTF-8 with a trailing newline.
+        - Multi-document output joins documents with `---`.
+        - If the folder does not exist, the write fails and the error shows
+          on the Generate screen.
+        """,
+        demo("Leaving the Done screen", [
+            ("", [
+                " crdforge · Done                                ",
+                " wrote db.yaml                                  ",
+                " r: back to browser · q: quit                   ",
+            ]),
+            ("q", ["$ "]),
+        ]),
+        None,
+    ),
+    (
+        "screen-kubectl", "TUI screens", "Kubectl screen",
+        "Build a kubectl command step by step, then copy or run it.",
+        """
+        ## How to open it
+
+        Pick `kubectl command builder` in the menu.
+
+        ## Steps
+
+        1. **Action** — `get`, `describe`, `logs`, `exec`, `apply`, `delete`,
+           `edit`, `top`, `port-forward`, `scale`, `rollout status`,
+           `rollout restart`, `rollout history`, `patch`, or `custom`.
+        2. **Kind** — pick the resource kind. `apply` skips this step.
+        3. **Name** — type the resource name. `apply` skips this step.
+        4. **Flags** — toggle or edit action-specific flags.
+        5. **Extra arguments** — extra args, or the exec command.
+        6. **Review** — copy or run the command.
+        7. **Custom command** — only for `custom`.
+
+        ## Details
+
+        - The top line shows the current `kubectl` context when `kubectl` is
+          available.
+        - Apply prefills `-f` with the manifest path from the editor.
+        - Warnings flag a missing name or an empty apply file.
+        - See the "Kubectl builder" category for keys and JSONPath help.
+        """,
+        demo("Building a get command", [
+            ("Enter", [
+                " kubectl · action    context: prod                 ",
+                " ▸ get      list or fetch resources               ",
+                "   describe show details                          ",
+                "   logs     print container logs                  ",
+                "   apply    apply a manifest file                 ",
+                " ↑↓ pick · Enter open · q quit                    ",
+            ]),
+            ("Enter", [
+                " kubectl · kind                                    ",
+                " ▸ Pod                                          ",
+                "   Deployment                                   ",
+                "   Service                                      ",
+                " ↑↓ pick · Enter open · Esc back                  ",
+            ]),
+            ("c", [
+                " kubectl · review                                  ",
+                " kubectl -n prod get Pod my-pod -o wide          ",
+                " c: copy · r: run · e: flags · Esc: back          ",
+            ]),
+        ]),
+        kubectl_widget(preset={"action": "get", "kind": "Pod",
+                               "name": "my-pod", "namespace": "prod",
+                               "output": "wide"}),
+    ),
+    (
+        "screen-helm", "TUI screens", "Helm screen",
+        "Manage chart files, templates, and values in one place.",
+        """
+        ## How to open it
+
+        Pick `helm chart builder` in the menu.
+
+        ## Left list
+
+        - `values.yaml`
+        - `Chart.yaml`
+        - `Release` — release values such as name, namespace, and revision
+        - `.tpl` files from `templates/`
+        - `+ new .tpl file`
+        - One row per queued CRD document
+
+        ## Right pane
+
+        Shows the selected item. For a document, it shows the rendered template
+        with the current values, release values, chart metadata, and `.tpl`
+        definitions.
+
+        ## Keys
+
+        | Key | Action |
+        | --- | --- |
+        | `↑` / `↓` | Select a chart file |
+        | `Enter` | Edit or open the selected item |
+        | `a` | Go to the kind menu to add another CRD template |
+        | `n` | Create and open a new `.tpl` file |
+        | `d` | Delete a `.tpl` file or template |
+        | `g` | Ask for the chart directory, then write the chart |
+        | `q` / `Esc` | Back to the menu |
+
+        ## Chart folder
+
+        The folder starts from `helm_dir` in config (`helm-chart` by default).
+        `crdforge` creates the folder the first time you open the Helm screen.
+
+        See the "Helm builder" category for the template editor details.
+        """,
+        demo("Opening the Helm builder", [
+            ("Enter", [
+                " crdforge · helm chart   helm-chart              ",
+                " ▸ values.yaml                                  ",
+                "   Chart.yaml                                   ",
+                "   Release                                      ",
+                "   + new .tpl file                              ",
+                "   Cluster (0)                                  ",
+                " ↑↓ select · Enter edit · a add · g write        ",
+            ]),
+            ("Enter", [
+                " edit values.yaml                               ",
+                "replicaCount: 1                                  ",
+                "image:                                           ",
+                "  repository: nginx                              ",
+                "  tag: latest                                     ",
+                " Ctrl+S: save · Esc: cancel · Tab: indent        ",
+            ]),
+        ]),
+        helm_widget(),
+    ),
+]
+
+# ===========================================================================
+# Browser keys
+# ===========================================================================
+
+RAW_PAGES += [
+    (
+        "key-navigate", "Browser keys", "Move the cursor (↑ ↓ ← →)",
+        "Move through tree rows and open or close branches.",
+        """
+        ## Browser tree
+
+        | Key | Action |
+        | --- | --- |
+        | `↑` / `↓` | Move to the row above or below |
+        | `→` | Expand the selected object or array, or edit a value |
+        | `←` | Collapse the current branch |
+        | `Tab` | In render view, focus the render pane for scrolling |
+        | `PgUp` / `PgDn` | Scroll the render pane when focused |
+
+        When the text render pane is focused, `↑` / `↓` and `PgUp` / `PgDn`
+        scroll the YAML. `Tab` or `Esc` returns to the tree.
+
+        ## Text editors
+
+        | Key | Action |
+        | --- | --- |
+        | `←` / `→` | Move the cursor |
+        | `Home` / `End` | Start or end of the line |
+        | `↑` / `↓` | Move between lines in multi-line editors |
+        | `Backspace` / `Delete` | Remove one character |
+
+        ## List and map editors
+
+        `↑` / `↓` moves between items. `a`, `e`, and `d` add, edit, or delete
+        items.
+        """,
+        demo("Expanding and collapsing spec", [
+            ("↓", [
+                " crdforge · Cluster          v: help            ",
+                " ▾ metadata                                     ",
+                "   name       db                                ",
+                " ▸ spec                                         ",
+                " ↑↓ move · Enter edit · g gen · q quit          ",
+            ]),
+            ("→", [
+                " crdforge · Cluster          v: help            ",
+                " ▾ metadata                                     ",
+                "   name       db                                ",
+                " ▾ spec                                         ",
+                "   ▸ instances  integer                           ",
+                "   ▸ imageName  string                            ",
+            ]),
+            ("←", [
+                " crdforge · Cluster          v: help            ",
+                " ▾ metadata                                     ",
+                "   name       db                                ",
+                " ▸ spec                                         ",
+            ]),
+        ]),
+        tui(preset={"metadata": {"name": "db"}}),
+    ),
+    (
+        "key-edit-enter", "Browser keys", "Edit or expand (Enter)",
+        "Open the right editor for the selected row.",
+        """
+        ## What Enter does
+
+        The row type decides which editor opens:
+
+        | Row type | Editor |
+        | --- | --- |
+        | string, integer, number, quantity | Text input |
+        | boolean | Two-item picker: `true` / `false` |
+        | enum | Pick-list of allowed values |
+        | map | Key/value list editor |
+        | array | List editor |
+        | object with fields | Expands or collapses the branch |
+        | object without fields | Free-form YAML text editor |
+
+        `→` on an object or array expands it and moves to the first child.
+
+        ## Related keys
+
+        - `x` clears the selected value.
+        - `d` deletes the selected array item.
+        - `Esc` cancels an edit without saving.
+        """,
+        demo("Editing metadata.name and a boolean", [
+            ("Enter", [
+                " enter value for metadata.name",
+                " db_                                           ",
+                " Enter: save · Esc: cancel                     ",
+            ]),
+            ("Enter", [
+                " crdforge · Cluster          v: help            ",
+                " ▾ metadata                                     ",
+                "   ▸ name       db                              ",
+                " ▾ spec                                         ",
+                "   ▸ bootstrap  {initdb}                        ",
+            ]),
+            ("Enter", [
+                " select value for spec.bootstrap.initdb.encoding",
+                " ▸ UTF8                                        ",
+                "   LATIN1                                      ",
+                " ↑↓ pick · Enter save · Esc cancel             ",
+            ]),
+        ]),
+        tui(preset={"metadata": {"name": "db"}}, start_expanded=["spec"]),
+    ),
+    (
+        "key-search", "Browser keys", "Search fields (/) and next (n)",
+        "Find fields by path or name, and jump through the matches.",
+        """
+        ## Search in the browser
+
+        Press `/` to open the search line. Type a path or a field name, for
+        example `.spec.instances` or `instance`.
+
+        | Key | Action |
+        | --- | --- |
+        | text | Filter paths and schema fields |
+        | `Enter` | Jump to the next match and close the search |
+        | `Backspace` / `Delete` | Edit the query |
+        | `←` / `→`, `Home` / `End` | Move in the query |
+        | `Esc` | Close the search |
+
+        ## Next match
+
+        Press `n` in the browser to jump to the next match of the last search
+        without reopening the search line. The search walks the full schema
+        when no visible row matches.
+
+        ## Menu search
+
+        `/` on the menu searches kinds and tools instead. It matches labels,
+        descriptions, and API versions.
+        """,
+        demo("Searching for instances", [
+            ("/", [
+                " search: .spec.instances                        ",
+                " ↑↓ move · Enter: next match · Esc: close        ",
+            ]),
+            ("Enter", [
+                " crdforge · Cluster          v: help            ",
+                " ▾ metadata                                     ",
+                "   name       db                                ",
+                " ▾ spec                                         ",
+                " ▸ instances  integer 3                        ",
+                " n: next match · /: search · q: quit            ",
+            ]),
+            ("n", [
+                " crdforge · Cluster          v: help            ",
+                " next match: spec.instances                     ",
+            ]),
+        ]),
+        search_widget(),
+    ),
+    (
+        "key-unset", "Browser keys", "Clear a value (x)",
+        "Remove the value of the selected field.",
+        """
+        ## Usage
+
+        Select a row and press `x`. The value is removed from the document.
+
+        ## Details
+
+        - On a scalar row, `x` clears the value.
+        - On an object or array row, `x` removes the whole value.
+        - The row goes back to its type preview, for example `integer`.
+        - The change shows in the live YAML render at once.
+
+        In a text editor, clearing the input and pressing `Enter` also removes
+        the value. Empty values are not written to the manifest.
+        """,
+        demo("Clearing spec.instances", [
+            ("x", [
+                " crdforge · Cluster          v: yaml            ",
+                " spec:                                          ",
+                "   instances: 3                                 ",
+                "   imageName: ghcr.io/example/postgres:16        ",
+            ]),
+            ("x", [
+                " crdforge · Cluster          v: yaml            ",
+                " spec:                                          ",
+                "   imageName: ghcr.io/example/postgres:16        ",
+            ]),
+        ]),
+        tui(preset={"metadata": {"name": "db"},
+                  "spec": {"instances": 3}},
+            highlight="x"),
+    ),
+    (
+        "key-delete", "Browser keys", "Delete an item (d)",
+        "Delete the selected array item or list item.",
+        """
+        ## Usage
+
+        In the browser, select an expanded array item and press `d`. The item
+        is removed and the remaining items keep their order.
+
+        In a list or map editor, select an item and press `d` to remove it.
+        The item is gone from the list as soon as you press `d`; `Esc` commits
+        the list back to the document.
+
+        ## Difference from x
+
+        - `d` deletes one item inside an array.
+        - `x` clears the whole value of the selected row.
+        """,
+        demo("Deleting an array item", [
+            ("d", [
+                " crdforge · Cluster          v: yaml            ",
+                " spec:                                          ",
+                "   bootstrap:                                   ",
+                "     initdb:                                    ",
+                "       database: app                           ",
+                "       owner: app                              ",
+            ]),
+            ("", [
+                " crdforge · Cluster          v: yaml            ",
+                " spec:                                          ",
+                "   bootstrap:                                   ",
+                "     initdb:                                    ",
+                "       owner: app                              ",
+            ]),
+        ]),
+        tui(preset={"metadata": {"name": "db"}, "spec": {"bootstrap": {"initdb": {"database": "app", "owner": "app"}}}}),
+    ),
+    (
+        "key-queue", "Browser keys", "Queue a document (o)",
+        "Keep the current document and start another one.",
+        """
+        ## Usage
+
+        Press `o` in the browser. The current document goes to the queue and
+        the menu opens so you can pick another kind.
+
+        ## How queued documents work
+
+        - The queue keeps the entered values of each document.
+        - On the Generate screen, all documents are written together with
+          `---` between them.
+        - Multi-document output uses the default name `manifest.yaml`.
+        - In Helm mode, `o` stages the document and returns to the Helm screen
+          so you can add more templates.
+
+        ## Related
+
+        - `s` switches between queued documents.
+        - `crdforge edit multi.yaml` loads every document into the queue.
+        """,
+        demo("Adding a second document", [
+            ("o", [
+                " crdforge · Cluster          v: help            ",
+                " metadata.name: db  queued                     ",
+                " choose the next kind                          ",
+                " ▸ CloudNativePG                               ",
+                "   Native Kubernetes                          ",
+            ]),
+            ("Enter", [
+                " crdforge · Deployment      docs: 2            ",
+                " ▾ metadata   name: web                         ",
+                " ▾ spec       replicas: 3                       ",
+                " s: docs (2) · g: generate all · q: quit        ",
+            ]),
+        ]),
+        tui(preset={"metadata": {"name": "db"}}, highlight="o"),
+    ),
+    (
+        "key-docs", "Browser keys", "Pick a queued document (s)",
+        "Switch between the documents in the queue.",
+        """
+        ## Usage
+
+        Press `s` in the browser or on the menu to open the queued-document
+        picker. Pick a document with `↑` / `↓` and press `Enter`. `Esc` or `q`
+        closes the picker.
+
+        ## When documents are queued
+
+        - You pressed `o` to start another document.
+        - You opened a multi-document YAML file with `crdforge edit`.
+
+        ## Notes
+
+        The picker shows each document by kind and name. The current document
+        stays in the queue while you edit another one. Generate writes every
+        queued document, not only the selected one.
+        """,
+        demo("Switching documents", [
+            ("s", [
+                " docs                                           ",
+                " ▸ 1  Cluster     db                            ",
+                "   2  Deployment  web                           ",
+                " ↑↓ pick · Enter open · Esc close               ",
+            ]),
+            ("Enter", [
+                " crdforge · Deployment      docs: 2            ",
+                " ▾ metadata   name: web                         ",
+                " ▾ spec       replicas: 3                       ",
+                " s: docs (2) · g: generate all · q: quit        ",
+            ]),
+        ]),
+        tui(kind="deployment", preset={"metadata": {"name": "web"}, "spec": {"replicas": 3}}, highlight="s"),
+    ),
+    (
+        "key-comments", "Browser keys", "Toggle comments (c)",
+        "Show or hide the CRD documentation comments in the output.",
+        """
+        ## Usage
+
+        Press `c` in the browser or on the Generate screen to toggle comments.
+
+        ## Details
+
+        - The starting state comes from `comments` in config (`true` by
+          default).
+        - Comments are the wrapped description text from the CRD schema.
+        - The wrap width comes from `wrap` in config (default 78).
+        - The setting changes the preview, the saved file, and Helm
+          templates.
+
+        ## Example
+
+        With comments on:
+
+        ```yaml
+        # Number of instances
+        instances: 3
+        ```
+
+        With comments off:
+
+        ```yaml
+        instances: 3
+        ```
+        """,
+        demo("Toggling comments", [
+            ("c", [
+                " crdforge · Cluster      v: yaml  c: comments ON  ",
+                " # Generated by crdforge from the Cluster       ",
+                " # custom resource documentation.               ",
+                " # Number of instances                          ",
+                " instances: 3                                   ",
+            ]),
+            ("c", [
+                " crdforge · Cluster     v: yaml  c: comments OFF ",
+                " apiVersion: postgresql.cnpg.io/v1              ",
+                " kind: Cluster                                  ",
+                " metadata:                                      ",
+                "   name: db                                      ",
+                " spec:                                          ",
+                "   instances: 3                                 ",
+            ]),
+        ]),
+        tui(preset={"metadata": {"name": "db"},
+                  "spec": {"instances": 3}}, highlight="c"),
+    ),
+    (
+        "key-view", "Browser keys", "Right pane views (v and Tab)",
+        "Cycle the right pane between help, live YAML, hover help, and hidden.",
+        """
+        ## Usage
+
+        Press `v` in the browser to cycle the right pane:
+
+        1. **Help** — description and metadata for the selected field.
+        2. **Render** — live YAML for the whole document.
+        3. **Hover** — short help for the row under the cursor.
+        4. **Hidden** — tree only, full width.
+
+        In Render view, press `Tab` to focus the pane. `↑` / `↓`, `PgUp` /
+        `PgDn` scroll it. `Tab` or `Esc` returns to the tree. With the render
+        focused, `g` opens Generate, `f` toggles layout, and `q` quits.
+
+        ## Help pane contents
+
+        - Field description, wrapped to the pane width.
+        - Type, default value, pattern, and required/optional state.
+        - The current search hint when a search is active.
+        """,
+        demo("Cycling the right pane", [
+            ("v", [
+                " crdforge · Cluster          v: help            ",
+                " ┌ spec.instances ─────────────────────────────┐ ",
+                " │ Number of instances                          │ ",
+                " │ type: integer · required: no                 │ ",
+            ]),
+            ("v", [
+                " crdforge · Cluster          v: yaml            ",
+                " apiVersion: postgresql.cnpg.io/v1              ",
+                " kind: Cluster                                  ",
+                " metadata:                                      ",
+                "   name: db                                      ",
+                " spec:                                          ",
+                "   instances: 3                                 ",
+                " Tab: focus render · v: next view               ",
+            ]),
+            ("Tab", [
+                " crdforge · Cluster          render focused    ",
+                " apiVersion: postgresql.cnpg.io/v1              ",
+                " kind: Cluster                                  ",
+                " ↑↓/PgUp/PgDn scroll · Tab/Esc back · g generate ",
+            ]),
+        ]),
+        tui(preset={"metadata": {"name": "db"},
+                  "spec": {"instances": 3}}, highlight="v"),
+    ),
+    (
+        "key-layout", "Browser keys", "Toggle layout (f)",
+        "Switch between the wide and centered layout.",
+        """
+        ## Usage
+
+        Press `f` in the menu, browser, or render pane.
+
+        ## What changes
+
+        - **Wide** — the content uses the full terminal width.
+        - **Centered** — the content stays in a centered column on wide
+          terminals, so lines are easier to read.
+
+        The layout applies to all screens for the current session. It is not
+        saved to config.
+        """,
+        demo("Toggling the layout", [
+            ("f", [
+                " crdforge · Cluster          v: help            ",
+                " centered column on a wide terminal             ",
+                "   ▾ metadata                                   ",
+                "     ▸ name     db                              ",
+                " f: layout · q: quit                            ",
+            ]),
+            ("f", [
+                " crdforge · Cluster              v: help        ",
+                " ▾ metadata                   type: object      ",
+                "   ▸ name       db                              ",
+                " ▾ spec                                         ",
+                " f: layout · q: quit                            ",
+            ]),
+        ]),
+        tui(preset={"metadata": {"name": "db"}}, highlight="f"),
+    ),
+    (
+        "key-generate", "Browser keys", "Generate (g)",
+        "Open the Generate screen, or write the chart in Helm mode.",
+        """
+        ## Normal mode
+
+        Press `g` in the browser to open the Generate screen. The screen shows
+        the YAML and the save path. Press `Enter` there to write the file.
+
+        ## Helm mode
+
+        In the Helm browser, `g` opens a prompt for the chart directory. Type
+        a name or a full path, then press `Enter` to write the chart. See the
+        `helm write chart (g)` page.
+
+        ## Render focus
+
+        `g` also works while the render pane is focused.
+        """,
+        demo("Opening the Generate screen", [
+            ("g", [
+                " crdforge · Generate                            ",
+                " kind: Cluster                                  ",
+                " metadata:                                      ",
+                "   name: db                                      ",
+                " spec:                                          ",
+                "   instances: 3                                 ",
+                " path: db.yaml   Enter: write · Esc: back       ",
+            ]),
+            ("Enter", [
+                " crdforge · Done                                ",
+                " wrote db.yaml                                  ",
+                " r: back to browser · q: quit                   ",
+            ]),
+        ]),
+        tui(screen="generate",
+            preset={"metadata": {"name": "db"},
+                    "spec": {"instances": 3}}, highlight="g"),
+    ),
+    (
+        "key-quit", "Browser keys", "Quit and go back (q, Esc, Ctrl+C)",
+        "Leave a screen, close a popup, or exit the app.",
+        """
+        ## Keys
+
+        | Key | Where | Action |
+        | --- | --- | --- |
+        | `q` | menu, browser | Quit the app |
+        | `q` | helm, kubectl | Back to the menu |
+        | `Esc` | any modal | Cancel without saving |
+        | `Esc` | browser | Back to the menu |
+        | `Esc` | menu section | Back to the top menu |
+        | `Esc` | top menu | Quit |
+        | `Ctrl+C` | anywhere | Quit at once |
+
+        On the Done screen, `r` goes back to the browser and `q` or `Esc`
+        quits.
+        """,
+        demo("Leaving the app", [
+            ("Esc", [
+                " crdforge · menu                                  ",
+                " ▸ CloudNativePG                                  ",
+                "   HashiCorp Vault                                ",
+                "   kubectl command builder                        ",
+                "   helm chart builder                             ",
+            ]),
+            ("q", ["$ "]),
+        ]),
+        tui(preset={"metadata": {"name": "db"}}, highlight="q"),
+    ),
+]
+
+# ===========================================================================
+# Editors
+# ===========================================================================
+
+RAW_PAGES += [
+    (
+        "editor-text", "Editors", "Text editor",
+        "Enter text values, numbers, quantities, and free-form YAML.",
+        """
+        # What it edits
+
+        String, integer, number, quantity (`int-or-string`), and free-form
+        object fields.
+
+        ## Keys
+
+        | Key | Action |
+        | --- | --- |
+        | `Enter` | Save the value (empty removes the field) |
+        | `Esc` | Cancel |
+        | `←` / `→`, `Home` / `End` | Move the cursor |
+        | `Backspace` / `Delete` | Remove characters |
+        | `Tab` | In multi-line mode, save |
+        | `↑` / `↓` | Move between lines in multi-line mode |
+
+        ## Multi-line input
+
+        Press `|` in an empty single-line field (string, quantity, or
+        free-form) to switch to multi-line mode. `Enter` adds a new line.
+        `Tab` saves the whole block. The value is emitted as a `|` block.
+
+        ## Validation
+
+        - Integers must be whole numbers.
+        - Numbers accept decimals.
+        - Strings with a schema pattern are checked and show the pattern on
+          error.
+        - Free-form fields must parse as YAML.
+        - A value with `{{` is kept as a template and skips validation.
+
+        ## Templates
+
+        Type `{{ .Values.replicas }}` or any `{{ ... }}` in a text field to
+        keep a template. Helm mode expands it in previews and output.
+        """,
+        demo("Typing a value and a multi-line block", [
+            ("Enter", [
+                " enter value for metadata.name",
+                " db_                                           ",
+                " Enter: save · Esc: cancel                     ",
+            ]),
+            ("|", [
+                " enter value for spec.initdb.secret",
+                " |                                             ",
+                " Enter: new line · Tab: save · Esc: discard     ",
+            ]),
+            ("Tab", [
+                " crdforge · Cluster          v: yaml            ",
+                "   secret: |                                    ",
+                "     user: app                                 ",
+                "     password: secret                          ",
+            ]),
+        ]),
+        tui(preset={"metadata": {"name": "db"}}, highlight="Enter"),
+    ),
+    (
+        "editor-enum", "Editors", "Enum and boolean picker",
+        "Pick one allowed value from a list, or type a custom value.",
+        """
+        ## Keys
+
+        | Key | Action |
+        | --- | --- |
+        | `↑` / `↓` | Move the selection |
+        | `Enter` | Save the selected value |
+        | `t` | Type a custom value or template |
+        | `Esc` | Cancel |
+
+        ## Booleans
+
+        Boolean fields use the same picker with `true` and `false`. `Enter`
+        stores a real boolean in the YAML.
+        `t` opens a text editor prefilled with the current string value. Use
+        it to enter a template such as `{{ .Values.enabled }}` in a
+        Helm-directed document.
+
+        ## Examples
+
+        - `UTF8` / `LATIN1` for an encoding enum.
+        - `true` / `false` for a flag.
+        - `t` then `{{ .Values.storageClass }}` for a templated enum.
+        """,
+        demo("Picking an enum value", [
+            ("Enter", [
+                " select value for spec.bootstrap.initdb.encoding",
+                " ▸ UTF8                                        ",
+                "   LATIN1                                      ",
+                "   SQL_ASCII                                   ",
+                " ↑↓ pick · Enter save · t template · Esc cancel",
+            ]),
+            ("↓", [
+                " select value for spec.bootstrap.initdb.encoding",
+                "   UTF8                                        ",
+                " ▸ LATIN1                                      ",
+                "   SQL_ASCII                                   ",
+                " ↑↓ pick · Enter save · t template · Esc cancel",
+            ]),
+            ("Enter", [
+                " crdforge · Cluster          v: yaml            ",
+                "   encoding: LATIN1                              ",
+            ]),
+        ]),
+        tui(preset={"metadata": {"name": "db"}, "spec": {"bootstrap": {"initdb": {"encoding": "UTF8"}}}}, start_expanded=["spec"]),
+    ),
+    (
+        "editor-list", "Editors", "List and map editor",
+        "Add, edit, and delete items in arrays and maps.",
+        """
+        ## Idle keys
+
+        | Key | Action |
+        | --- | --- |
+        | `↑` / `↓` | Select an item |
+        | `a` | Add a new item (or key, then value, for a map) |
+        | `e` | Edit the selected value |
+        | `d` | Delete the selected item |
+        | `Esc` | Close and commit the list |
+
+        ## While typing an item
+
+        | Key | Action |
+        | --- | --- |
+        | `Enter` | Confirm the key or item |
+        | `Esc` | Cancel this item |
+        | `|` in an empty field | Switch to multi-line |
+        | `Tab` in multi-line mode | Save the item to the list |
+
+        The stage line at the bottom shows what is expected next: `enter new
+        key`, `enter value`, `enter new item`, or `editing value — empty
+        removes`.
+
+        ## Maps
+
+        For maps, the editor asks for the key first, then the value. Editing a
+        value to an empty string removes the entry.
+
+        ## Arrays
+
+        Arrays of objects show one expandable branch per item in the browser.
+        Arrays of strings or numbers use this list editor.
+        """,
+        demo("Adding a map entry", [
+            ("a", [
+                " spec.parameters                           ",
+                " enter new key                                ",
+                " key_                                         ",
+                " Enter: confirm · Esc: cancel                 ",
+            ]),
+            ("Enter", [
+                " spec.parameters                           ",
+                " enter value                                  ",
+                " value_                                       ",
+                " Enter: confirm · Esc: cancel                 ",
+            ]),
+            ("Enter", [
+                " spec.parameters                           ",
+                " ▸ max_connections  200                       ",
+                " ▸ shared_buffers   512MB                     ",
+                " a: add · e: edit · d: delete · Esc: done     ",
+            ]),
+        ]),
+        tui(preset={"metadata": {"name": "db"}, "spec": {"parameters": {"max_connections": "200"}}}, start_expanded=["spec"]),
+    ),
+    (
+        "editor-cel", "Editors", "CEL snippets",
+        "Insert Common Expression Language snippets in policy fields.",
+        """
+        ## Where it appears
+
+        For policy kinds such as `ValidatingAdmissionPolicy` and
+        `MutatingAdmissionPolicy`, the `expression` and `messageExpression`
+        fields show a CEL hint.
+
+        ## Usage
+
+        Press `Tab` in the text editor to cycle and insert CEL snippets:
+
+        - `object.`
+        - `object.metadata.name`
+        - `object.metadata.namespace`
+        - `object.spec.`
+        - `has(object.spec.)`
+        - `oldObject.`
+        - `request.operation == 'CREATE'`
+        - `request.userInfo.username`
+        - `variables.`
+        - `params.`
+        - `size(object.spec.containers)`
+        - `object.spec.replicas >= 1`
+
+        Each press adds the next snippet at the cursor. `Enter` saves, `Esc`
+        cancels.
+        """,
+        demo("Inserting a CEL snippet", [
+            ("Tab", [
+                " enter value for spec.validations[0].expression",
+                " object.metadata.name_                        ",
+                " Tab: next snippet · Enter: save · Esc: cancel ",
+            ]),
+            ("Tab", [
+                " enter value for spec.validations[0].expression",
+                " object.metadata.nameobject.metadata.namespace",
+                " Tab: next snippet · Enter: save · Esc: cancel ",
+            ]),
+        ]),
+        None,
+    ),
+]
+
+# ===========================================================================
+# Kubectl builder
+# ===========================================================================
+
+RAW_PAGES += [
+    (
+        "kubectl-wizard", "Kubectl builder", "Wizard steps",
+        "From action to reviewed command.",
+        """
+        ## Steps in order
+
+        1. **Action** — choose what to do.
+        2. **Kind** — choose the resource kind (skipped for `apply`).
+        3. **Name** — type the resource name (skipped for `apply`).
+        4. **Flags** — toggle or edit flags for the action.
+        5. **Extra arguments** — extra args, or the exec command.
+        6. **Review** — copy or run the command.
+        7. **Custom command** — only for `custom`.
+
+        ## Actions
+
+        `get`, `describe`, `logs`, `exec`, `apply`, `delete`, `edit`, `top`,
+        `port-forward`, `scale`, `rollout status`, `rollout restart`,
+        `rollout history`, `patch`, and `custom`.
+
+        ## Context and warnings
+
+        - The context from `kubectl config current-context` is shown at the top
+          when `kubectl` is installed.
+        - A warning shows if `kubectl` is not found.
+        - Warnings flag a missing name or an empty apply file.
+
+        ## From the editor
+
+        If a manifest was open in the editor, `apply` prefills `-f` with its
+        path.
+        """,
+        demo("Step through a logs command", [
+            ("Enter", [
+                " kubectl · action    context: prod                 ",
+                "   get                                            ",
+                "   describe                                       ",
+                " ▸ logs     print container logs                  ",
+                " ↑↓ pick · Enter open · q quit                    ",
+            ]),
+            ("Enter", [
+                " kubectl · flags                                    ",
+                " ▸ -n  namespace        default                   ",
+                "   -c  container          (unset)                 ",
+                "   -f  follow             false                   ",
+                "   --tail                 (unset)                 ",
+                " Enter/e toggle/edit · Tab next · Esc back        ",
+            ]),
+            ("Tab", [
+                " kubectl · review                                  ",
+                " kubectl -n prod logs Pod my-pod -f              ",
+                " c: copy · r: run · e: flags · Esc: back          ",
+            ]),
+        ]),
+        kubectl_widget(focus="flags",
+                       preset={"action": "logs", "kind": "Pod",
+                               "name": "my-pod", "namespace": "prod"}),
+    ),
+    (
+        "kubectl-keys", "Kubectl builder", "Keys and review",
+        "Edit flags, copy the command, or run it.",
+        """
+        ## Wizard keys
+
+        | Key | Action |
+        | --- | --- |
+        | `↑` / `↓` | Move the selection |
+        | `Enter` | Pick a step or open a value |
+        | `Esc` | Go back a step |
+        | `q` | Return to the menu |
+        | `Tab` | Move to the next step |
+
+        ## Flag list keys
+
+        | Key | Action |
+        | --- | --- |
+        | `Enter` or `e` | Toggle a flag or edit its value |
+        | `d` or `x` | Clear a flag |
+        | `Tab` | Move on to extra arguments |
+
+        ## Review screen keys
+
+        | Key | Action |
+        | --- | --- |
+        | `c` or `Enter` | Copy the command to the clipboard |
+        | `r` | Run the command in a shell |
+        | `e` | Go back to flags |
+        | `Esc` | Go back |
+        | `q` | Return to the menu |
+
+        ## Copy and run
+
+        - Copy uses the first clipboard tool it finds on your system.
+        - If no clipboard tool exists, copy reports an error and you can select
+          the command text instead.
+        - Run hands the shell off to the command and waits. Press Enter to
+          return to the review screen.
+        - Quoting is added only when the shell needs it.
+        - `-A` removes `-n` from the command.
+        """,
+        demo("Copying and running the command", [
+            ("/", [
+                " kubectl · review                                  ",
+                " kubectl -n prod get Deployment web -o yaml      ",
+                " c: copy · r: run · e: flags · Esc: back          ",
+            ]),
+            ("c", [
+                " copied to clipboard                             ",
+                " kubectl -n prod get Deployment web -o yaml      ",
+                " c: copy · r: run · e: flags · Esc: back          ",
+            ]),
+        ]),
+        kubectl_widget(focus="review",
+                       preset={"action": "get", "kind": "Deployment",
+                               "name": "web", "namespace": "prod",
+                               "output": "yaml"}),
+    ),
+    (
+        "kubectl-jsonpath", "Kubectl builder", "Output formats and JSONPath",
+        "Choose an output format or insert a JSONPath expression.",
+        """
+        ## Output formats
+
+        The `-o` flag offers:
+
+        - `yaml`
+        - `json`
+        - `wide`
+        - `name`
+        - `jsonpath…` — opens the JSONPath helper
+        - `custom…` — type any output format
+
+        ## JSONPath helper
+
+        The helper lists common templates and a cheatsheet. Use `↑` / `↓` to
+        pick one, then `t` or `Enter` to insert it.
+
+        Templates include names, namespaces, container images, node names,
+        conditions, and ready status. The cheatsheet shows range syntax and
+        filters.
+
+        ## Example output
+
+        ```sh
+        kubectl -n prod get Pod my-pod -o \
+          jsonpath='{.items[*].metadata.name}'
+        ```
+
+        ## Related flags
+
+        `-A` for all namespaces removes `-n` from the command automatically.
+        """,
+        demo("Picking a JSONPath output", [
+            ("Enter", [
+                " output format                                   ",
+                " ▸ yaml                                        ",
+                "   json                                        ",
+                "   wide                                        ",
+                "   name                                        ",
+                " ▸ jsonpath…                                   ",
+                "   custom…                                     ",
+            ]),
+            ("Enter", [
+                " jsonpath helper                                 ",
+                " ▸ {.items[*].metadata.name}                    ",
+                "   {.items[*].status.phase}                     ",
+                "   {range .items[*]}{.metadata.name}…          ",
+                " ↑↓ pick · t/Enter insert · Esc back             ",
+            ]),
+            ("t", [
+                " kubectl · review                                  ",
+                " kubectl get Pod my-pod -o                    ",
+                "   jsonpath='{.items[*].metadata.name}'         ",
+                " c: copy · r: run · e: flags · Esc: back          ",
+            ]),
+        ]),
+        kubectl_widget(focus="output",
+                       preset={"action": "get", "kind": "Pod",
+                               "name": "my-pod", "output": "jsonpath"}),
+    ),
+]
+
+# ===========================================================================
+# Helm builder
+# ===========================================================================
+
+RAW_PAGES += [
+    (
+        "helm-overview", "Helm builder", "Helm builder overview",
+        "Turn CRD documents into a Helm chart with templates and values.",
+        """
+        ## Flow
+
+        1. Open `helm chart builder` from the menu.
+        2. Edit `values.yaml` with your defaults (`Enter`, then `Ctrl+S`).
+        3. Press `a` to add one or more CRD templates from the menu. Press `o`
+           in the browser to stage the document and return to the chart.
+        4. Optionally open a document and press `t` to edit its raw template.
+        5. Press `g`, type the chart directory, and press `Enter` to write.
+
+        ## Chart folder
+
+        The folder starts from `helm_dir` in config (`helm-chart` by default).
+        The chart gets the standard Helm scaffold:
+
+        ```text
+        Chart.yaml
+        values.yaml
+        .helmignore
+        charts/
+        templates/
+          NOTES.txt
+          _helpers.tpl
+          tests/test-connection.yaml
+          <kind>-<index>.yaml   (one per document)
+        ```
+
+        ## Template engine
+
+        The built-in preview renderer supports `.Values`, `.Release`, `.Chart`,
+        variables, `if`/`else`/`with`/`range`, `define`/`include`/`template`,
+        pipelines, and common Helm functions. See the render page.
+        """,
+        demo("The Helm builder flow", [
+            ("", [
+                " crdforge · helm chart   helm-chart              ",
+                " ▸ values.yaml                                  ",
+                "   Chart.yaml                                   ",
+                "   Release                                      ",
+                "   + new .tpl file                              ",
+                "   Cluster (0)                                  ",
+                " ↑↓ select · Enter edit · a add · g write        ",
+            ]),
+            ("g", [
+                " Helm chart directory                            ",
+                " my-chart_                                      ",
+                " base helm_dir: helm-chart                       ",
+                " Enter: generate the chart · Esc: cancel         ",
+            ]),
+            ("Enter", [
+                " helm chart written to helm-chart/my-chart       ",
+                " templates/cluster-0.yaml                       ",
+                " Chart.yaml  values.yaml  .helmignore             ",
+                " templates/NOTES.txt  templates/_helpers.tpl     ",
+            ]),
+        ]),
+        helm_widget(),
+    ),
+    (
+        "helm-raw", "Helm builder", "Raw template editor (t)",
+        "Edit the Helm template for the current document by hand.",
+        """
+        ## Usage
+
+        In the Helm browser, press `t`. The current document opens as a Go
+        template. The saved text overrides the generated YAML for preview and
+        chart output.
+
+        ## Modal keys
+
+        | Key | Action |
+        | --- | --- |
+        | `Ctrl+S` | Save the template |
+        | `Esc` | Cancel |
+        | `Tab` | Insert `indent` spaces |
+        | `Enter` | New line, auto-indent after `:` |
+        | `↑` / `↓` | Move between lines |
+        | `Backspace` / `Delete` | Edit text |
+
+        ## Example template
+
+        ```yaml
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: {{ .Release.Name }}-config
+        data:
+          replicas: {{ .Values.replicas | quote }}
+        ```
+
+        The modal shows up to three lines of the rendered result under the
+        input. Autocomplete opens inside `{{ ... }}`.
+        """,
+        demo("Editing a raw template", [
+            ("t", [
+                " edit raw template: Cluster (postgresql.cnpg.io/v1)",
+                "apiVersion: postgresql.cnpg.io/v1                 ",
+                "kind: Cluster                                     ",
+                "metadata:                                         ",
+                "  name: {{ .Release.Name }}                       ",
+                "spec:                                             ",
+                "  instances: {{ .Values.instances }}              ",
+                " Ctrl+S: save · Esc: cancel · Tab: indent         ",
+            ]),
+            ("Ctrl+S", [
+                " crdforge · Cluster          v: yaml            ",
+                " apiVersion: postgresql.cnpg.io/v1              ",
+                " metadata:                                      ",
+                "   name: my-release                              ",
+                " spec:                                          ",
+                "   instances: 3                                 ",
+            ]),
+        ]),
+        helm_widget(
+            template="apiVersion: postgresql.cnpg.io/v1\nkind: Cluster\nmetadata:\n  name: {{ .Release.Name }}\nspec:\n  instances: {{ .Values.instances }}\n",
+            values="instances: 3\n", focus="template"),
+    ),
+    (
+        "helm-files", "Helm builder", "Values, Chart, Release (H C R)",
+        "Edit chart defaults, chart metadata, and release values.",
+        """
+        ## Keys
+
+        | Key | Where | Opens |
+        | --- | --- | --- |
+        | `H` | Helm browser | `values.yaml` |
+        | `C` | Helm browser | `Chart.yaml` |
+        | `R` | Helm browser | the `Release` values |
+        | `Enter` | Helm screen | the selected item |
+
+        All three open the same template modal: `Ctrl+S` saves, `Esc` cancels,
+        `Tab` indents, `Enter` adds an auto-indented new line.
+
+        ## values.yaml
+
+        Default values for your templates. Autocomplete reads this file, so
+        keys here appear as `.Values.*` suggestions in every template.
+
+        ## Chart.yaml
+
+        Chart metadata such as `name`, `version`, and `appVersion`.
+
+        ## Release
+
+        Release values shown in the preview: `Name`, `Namespace`, `Revision`,
+        `IsInstall`, `IsUpgrade`, and chart fields. Example:
+
+        ```yaml
+        Name: my-release
+        Namespace: default
+        ```
+
+        In templates use `{{ .Release.Name }}`, `{{ .Chart.Name }}`, and so on.
+        """,
+        demo("Editing values and release values", [
+            ("H", [
+                " edit values.yaml                                ",
+                "instances: 3                                     ",
+                "imageName: ghcr.io/cloudnative-pg/postgresql:16   ",
+                " Ctrl+S: save · Esc: cancel · Tab: indent         ",
+            ]),
+            ("R", [
+                " edit Release                                    ",
+                "Name: my-release                                 ",
+                "Namespace: default                               ",
+                "IsInstall: true                                  ",
+                " Ctrl+S: save · Esc: cancel · Tab: indent         ",
+            ]),
+        ]),
+        helm_widget(
+            template="metadata:\n  name: {{ .Release.Name }}-db\n  namespace: {{ .Release.Namespace }}\n",
+            values="instances: 3\nimageName: ghcr.io/cloudnative-pg/postgresql:16\n",
+            focus="values"),
+    ),
+    (
+        "helm-views", "Helm builder", "Cycle chart views ([ ])",
+        "Step through the values, chart, and release editors from the browser.",
+        """
+        ## Usage
+
+        In the Helm browser, press `]` to move forward and `[` to move back.
+        The cycle opens the matching editor:
+
+        1. `values.yaml`
+        2. `Chart.yaml`
+        3. `Release`
+        4. Back to the browser
+
+        Closing the editor keeps you in the browser.
+
+        ## Notes
+
+        These keys work only in the browser while Helm mode is on. On the Helm
+        screen, select the file and press `Enter` instead.
+        """,
+        demo("Cycling to values.yaml", [
+            ("]", [
+                " edit values.yaml                                ",
+                "instances: 3                                     ",
+                " Ctrl+S: save · Esc: cancel · Tab: indent         ",
+            ]),
+            ("]", [
+                " edit Chart.yaml                                 ",
+                "apiVersion: v2                                    ",
+                "name: crdforge-chart                              ",
+                " Ctrl+S: save · Esc: cancel · Tab: indent         ",
+            ]),
+        ]),
+        helm_widget(focus="values"),
+    ),
+    (
+        "helm-add", "Helm builder", "Add, create, delete (a n d)",
+        "Add CRD templates, create .tpl files, and remove items.",
+        """
+        ## Keys on the Helm screen
+
+        | Key | Action |
+        | --- | --- |
+        | `a` | Go to the kind menu to add another CRD template |
+        | `n` | Create and open a new `.tpl` file |
+        | `d` | Delete the selected `.tpl` file or document template |
+        | `Enter` | Edit or open the selected item |
+
+        ## Adding a CRD template
+
+        Press `a`, pick a kind, and fill in fields. Press `o` to stage the
+        document and return to the chart. Repeat for more templates.
+
+        ## New .tpl files
+
+        `n` creates `_helpers.tpl`, or `tpl-1.tpl` and so on when the name is
+        taken. Helper templates use `define` and `include`.
+
+        ## Deleting
+
+        `d` removes the selected `.tpl` file or queued document template. It
+        does not delete files on disk.
+        """,
+        demo("Adding and deleting a template", [
+            ("a", [
+                " pick a kind to add as a template                 ",
+                " ▸ CloudNativePG                               ",
+                "   Native Kubernetes                          ",
+                " Esc: back · / search · q quit                  ",
+            ]),
+            ("o", [
+                " crdforge · helm chart   docs: 1                 ",
+                " ▸ values.yaml                                  ",
+                "   Chart.yaml                                   ",
+                "   Release                                      ",
+                "   + new .tpl file                              ",
+                "   Cluster (0)                                  ",
+            ]),
+            ("d", [
+                " crdforge · helm chart   deleted template         ",
+                " ▸ values.yaml                                  ",
+                "   Chart.yaml                                   ",
+                "   Release                                      ",
+                "   + new .tpl file                              ",
+            ]),
+        ]),
+        helm_widget(),
+    ),
+    (
+        "helm-write", "Helm builder", "Write the chart (g)",
+        "Ask for the chart directory and write the full chart.",
+        """
+        ## Usage
+
+        Press `g` on the Helm screen or in the Helm browser. A prompt asks for
+        the chart directory.
+
+        | Input | Result with `helm_dir = "."` |
+        | --- | --- |
+        | `my-chart` | `./my-chart/` |
+        | `my-chart/` | `./my-chart/` (trailing slash ignored) |
+        | `/tmp/my-chart` | `/tmp/my-chart/` |
+        | empty | uses `helm_dir` from config |
+
+        With `helm_dir = "helm-chart"` (default), `my-chart` writes to
+        `helm-chart/my-chart/`. `~` is expanded.
+
+        Press `Enter` to write, `Esc` to cancel.
+
+        ## What is written
+
+        - The standard Helm scaffold, without overwriting existing files.
+        - `Chart.yaml` (chart name follows the target folder if it was still
+          `crdforge-chart`).
+        - `values.yaml`.
+        - Every `.tpl` file into `templates/`.
+        - One template per document: `templates/<kind>-<index>.yaml`.
+
+        A raw template edited with `t` is written instead of the generated
+        YAML for that document.
+        """,
+        demo("Writing the chart to a chosen folder", [
+            ("g", [
+                " Helm chart directory                            ",
+                " demo_                                          ",
+                " base helm_dir: .                                ",
+                " Enter: generate the chart · Esc: cancel         ",
+            ]),
+            ("Enter", [
+                " helm chart written to demo                      ",
+                " Chart.yaml  values.yaml  .helmignore             ",
+                " templates/cluster-0.yaml                       ",
+                " templates/NOTES.txt  templates/_helpers.tpl     ",
+                " templates/tests/test-connection.yaml            ",
+            ]),
+        ]),
+        helm_widget(),
+    ),
+    (
+        "helm-autocomplete", "Helm builder", "Template autocomplete (Tab)",
+        "Get suggestions inside {{ ... }} and accept them with Tab.",
+        """
+        ## Usage
+
+        Type inside `{{ ... }}` in a template modal. Suggestions open after a
+        token, pipe, parenthesis, or `{{-`.
+
+        | Key | Action |
+        | --- | --- |
+        | `↑` / `↓` | Move through suggestions |
+        | `Tab` | Accept the selected suggestion |
+
+        ## What is suggested
+
+        - Keys from `values.yaml` as `.Values.*`.
+        - Context keys inside `with` and `range` blocks.
+        - `.Release.*` and `.Chart.*` values.
+        - Functions such as `quote`, `upper`, `default`, `toYaml`, `nindent`.
+        - `if`, `with`, `range`, and inside an open block, `end` and `else`.
+
+        ## Example
+
+        ```yaml
+        replicas: {{ .Val<Tab> }}
+        ```
+
+        Accepting `.Values.replicas` gives `{{ .Values.replicas }}`.
+        """,
+        demo("Accepting a .Values suggestion", [
+            ("Tab", [
+                " edit raw template: Cluster                     ",
+                "  instances: {{ .Val                           ",
+                " ▸ .Values.instances                           ",
+                "   .Values.imageName                           ",
+                " ↑↓ pick · Tab accept · Esc cancel             ",
+            ]),
+            ("Tab", [
+                "  instances: {{ .Values.instances }}            ",
+                " rendered: instances: 3                        ",
+            ]),
+        ]),
+        helm_widget(
+            template="spec:\n  instances: {{ .Values.instances }}\n",
+            values="instances: 3\nimageName: ghcr.io/cloudnative-pg/postgresql:16\n",
+            focus="template"),
+    ),
+    (
+        "helm-blocks", "Helm builder", "Auto-close template blocks",
+        "Automatic {{ end }} when you open if, with, range, define, or block.",
+        """
+        ## Behavior
+
+        When you type a block opener such as `if .Values.enabled`, crdforge
+        adds a matching `{{ end }}` for you. It does not add an extra leading
+        space or a second end.
+
+        If you delete the opener, the auto-added end is removed too.
+
+        ## Openers
+
+        `if`, `with`, `range`, `define`, and `block`.
+
+        ## Example
+
+        ```gotemplate
+        {{- if .Values.enabled }}
+        replicas: {{ .Values.replicas }}
+        {{- end }}
+        ```
+
+        ## Related
+
+        - Comments use `{{/* ... */}}`.
+        - Trim markers use `{{-` and `-}}`.
+        - `end` and `else` appear first in autocomplete inside an open block.
+        """,
+        demo("Typing an if block", [
+            ("Enter", [
+                " edit raw template: Cluster                     ",
+                "{{- if .Values.enabled }}                       ",
+                "{{ end }}                                       ",
+                " Ctrl+S: save · Esc: cancel · Tab: indent         ",
+            ]),
+            ("Enter", [
+                " edit raw template: Cluster                     ",
+                "{{- if .Values.enabled }}                       ",
+                "replicas: {{ .Values.replicas }}                ",
+                "{{ end }}                                       ",
+            ]),
+        ]),
+        helm_widget(
+            template='{{- if .Values.enabled }}\nreplicas: {{ .Values.replicas }}\n{{ end }}',
+            values="enabled: true\nreplicas: 3\n", focus="template"),
+    ),
+    (
+        "helm-render", "Helm builder", "Live preview and template engine",
+        "Watch templates render with the current values, release, and chart.",
+        """
+        ## Live preview
+
+        The right pane shows the rendered selected item. For a document it
+        renders with:
+
+        - `.Values` from `values.yaml`
+        - `.Release` from the Release editor
+        - `.Chart` from `Chart.yaml`
+        - `.tpl` definitions from `templates/`
+
+        The template modal also shows up to three rendered lines under the
+        input.
+
+        ## Supported template features
+
+        | Feature | Examples |
+        | --- | --- |
+        | Paths | `.Values.x`, `.Release.Name`, `.Chart.Name`, nested paths |
+        | Variables | `$x := ...`, `$x = ...`, `$` |
+        | Control flow | `if`, `else`, `else if`, `with`, `range`, `end` |
+        | Definitions | `define`, `include`, `template` |
+        | Syntax | pipelines, parentheses, trim markers, comments |
+
+        ## Functions
+
+        `quote`, `upper`, `lower`, `trim`, `default`, `required`, `toYaml`,
+        `indent`, `nindent`, `printf`, `len`, `not`, `eq`, `ne`, `and`, `or`,
+        `tpl`.
+
+        > The renderer is a small subset of Go templates. Unsupported tags are
+        left as-is in the preview.
+        """,
+        demo("Rendering a template with values", [
+            ("Ctrl+S", [
+                " crdforge · helm chart   preview               ",
+                " apiVersion: postgresql.cnpg.io/v1              ",
+                " kind: Cluster                                  ",
+                " metadata:                                      ",
+                "   name: my-release                              ",
+                " spec:                                          ",
+                "   instances: 3                                 ",
+                " image pulled from .Values.imageName            ",
+            ]),
+            ("", [
+                " values.yaml changed: instances = 5             ",
+                " preview updates live:                           ",
+                "   instances: 5                                 ",
+                " name: my-release (from Release.Name)            ",
+            ]),
+        ]),
+        helm_widget(
+            template="apiVersion: postgresql.cnpg.io/v1\nkind: Cluster\nmetadata:\n  name: {{ .Release.Name }}-db\nspec:\n  instances: {{ .Values.instances }}\n  imageName: {{ .Values.imageName | default \"postgres:16\" }}\n",
+            values="instances: 3\nimageName: ghcr.io/cloudnative-pg/postgresql:16\n",
+            focus="template"),
+    ),
+]
+
+# ===========================================================================
+# Configuration
+# ===========================================================================
+
+RAW_PAGES += [
+    (
+        "config-overview", "Configuration", "Configuration overview",
+        "How config.toml works and where it lives.",
+        """
+        # File location
+
+        ```text
+        ~/.config/crdforge/config.toml
+        ```
+
+        Every user has their own file. Set `CRDFORGE_CONFIG` to test with
+        another path.
+
+        ## Commands
+
+        ```sh
+        crdforge config        # show path and effective TOML
+        crdforge config edit   # create and open the file, then validate
+        ```
+
+        ## Keys
+
+        | Key | Default | Meaning |
+        | --- | --- | --- |
+        | `indent` | `2` | Spaces per indentation level |
+        | `save_dir` | `"."` | Folder for generated manifests |
+        | `helm_dir` | `"helm-chart"` | Folder or name for the Helm chart |
+        | `comments` | `true` | Include documentation comments |
+        | `wrap` | `78` | Wrap width for comment text |
+        | `refresh_dir` | `"src/bundled"` | Output folder for `crdforge refresh` |
+        | `web_port` | `8999` | Port for `crdforge doc --web` |
+
+        ## Validation rules
+
+        - Wrong types and empty strings fall back to the default.
+        - Integers outside the allowed range are clamped.
+        - Unknown keys are ignored.
+        - Invalid TOML never blocks the app: it starts with defaults and
+          `crdforge config` shows the error.
+        """,
+        demo("Viewing and editing the config", [
+            ("$ ", [
+                "$ crdforge config",
+                "# config file: ~/.config/crdforge/config.toml",
+                "indent = 2",
+                "save_dir = \".\"",
+                "helm_dir = \"helm-chart\"",
+                "comments = true",
+                "web_port = 8999",
+            ]),
+            ("$ ", [
+                "$ crdforge config edit",
+                "saved ~/.config/crdforge/config.toml",
+            ]),
+        ]),
+        config_widget(),
+    ),
+    (
+        "opt-indent", "Configuration", "indent",
+        "Spaces per indentation level for YAML, Tab, and auto-indent.",
+        """
+        ## Format
+
+        ```toml
+        indent = 2
+        ```
+
+        - Type: integer, 1 to 16.
+        - Default: `2`.
+        - Out-of-range values are clamped.
+
+        ## Where it is used
+
+        - YAML output indentation from the emitter.
+        - `Tab` in template modals, list editors, and multi-line editors.
+        - Auto-indent after a line that ends with `:`.
+        - CEL and text modal Tab indentation where enabled.
+
+        ## Example
+
+        With `indent = 4`:
+
+        ```yaml
+        metadata:
+            name: db
+        spec:
+            instances: 3
+        ```
+
+        With the default `indent = 2`:
+
+        ```yaml
+        metadata:
+          name: db
+        spec:
+          instances: 3
+        ```
+        """,
+        demo("Setting indent to 4", [
+            ("$ ", [
+                "$ crdforge config edit",
+                "# change indent = 4",
+                "saved ~/.config/crdforge/config.toml",
+            ]),
+            ("", [
+                " generated YAML now indents by 4:              ",
+                " metadata:                                      ",
+                "     name: db                                   ",
+                " spec:                                          ",
+                "     instances: 3                               ",
+            ]),
+        ]),
+        config_widget("indent"),
+    ),
+    (
+        "opt-save-dir", "Configuration", "save_dir",
+        "Folder for generated manifest files.",
+        """
+        ## Format
+
+        ```toml
+        save_dir = "."
+        ```
+
+        - Type: string.
+        - Default: `"."` (current directory).
+
+        ## How paths are built
+
+        The default file name is joined to `save_dir` with `os.path.normpath`:
+
+        | `save_dir` | `metadata.name` | Path |
+        | --- | --- | --- |
+        | `.` | `db` | `db.yaml` |
+        | `out` | `db` | `out/db.yaml` |
+        | `out` | *(unset)* | `out/KIND.yaml` |
+        | `out` | multi-document | `out/manifest.yaml` |
+
+        You can still edit the path on the Generate screen before you press
+        `Enter`.
+
+        ## Note
+
+        Files opened with `crdforge edit` keep their original path; `save_dir`
+        does not change them. The folder is not created for you; make it first.
+        """,
+        demo("Saving into an out folder", [
+            ("$ ", [
+                "$ crdforge config edit",
+                "save_dir = \"out\"",
+            ]),
+            ("", [
+                " crdforge · Generate                            ",
+                " path: out/db.yaml                              ",
+                " Enter: write · Esc: back · c: comments          ",
+            ]),
+            ("Enter", [
+                " wrote out/db.yaml                              ",
+            ]),
+        ]),
+        config_widget("save_dir"),
+    ),
+    (
+        "opt-helm-dir", "Configuration", "helm_dir",
+        "Base folder and default name for Helm charts.",
+        """
+        ## Format
+
+        ```toml
+        helm_dir = "helm-chart"
+        ```
+
+        - Type: string.
+        - Default: `"helm-chart"`.
+
+        ## Where it is used
+
+        - The Helm screen loads chart files from this folder when it exists.
+        - The directory prompt uses it as the base for relative names.
+
+        ## Examples
+
+        | `helm_dir` | You type on `g` | Target |
+        | --- | --- | --- |
+        | `helm-chart` | `my-chart` | `helm-chart/my-chart` |
+        | `.` | `my-chart/` | `./my-chart` |
+        | `/tmp/charts` | `demo` | `/tmp/charts/demo` |
+        | anything | `/abs/path` | `/abs/path` |
+
+        Set `helm_dir = "."` if you want charts in the current directory without
+        an extra folder.
+        """,
+        demo("Moving charts to the current folder", [
+            ("$ ", [
+                "$ crdforge config edit",
+                "helm_dir = \".\"",
+            ]),
+            ("", [
+                " Helm chart directory                            ",
+                " my-chart_                                      ",
+                " base helm_dir: .                                ",
+                " Enter: generate the chart · Esc: cancel         ",
+            ]),
+            ("Enter", [
+                " helm chart written to my-chart                  ",
+            ]),
+        ]),
+        helm_widget(),
+    ),
+    (
+        "opt-comments", "Configuration", "comments",
+        "Starting state for CRD documentation comments.",
+        """
+        ## Format
+
+        ```toml
+        comments = true
+        ```
+
+        - Type: boolean.
+        - Default: `true`.
+
+        ## Details
+
+        - `true` adds description comments from the CRD schema to the output.
+        - `false` gives a clean manifest with no comments.
+        - You can still toggle it during a session with `c` in the browser or
+          on the Generate screen.
+        - The wrap width for comments comes from `wrap`.
+
+        ## Example
+
+        ```yaml
+        # Number of instances
+        instances: 3
+        ```
+        """,
+        demo("Starting with comments off", [
+            ("$ ", [
+                "$ crdforge config edit",
+                "comments = false",
+            ]),
+            ("", [
+                " crdforge · Cluster     v: yaml  c: comments OFF ",
+                " metadata:                                      ",
+                "   name: db                                      ",
+                " spec:                                          ",
+                "   instances: 3                                 ",
+                " c: toggle comments                             ",
+            ]),
+        ]),
+        config_widget("comments"),
+    ),
+    (
+        "opt-wrap", "Configuration", "wrap",
+        "Wrap width for comment and description text.",
+        """
+        ## Format
+
+        ```toml
+        wrap = 78
+        ```
+
+        - Type: integer, 20 to 500.
+        - Default: `78`.
+        - Out-of-range values are clamped.
+
+        ## Details
+
+        - Controls line wrapping for documentation comments in the YAML.
+        - Also used for descriptions in the help pane.
+        - Text never breaks inside a word.
+        - The available width shrinks at deep indent levels, with a minimum
+          of 20 columns for the comment text.
+
+        ## Example
+
+        With `wrap = 40` a long description breaks earlier:
+
+        ```yaml
+        # Number of instances that should be
+        # created for the cluster
+        instances: 3
+        ```
+        """,
+        demo("Narrowing the wrap width", [
+            ("$ ", [
+                "$ crdforge config edit",
+                "wrap = 40",
+            ]),
+            ("", [
+                " # Number of instances that should be          ",
+                " # created for the cluster                     ",
+                " instances: 3                                  ",
+            ]),
+        ]),
+        config_widget("wrap"),
+    ),
+    (
+        "opt-refresh-dir", "Configuration", "refresh_dir",
+        "Default output folder for crdforge refresh.",
+        """
+        ## Format
+
+        ```toml
+        refresh_dir = "src/bundled"
+        ```
+
+        - Type: string.
+        - Default: `"src/bundled"`.
+
+        ## Details
+
+        Used when `crdforge refresh` runs without `--out`. The `--out` flag
+        overrides it for one run.
+
+        ```sh
+        crdforge refresh                  # uses refresh_dir
+        crdforge refresh --out ./schemas   # uses ./schemas
+        ```
+
+        This setting is for maintainers. Normal use never calls `refresh`.
+        """,
+        demo("Refreshing into a custom folder", [
+            ("$ ", [
+                "$ crdforge config edit",
+                "refresh_dir = \"schemas\"",
+            ]),
+            ("$ ", [
+                "$ crdforge refresh",
+                "wrote 216 files to schemas",
+            ]),
+        ]),
+        config_widget("refresh_dir"),
+    ),
+    (
+        "opt-web-port", "Configuration", "web_port",
+        "Port for the local docs web server.",
+        """
+        ## Format
+
+        ```toml
+        web_port = 8999
+        ```
+
+        - Type: integer, 1024 to 65535.
+        - Default: `8999`.
+
+        ## Details
+
+        `crdforge doc --web` listens on `127.0.0.1:<web_port>` by default. The
+        server is local only unless you pass `--host 0.0.0.0`. In the Docker
+        image, set `CRDFORGE_WEB_PORT` to change this port.
+
+        ```sh
+        crdforge doc --web          # uses web_port
+        crdforge doc --web --port 9001   # override for one run
+        ```
+
+        Choose another port if `8999` is already in use.
+
+        ## Example
+
+        ```toml
+        web_port = 9001
+        ```
+
+        Then open `http://127.0.0.1:9001/`.
+        """,
+        demo("Changing the docs web port", [
+            ("$ ", [
+                "$ crdforge config edit",
+                "web_port = 9001",
+            ]),
+            ("$ ", [
+                "$ crdforge doc --web",
+                "crdforge docs: http://127.0.0.1:9001/",
+                "press Ctrl+C to stop",
+            ]),
+        ]),
+        config_widget("web_port"),
+    ),
+]
+
+# ===========================================================================
+# Modify crdforge
+# ===========================================================================
+
+RAW_PAGES += [
+    (
+        "mod-architecture", "Modify crdforge", "Architecture",
+        "How the modules fit together from schema to screen.",
+        """
+        ## Data flow
+
+        ```text
+        registry.json + bundled.tar.gz
+              ↓ schema.load_crd()
+        Crd / Directive tree
+              ↓ App values (dict)
+        emit.render_docs() → YAML
+              ↓ render.draw()
+        Terminal screen (term.Screen)
+        ```
+
+        ## Layers
+
+        | Layer | Modules | Role |
+        | --- | --- | --- |
+        | Input | `term.py`, `tui.py`, `keys.py` | Raw keys, key names |
+        | State | `app.py`, `editors.py`, `kubectl.py` | Screens, modals, wizard |
+        | Data | `schema.py`, `import.py`, `emit.py`, `helm.py` | Schemas, values, YAML, templates |
+        | Output | `render.py`, `term.py` | Draw text and colors |
+        | Docs | `docdata.py`, `docpages.py`, `doc.py`, `web.py` | This documentation |
+
+        ## Design rules
+
+        - `app.py` holds all state and keys; `render.py` only draws.
+        - `emit.py` writes YAML directly to keep field order and comments.
+        - Helm uses a small built-in template renderer with no external tools.
+        - Config is read once at startup via `config.load_safe()`.
+        - `term.py` uses ANSI codes and raw input; macOS and Linux only.
+        """,
+        demo("One key press travels through the layers", [
+            ("g", [
+                " tui.py:     raw key 'g' → app.on_key('g')      ",
+                " app.py:     browser_key('g') → open_generate() ",
+                " app.py:     render_all() → emit.render_docs()  ",
+                " render.py:  draw() builds the screen buffer     ",
+                " term.py:    refresh() writes ANSI to stdout     ",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "mod-modules", "Modify crdforge", "Module map",
+        "Find the file responsible for a behavior.",
+        """
+        ## Files in `crdforge_py/`
+
+        | Module | Role |
+        | --- | --- |
+        | `cli.py` | Click commands: TUI, edit, refresh, helm init, config, doc |
+        | `config.py` | Read, validate, dump, and edit `config.toml` |
+        | `app.py` | App state, screen logic, all key handling |
+        | `schema.py` | Registry, sections, CRD parse to `Directive` trees |
+        | `emit.py` | YAML writer, formatting, validation |
+        | `editors.py` | Text, enum, and list/map modal editors |
+        | `helm.py` | Chart scaffold, `.tpl` loading, template renderer, write |
+        | `kubectl.py` | Wizard state, flags, JSONPath, command text |
+        | `import.py` | Import existing YAML into values |
+        | `refresh.py` | Download CRD schemas (maintainer task) |
+        | `render.py` | Draw every screen, modal, and preview |
+        | `tui.py` | Event loop and shell handoff |
+        | `term.py` | Screen buffer, ANSI output, raw key reader |
+        | `keys.py` | Key constants |
+        | `docdata.py` | Page model, Markdown rendering, page search |
+        | `docpages.py` | All documentation page content |
+        | `doc.py` | Terminal docs browser |
+        | `web.py` | FastAPI docs server and API endpoints |
+        | `web/` | HTML, CSS, and JS for the docs web page |
+
+        ## Full docs
+
+        The `python/docs/` folder has long-form guides and one Markdown file
+        per module.
+        """,
+        demo("Finding the code for a key", [
+            ("$ ", [
+                "$ grep -n \"elif key == 'g'\" crdforge_py/app.py",
+                "  crdforge_py/app.py:789",
+            ]),
+            ("$ ", [
+                "$ ls python/docs/modules",
+                "app.md  cli.md  config.md  emit.md  helm.md",
+                "render.md  schema.md  web.md  ...",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "mod-schema", "Modify crdforge", "Schemas and registry",
+        "Add or change bundled kinds.",
+        """
+        ## Files
+
+        - `registry.json` — list of entries with `key`, `label`, `api_version`,
+          `blurb`, and `file`.
+        - `bundled.tar.gz` — CRD YAML files at the archive root.
+
+        `schema.load_crd(key)` reads one file on demand and caches the parsed
+        `Crd`. Sections come from API version patterns in `schema.section()`.
+
+        ## Add a kind
+
+        1. Add the CRD YAML to the archive with a unique file name.
+        2. Add an entry to `registry.json` in the order you want.
+        3. Run `crdforge refresh --out <dir>` to get fresh CRDs first if needed.
+        4. Add a key override to `_SECTION_KEYS` if the API version is not
+           enough to pick the section.
+        5. Reinstall and open the kind.
+
+        ## Add a section
+
+        Add a branch to `section(api_version)` and a color in
+        `render._SECTION_COLORS`.
+
+        ## Data shape
+
+        ```yaml
+        apiVersion: apiextensions.k8s.io/v1
+        kind: CustomResourceDefinition
+        spec:
+          group: example.io
+          names: { kind: Widget, plural: widgets }
+          versions:
+            - name: v1
+              served: true
+              storage: true
+              schema: { openAPIV3Schema: { … } }
+        ```
+        """,
+        demo("Adding a kind to the registry", [
+            ("$ ", [
+                "$ python3 - <<'EOF'",
+                "import json",
+                "r = json.load(open('crdforge_py/registry.json'))",
+                "r.append({'key':'widget','label':'Widget',",
+                "  'api_version':'example.io/v1',",
+                "  'blurb':'a demo kind','file':'widget.yaml'})",
+                "EOF",
+            ]),
+            ("$ ", [
+                "$ tar -czf crdforge_py/bundled.tar.gz *.yaml",
+                "$ crdforge",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "mod-emit", "Modify crdforge", "YAML emitter",
+        "Change how YAML output, comments, and validation work.",
+        """
+        ## Entry points
+
+        | Function | Purpose |
+        | --- | --- |
+        | `set_format(indent, wrap)` | Set indentation and wrap width |
+        | `emit_manifest_opts(crd, values, comments)` | One document |
+        | `render_docs(docs, comments)` | All documents with `---`, returns warnings |
+        | `validate(crd, values)` | Required fields and name checks |
+
+        ## Design
+
+        The emitter writes YAML directly, not through `yaml.dump`, so it can:
+
+        - Keep the order of schema fields.
+        - Put description comments above fields.
+        - Quote only when needed.
+        - Keep unknown extra fields with a note comment.
+        - Emit multi-line strings as `|` or `|-` blocks.
+
+        ## Common change
+
+        Add a scalar rule in `_write_scalar_line` or a new comment rule in
+        `_comment`. Keep `_pad(n)` for indentation so `indent` from config
+        still works.
+        """,
+        demo("Where the YAML is produced", [
+            ("$ ", [
+                "$ grep -n 'def emit_manifest_opts' crdforge_py/emit.py",
+                "  def emit_manifest_opts(crd, values, comments):",
+            ]),
+            ("", [
+                " emit.py → _emit_entry() → _emit_obj_children()",
+                " _comment() wraps descriptions at WRAP width",
+                " _pad(n) indents by INDENT spaces",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "mod-helm-engine", "Modify crdforge", "Helm engine",
+        "Extend the template renderer, functions, or chart scaffold.",
+        """
+        ## Renderer files
+
+        In `helm.py`:
+
+        1. `_tokenize` — finds `{{ ... }}` tokens, trim markers, comments.
+        2. `_parse` — builds nodes for text, expression, assignment, `if`,
+           `with`, `range`, `define`.
+        3. `_render_nodes` — renders nodes with context, definitions, variables.
+
+        ## Add a function
+
+        1. Add the function name to `HELM_FUNCS` for autocomplete.
+        2. Add a branch in `_call(name, args, ...)`.
+        3. Test with the template playground on this page or in the TUI.
+
+        ## Change the scaffold
+
+        Edit `scaffold_chart`, `_helpers_tpl`, `_notes_txt`, and
+        `_test_connection_yaml`. `write_chart` calls `scaffold_chart` first and
+        never overwrites existing files.
+
+        ## Limits
+
+        - The renderer supports a subset of Go templates.
+        - Recursion depth is limited to 6 for `tpl`, `include`, and `template`.
+        - Missing values render as an empty string.
+        """,
+        demo("Adding a template function", [
+            ("$ ", [
+                "$ grep -n 'def _call' crdforge_py/helm.py",
+                "  def _call(name, args, ctx, root, defs, vars, depth):",
+                "  if name == 'upper': ...",
+                "  if name == 'reverse': ...    ← new branch",
+            ]),
+            ("", [
+                " values.yaml:  name: demo                      ",
+                " template:     {{ .Values.name | reverse }}      ",
+                " preview:      omed                               ",
+            ]),
+        ]),
+        helm_widget(
+            template="name: {{ .Values.name | upper }}\ncount: {{ .Values.count | default 1 }}\n",
+            values="name: demo\ncount: 3\n", focus="template"),
+    ),
+    (
+        "mod-render", "Modify crdforge", "Screens, keys, and render",
+        "Add a key, modal, or screen.",
+        """
+        ## Add a key to a screen
+
+        1. Add the branch in the screen handler in `app.py`, for example
+           `browser_key`.
+        2. Add the footer hint in `render.py` (`HINT_BROWSER` or the draw
+           function for that screen).
+        3. Add a documentation page in `docpages.py`.
+
+        ## Add a modal
+
+        - Reuse `TextModal`, `EnumModal`, or `ListModal` from `editors.py`.
+        - Handle its keys in `app._handle_modal_key` or `editors.py`.
+        - Draw it in `render.py` near the other modal draw functions.
+
+        ## Add a new config key
+
+        1. Add the default to `config.DEFAULTS`.
+        2. Add the type, range, and description to `config.DOCS`.
+        3. Read it with `config.get(key)` where it is used.
+        4. Add an option page in `docpages.py` and a row in
+           `docs/configuration.md`.
+
+        ## Colors
+
+        `render.init_colors()` maps names to color pairs. `A(color, bold,
+        rev, dim, italic)` builds the attribute. Reuse the existing names.
+        """,
+        demo("Adding a new key", [
+            ("", [
+                " app.py:   elif key == 'X': self.say('hello')  ",
+                " render.py: HINT_BROWSER += ' · X hello'         ",
+                " docpages.py: ('key-x', 'Browser keys', ...)     ",
+                " reinstall: pip3 install --reinstall --no-deps . ",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "mod-doc", "Modify crdforge", "Add a documentation page",
+        "Add pages to both the terminal docs and the web page.",
+        '''
+        ## Where the pages live
+
+        `docpages.py` holds `RAW_PAGES`. Each entry is a tuple:
+
+        ```python
+        (
+            "key-x",               # unique id (URL slug)
+            "Browser keys",       # category in the left menu
+            "My new key (X)",     # title
+            "One-line summary.",  # summary
+            """
+            # Markdown body
+            ## Usage
+            Press `X` to do the thing.
+            """,
+            demo("Title", [("X", ["screen line", "…"])]),
+            tui(highlight="X"),   # optional interactive widget
+        )
+        ```
+
+        Both `crdforge doc` and `crdforge doc --web` read the same list, so one
+        entry updates both.
+
+        ## Markdown support
+
+        Headings, paragraphs, bullet lists, fenced code, tables, inline code,
+        bold, links, and `>` notes.
+
+        ## Demo frames
+
+        A demo is `demo(title, (key_label, [lines]), ...)`. Prefix a line with
+        `▸` to mark the selected row, `$ ` for shell commands, and `# ` for dim
+        comments.
+
+        ## Widgets
+
+        `tui()`, `config_widget()`, `kubectl_widget()`, `helm_widget()`,
+        `search_widget()`.
+
+        Also update `docs/modules/docdata.md` and the web app if you add a new
+        widget type.
+        ''',
+        demo("Adding a page", [
+            ("", [
+                " docpages.py:                                    ",
+                "   ('key-x', 'Browser keys', 'My key (X)', ...)  ",
+                " $ crdforge doc                                  ",
+                "   → the page is in the left list                ",
+                " $ crdforge doc --web                            ",
+                "   → same page on the web with demo + widget     ",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "mod-develop", "Modify crdforge", "Develop, test, package",
+        "Build, reinstall, test, and keep the repository self-contained.",
+        """
+        ## Local install loop
+
+        ```sh
+        pip3 install --force-reinstall --no-deps --break-system-packages .
+        ```
+
+        ## Syntax check
+
+        ```sh
+        python3 -m compileall -q python/crdforge_py
+        ```
+
+        ## Run without install
+
+        ```sh
+        PYTHONPATH=python python3 -m crdforge_py
+        PYTHONPATH=python python3 -m crdforge_py.cli --help
+        ```
+
+        ## Docs check
+
+        ```sh
+        crdforge doc --web --no-open
+        curl http://127.0.0.1:8999/api/pages | head
+        ```
+
+        ## Packaging
+
+        `pyproject.toml` lists `registry.json`, `bundled.tar.gz`, and the
+        `web/` files as package data. The console script is
+        `crdforge_py.cli:main`.
+
+        ## Repository layout
+
+        This repository is self-contained with the package at the root:
+
+        - `README.md`, `docs/`, and `docs/modules/` hold the long-form docs.
+        - `crdforge_py/` is the package.
+        - `pyproject.toml` is the build file.
+        - `Dockerfile` and `docker-entrypoint.sh` build the container.
+        - `.gitignore` and `.dockerignore` keep build output out of Git and
+          the image.
+
+        ## Notes
+
+        - There is no automated test suite in the Python tree yet.
+        - The TUI needs a real terminal (POSIX). Windows is not supported for
+          the TUI.
+        - Test new keys in a real terminal; scripted `App()` tests can drive
+          `on_key()` directly.
+        """,
+        demo("Reinstall and verify", [
+            ("$ ", [
+                "$ pip3 install --force-reinstall --no-deps --break-system-packages .",
+                "Successfully installed crdforge-py-0.1.0",
+                "$ crdforge doc --web --no-open",
+                "crdforge docs: http://127.0.0.1:8999/",
+            ]),
+            ("$ ", [
+                "$ curl -s http://127.0.0.1:8999/api/pages | head -c 60",
+                '{"categories":["Start here","CLI commands",…]}',
+            ]),
+        ]),
+        None,
+    ),
+]
+

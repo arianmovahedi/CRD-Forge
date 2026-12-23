@@ -1,0 +1,51 @@
+# Python build output
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+build/
+dist/
+*.egg-info/
+.eggs/
+*.egg
+pip-wheel-metadata/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Test and coverage output
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# Editors and OS files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Local config and secrets
+.env
+.env.*
+*.local
+
+# Downloaded schema refresh output (packaged data lives in crdforge_py/bundled.tar.gz)
+src/bundled/
+
+# Local generated manifests and chart output
+helm-chart/
+out/
+
+# Logs
+*.log

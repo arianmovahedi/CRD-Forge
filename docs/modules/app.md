@@ -1,0 +1,154 @@
+# `app.py`
+
+Central application state and behavior. It is the largest module and holds all
+screens, navigation, key handling, value access, and Helm-specific editing.
+
+## Main data classes
+
+- `Row` — one visible browser row: path, depth, label, add flag, expandable
+  flag, expanded flag, value preview, missing-required flag.
+- `GenState` — generate screen state: save path, cursor, warnings, preview,
+  scroll, error.
+- `DocCursor` — schema info for a path (name, description, kind, default,
+  required).
+- `App` — all state and logic.
+
+Screen constants: `SCREEN_MENU`, `SCREEN_BROWSER`, `SCREEN_GENERATE`,
+`SCREEN_DONE`, `SCREEN_KUBECTL`, `SCREEN_HELM`.
+
+Doc pane modes: `HELP`, `RENDER`, `HOVER`, `HIDDEN`, cycled by `_DOC_NEXT`.
+
+## `App.__init__`
+
+Loads config (`config_mod.load_safe()`). Sets defaults for:
+
+- current CRD/values, expanded paths, rows, tree selection
+- modal, search, message, generation state, source path
+- staged documents, docs picker, kubectl state
+- layout (`wide`), quit flag, shell callback
+- Helm state: `helm_mode`, `helm_values`, `helm_chart`, `helm_dir`,
+  `helm_view`, `helm_sel`, `helm_tpl_files`, `helm_raw`, release text and dict
+- `comments` from config
+
+## Document loading
+
+- `select_crd(key)` — loads schema, clears values, opens the browser.
+- `edit_file(path)` — imports a file (earlier documents go to `staged`, the last
+  becomes current), expands branches with values.
+- `open_helm_doc(idx)` — moves a staged document back to the browser in Helm
+  mode. `return_to_helm()` puts it back in `staged`.
+- `switch_doc()` — handles the document picker.
+- `stage_current()` — queues the current document and returns to the menu (or
+  Helm screen in Helm mode).
+
+## Tree building
+
+`rebuild_rows()` walks the schema with `_walk`, using `expanded`. Arrays of
+objects produce indexed branches and an add row. In Helm mode, row previews
+with `{{` are expanded and `render_text` uses the raw template if one is saved.
+
+`render_all()` emits every open document with `emit.render_docs`.
+
+## Values
+
+- `value_at(path)`, `set_value(path, v)`, `remove_value(path)`
+- `push_array_item(path)`, `add_array_item_at(path)`
+- `prune()` — removes empty object containers after edits
+- `cursor_at(path)` — resolves schema info for a path
+- `open_editor_for(path)` — opens the modal built by `build_modal`
+
+`build_modal` maps `FieldKind` to `TextModal`, `EnumModal`, `ListModal`, or the
+toggle action for objects/object arrays. It adds CEL mode for admission policy
+expression fields and default hints.
+
+## Manifest save
+
+- `default_manifest_path()` — source path if editing a file; otherwise
+  `save_dir` joined with `name.yaml`, `kind.yaml`, or `manifest.yaml`.
+- `open_generate()` — renders preview and warnings, opens the generate screen.
+- `write_manifest()` — writes the preview text to the path.
+
+## Key routing
+
+`on_key` handles Ctrl+C, clears old messages, and delegates by screen:
+
+- Menu: `menu_key`, `menu_search_key`, `docs_key`
+- Browser: modal handler or `browser_key`
+- Helm: modal handler or `helm_key`
+- Generate: `generate_key`
+- Done: `done_key`
+- Kubectl: `kubectl_key`
+
+When a Helm-mode text modal is open, `_update_autocomplete` runs after each
+key.
+
+## Modal handling
+
+`_handle_modal_key` contains Helm-specific logic:
+
+- Autocomplete navigation with Up/Down and Tab replacement.
+- Ctrl+S save for Helm modals.
+- Tab indent in multi-line Helm modals.
+- Live block auto-close checks.
+
+It then calls `editors.modal_key` for normal modals.
+
+`_block_balance(text)` counts openers (`if`, `with`, `range`, `define`,
+`block`) and `end` tokens. `_auto_close_blocks` appends `{{ end }}` when an
+insertion opens a new block, with a newline in multi-line mode, and removes an
+auto-added end when the user deletes the opener. `_auto_ends` tracks how many
+ends were added automatically.
+
+`_commit_helm_modal` saves the active Helm field: chart text, release text,
+`.tpl` body, raw template override, or `values.yaml`. Raw templates are keyed
+by `id(values)` in `helm_raw` and passed to `write_chart`.
+
+## Menu
+
+`menu_entries()` builds top-level entries (`kubectl`, `helm`, sections) or
+filtered kind entries. Search matches labels, blurbs, API versions, and the two
+tool names. Sections and kinds open on Enter.
+
+## Browser
+
+`browser_key` covers movement, expand/collapse, search, delete/unset, stage,
+document picker, comments toggle, view mode cycle, render focus, and page
+scroll. In Helm mode it also handles `H`, `C`, `R`, `t`, `[`, `]`, and return
+to the Helm screen (`Esc`/`b`).
+
+`render_focus_key` handles scrolling in the render pane.
+
+Search (`search_key`, `jump_to_match`, `schema_search`) finds a visible path or
+falls back to scanning the schema, expanding ancestors, and selecting the row.
+
+## Helm
+
+- `open_helm()` — creates/loads the chart directory, loads `.tpl` files, syncs
+  release values, opens the Helm screen.
+- `open_helm_values`, `open_helm_chart`, `open_helm_release`,
+  `open_helm_raw`, `open_helm_tpl`, `new_helm_tpl` — open modals with flags
+  that tell `_commit_helm_modal` where to save.
+- `_expand(text)` — expands templates with `helm.expand_helm`.
+- `_helm_context_stack`, `_resolve_helm_expr`, `_update_autocomplete` — build
+  the context stack for templates and choose autocomplete candidates.
+- `helm_entries()` — left-list entries for the Helm screen.
+- `helm_key()` — navigation, edit, add, new tpl, delete, generate.
+- `generate_helm()` — calls `helm.write_chart` with all documents, values,
+  chart metadata, tpl files, and raw templates.
+
+## Kubectl integration
+
+`open_kubectl()` creates a blank `KubectlState` with the manifest path as the
+apply file hint. `kubectl_key()` forwards keys and handles outcomes: copy,
+run (through the shell callback), and return to the menu.
+
+## Helpers
+
+Free functions at the end of the file:
+
+- `_walk`, `_expand_rec`, `_schema_search_rec` — tree and search traversal.
+- `_value_at`, `_set_rec_root`, `_remove_rec`, `_prune_dir` — value tree
+  operations.
+- `_scalar_str`, `_preview_of`, `_truncate`, `_info_line`, `_req_info`,
+  `_prefill` — display and input helpers.
+- `path_str(path)` — renders paths like `spec.backup[0].name`.

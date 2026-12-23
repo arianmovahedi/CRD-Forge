@@ -1,0 +1,247 @@
+# Usage
+
+## Command line
+
+```text
+crdforge [OPTIONS] [COMMAND] [ARGS]...
+```
+
+With no command, `crdforge` opens the interactive TUI menu.
+
+| Command | Purpose |
+| --- | --- |
+| `crdforge` | Open the TUI. |
+| `crdforge edit FILE` | Import a manifest and open it in the TUI. Writes back to the same path by default. |
+| `crdforge refresh [--out DIR]` | Re-download bundled CRD schemas. Default folder comes from `refresh_dir` in config. Maintainer task. |
+| `crdforge helm init [OUT] [--name NAME]` | Create an empty Helm chart folder. Default `OUT` is `.`, default name is `crdforge-chart`. |
+| `crdforge config` | Print the effective TOML configuration and its file path. |
+| `crdforge config edit` | Create (if needed) and open `~/.config/crdforge/config.toml` in an editor, then validate it. |
+| `crdforge doc` | Browse the documentation in the terminal. |
+| `crdforge doc --web` | Start the interactive docs website on port 8999 (`web_port`) and open it. |
+| `crdforge --version` | Print the version. |
+| `crdforge --help` | Show the command list. Each subcommand also has `--help`. |
+
+The editor for `config edit` is taken from `$VISUAL`, then `$EDITOR`, then the
+first available of `nano`, `vi`, and `vim` (or `notepad` on Windows).
+
+## Documentation commands
+
+`crdforge doc` opens a two-pane terminal browser. Each command, screen, key,
+editor, config key, and module has its own page. Press `/` to search, `Tab` or
+`Enter` to read the page, `w` to open the web version, and `q` to quit. When
+stdout is not a terminal, it prints the selected page as plain text.
+
+| Option | Meaning |
+| --- | --- |
+| `crdforge doc --page ID` | Open or print one page by id |
+| `crdforge doc --list` | List all page ids, categories, and titles |
+| `crdforge doc --web` | Start the FastAPI docs server |
+| `--port N` | Override `web_port` from config for this run |
+| `--host HOST` | Bind address for `--web` (default `127.0.0.1`) |
+| `--no-open` | Print the URL without opening a browser |
+
+The web page has TUI-style pages, short animated terminal demos, and live
+interactive examples: a mini TUI backed by real schemas and the emitter, a
+config editor, a kubectl command builder, a Helm template playground, and kind
+search. The same page is at `http://127.0.0.1:<web_port>/`.
+
+## Docker
+
+`Dockerfile` builds a container with two web services:
+
+- port `7681`: the TUI in a browser terminal (ttyd, running `crdforge`)
+- port `8999`: the interactive docs website (`crdforge doc --web`)
+
+```sh
+docker build -t crdforge .
+docker run --rm -p 7681:7681 -p 8999:8999 crdforge
+```
+
+See [docker.md](docker.md) for ports, environment variables, and volumes.
+
+## TUI screens
+
+The app has these screens:
+
+1. **Menu** — sections and resource kinds, plus `kubectl command builder` and
+   `helm chart builder`.
+2. **Browser** — the field tree for one resource, with a documentation/render
+   pane.
+3. **Generate** — shows the final YAML and an editable save path.
+4. **Done** — confirms the written path.
+5. **Kubectl** — step-by-step command wizard.
+6. **Helm** — chart file list with a preview pane.
+
+### Menu keys
+
+| Key | Action |
+| --- | --- |
+| `↑` / `↓` | Move selection. |
+| `Enter` | Open section, resource kind, kubectl builder, or helm builder. |
+| `/` | Search kinds and tools. |
+| `s` | Open the queued-document picker. |
+| `f` | Toggle wide and centered layout. |
+| `Esc` | Leave a section or quit at the top level. |
+| `q` | Quit. |
+
+While searching: type to filter, `Enter` opens the selected match, `Esc`
+closes search.
+
+### Browser keys
+
+| Key | Action |
+| --- | --- |
+| `↑` / `↓` | Move through tree rows. |
+| `Enter` / `→` | Edit a value or expand an object/array. |
+| `←` | Collapse the current branch. |
+| `/` | Search paths and schema fields. |
+| `n` | Jump to the next match of the last search. |
+| `x` | Clear the selected value. |
+| `d` | Delete the selected array item. |
+| `o` | Queue the current document and start another. |
+| `s` | Pick a queued document to edit. |
+| `c` | Toggle documentation comments in the output. |
+| `v` | Cycle the right pane: help, live YAML render, hover help, hidden. |
+| `Tab` | In render view, focus the render pane for scrolling. |
+| `g` | Open the Generate screen (or write the chart in Helm mode). |
+| `f` | Toggle layout size. |
+| `q` | Quit. |
+
+In Helm mode, the browser adds:
+
+| Key | Action |
+| --- | --- |
+| `t` | Open the raw Helm template editor for this document. |
+| `H` | Edit `values.yaml`. |
+| `C` | Edit `Chart.yaml`. |
+| `R` | Edit release values. |
+| `[` / `]` | Cycle chart views. |
+| `Esc` / `b` | Return to the Helm screen. |
+
+### Value editors
+
+- **Text input** — for strings, integers, numbers, quantities, free-form YAML,
+  and template values. `Enter` saves, `Esc` cancels. Press `|` in an empty
+  single-line field to switch to multi-line mode. `Tab` accepts autocomplete in
+  Helm modals. In multi-line modals, `Tab` inserts indentation and `Enter`
+  auto-indents after lines ending in `:`.
+- **Enum picker** — `↑`/`↓` pick, `Enter` saves. In enums and booleans inside a
+  Helm-directed document, press `t` to type a custom value or template.
+- **List/map editor** — `Enter` edits or adds an item, `d` removes an item,
+  `Esc` closes. Stages are shown at the bottom (`enter new key`, `enter value`,
+  `editing value — empty removes`).
+
+For policy kinds (`ValidatingAdmissionPolicy`, `MutatingAdmissionPolicy`), the
+`expression` and `messageExpression` fields show CEL snippets. Press `Tab` to
+cycle CEL variable snippets.
+
+### Generate screen
+
+| Key | Action |
+| --- | --- |
+| `Enter` | Write the file to the shown path. |
+| `c` | Toggle comments in the preview. |
+| `↑` / `↓`, `PgUp` / `PgDn` | Scroll the preview. |
+| editing keys | Change the save path. |
+| `Esc` | Back to the browser. |
+
+The default save path is `save_dir` plus the file name: `metadata.name.yaml`,
+`KIND.yaml` when no name is set, or `manifest.yaml` for multi-document output.
+When a file was opened with `crdforge edit`, the same path is used.
+
+### Done screen
+
+`r` returns to the browser, `q` or `Esc` quits.
+
+### Kubectl builder
+
+The wizard steps are action, kind, name, flags, extra arguments (or the exec
+command), review, and custom command (when `custom` is chosen). Apply skips
+kind and name and prefills `-f` with the manifest path from the editor.
+
+- Pick with `↑`/`↓` and `Enter`.
+- In the flag list: `Enter`/`e` toggles or edits, `d`/`x` clears a flag, `Tab`
+  moves on, `q` returns to the menu.
+- Output format offers `yaml`, `json`, `wide`, `name`, `jsonpath…`, and
+  `custom…`. The JSONPath helper has templates and a cheatsheet; press `t` or
+  `Enter` to insert one.
+- Review screen: `c` or `Enter` copies the command to the clipboard, `r` runs
+  it in a shell, `e` goes back to flags, `Esc` goes back, `q` returns to the
+  menu.
+
+The builder shows the current Kubernetes context and warns if `kubectl` is
+missing or the command needs a name.
+
+### Helm chart builder
+
+When you press `g`, a prompt asks for the chart directory. Type a name
+relative to `helm_dir` (for example `my-chart` with `helm_dir = "."` writes
+`./my-chart/`), or type a full path to write there. Trailing slashes are
+ignored and `~` is expanded. The target gets a full Helm scaffold: `.helmignore`,
+`charts/`, `Chart.yaml`, `values.yaml`, `templates/NOTES.txt`,
+`templates/_helpers.tpl`, and `templates/tests/test-connection.yaml`, plus your
+generated templates.
+
+The left list shows `values.yaml`, `Chart.yaml`, `Release`, `.tpl` files,
+`+ new .tpl file`, and every queued document as a template. The right pane
+previews the selected item. For a document it shows the rendered template using
+the current values, release values, chart metadata, and `.tpl` definitions.
+
+| Key | Action |
+| --- | --- |
+| `↑` / `↓` | Select a chart file. |
+| `Enter` | Edit or open the selected item. |
+| `a` | Go to the kind menu to add another CRD template. |
+| `n` | Create and open a new `.tpl` file. |
+| `d` | Delete a `.tpl` file or template. |
+| `g` | Ask for the chart directory, then write the chart. |
+| `q` / `Esc` | Back to the menu. |
+
+Template modals (`values.yaml`, `Chart.yaml`, release, `.tpl`, raw template):
+
+- `Ctrl+S` saves. `Esc` cancels.
+- `Tab` indents by the configured `indent` size.
+- `Enter` adds a new line with auto-indent after `:`.
+- Autocomplete opens inside `{{ ... }}` after a token, pipe, parenthesis, or
+  `{{-`. Use `↑`/`↓` and `Tab` to accept. `.Values.*`, `.Release.*`,
+  `.Chart.*`, functions, and `if`/`with`/`range` suggestions appear.
+- Block openers (`if`, `with`, `range`, `define`, `block`) add a matching
+  `{{ end }}` automatically. Deleting the opener removes the orphaned end.
+- Comments use `{{/* ... */}}`; trim markers use `{{-` and `-}}`.
+- The modal shows up to three lines of the rendered result under the input.
+
+## Common workflows
+
+### Build a manifest
+
+1. Run `crdforge`.
+2. Select a section, then a kind.
+3. Press `Enter` on a field to set it. Open objects and arrays with `Enter`.
+4. Press `g`, check the YAML, edit the path if needed, press `Enter`.
+
+### Edit an existing manifest
+
+```sh
+crdforge edit db.yaml
+crdforge edit multi.yaml   # earlier documents are queued; s switches between them
+```
+
+Fields that are not in the schema are kept as-is and emitted with a note
+comment. `apiVersion`, `kind`, and `status` are handled specially: `apiVersion`
+and `kind` are regenerated from the schema, and `status` is dropped.
+
+### Build a Helm chart
+
+1. In the menu, pick `helm chart builder`.
+2. Press `Enter` on `values.yaml` and set your defaults. Save with `Ctrl+S`.
+3. Press `a` to add one or more CRD templates from the menu; press `o` to
+   return to the chart after staging a document.
+4. Optionally press `Enter` on a document and then `t` to edit its raw
+   template with `{{ .Values... }}`.
+5. Press `g`, enter the chart directory, and press `Enter` to write the chart.
+
+### Use templates in normal documents
+
+In a Helm-directed document, enums and booleans offer `t` to enter template
+mode. In any document, type `{{ ... }}` directly in text fields. In Helm mode
+the browser and preview expand templates live.

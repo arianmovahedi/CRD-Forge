@@ -1,0 +1,70 @@
+"""Terminal event loop: screen setup and key translation.
+
+Python port of src/tui/mod.rs.
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+
+from . import render
+from .app import App, SCREEN_MENU
+from .term import KeyReader, Screen, translate_char
+
+
+def _make_shell(screen, reader):
+    def run_shell(cmd):
+        screen.suspend()
+        try:
+            subprocess.run(["sh", "-c", cmd], check=False)
+        except OSError as e:
+            print(f"could not run the command: {e}")
+        print("\n[crdforge] press Enter to return… ", end="", flush=True)
+        try:
+            sys.stdin.readline()
+        except KeyboardInterrupt:
+            pass
+        reader.buf = b""
+        screen.resume()
+    return run_shell
+
+
+def run_inner(edit_file):
+    screen = Screen()
+    reader = KeyReader(screen.fd)
+    render.init_colors()
+    app = App()
+    app.run_shell = _make_shell(screen, reader)
+    if edit_file is not None:
+        try:
+            app.edit_file(edit_file)
+        except Exception as e:
+            app.say(str(e))
+            app.screen = SCREEN_MENU
+
+    screen.enter()
+    try:
+        while not app.quit:
+            app.expire_message()
+            render.draw(screen, app)
+            screen.refresh()
+            raw = reader.poll(0.1)
+            if raw is None:
+                continue
+            key = translate_char(raw) if len(raw) == 1 else raw
+            if key is not None:
+                app.on_key(key)
+            if app.needs_clear:
+                screen.clear()
+                app.needs_clear = False
+    finally:
+        screen.leave()
+    return app
+
+
+def run():
+    run_inner(None)
+
+
+def run_with_file(path):
+    run_inner(str(path))
