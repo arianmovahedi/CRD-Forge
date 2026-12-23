@@ -300,15 +300,15 @@ class App:
 
     def push_array_item(self, path):
         cur = self.values
-        for seg in path:
+        for i, seg in enumerate(path):
+            nxt = path[i + 1] if i + 1 < len(path) else None
             if isinstance(seg, str):
                 if not isinstance(cur, dict):
-                    cur = {}
-                    # replace not possible through loop: handled by helper below
                     return
+                want_list = nxt is None or isinstance(nxt, int)
                 entry = cur.get(seg)
-                if entry is None:
-                    entry = []
+                if not isinstance(entry, list if want_list else dict):
+                    entry = [] if want_list else {}
                     cur[seg] = entry
                 cur = entry
             else:
@@ -1145,13 +1145,17 @@ class App:
 
     def add_array_item_at(self, path):
         cur = self.values
-        for seg in path:
+        for i, seg in enumerate(path):
+            nxt = path[i + 1] if i + 1 < len(path) else None
             if isinstance(seg, str):
                 if not isinstance(cur, dict):
                     return
-                if seg not in cur or cur[seg] is None:
-                    cur[seg] = []
-                cur = cur[seg]
+                want_list = nxt is None or isinstance(nxt, int)
+                entry = cur.get(seg)
+                if not isinstance(entry, list if want_list else dict):
+                    entry = [] if want_list else {}
+                    cur[seg] = entry
+                cur = entry
             else:
                 if not isinstance(cur, list) or seg >= len(cur):
                     return
