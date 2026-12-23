@@ -135,8 +135,11 @@ falls back to scanning the schema, expanding ancestors, and selecting the row.
   `open_helm_raw`, `open_helm_tpl`, `new_helm_tpl` — open modals with flags
   that tell `_commit_helm_modal` where to save.
 - `_expand(text)` — expands templates with `helm.expand_helm`.
-- `_helm_context_stack`, `_resolve_helm_expr`, `_update_autocomplete` — build
-  the context stack for templates and choose autocomplete candidates.
+- `_helm_context_stack`, `_helm_apply_token`, `_helm_eval_expr`,
+  `_helm_raw_state`, `_update_autocomplete` — build the context stack for
+templates (including `with`/`range`/`$var` scopes) and choose autocomplete
+candidates. Field modals use `_helm_raw_state` to find the block that encloses
+their field path in the raw template.
 - `helm_entries()` — left-list entries for the Helm screen.
 - `helm_key()` — navigation, edit, add, new tpl, delete, generate.
 - `generate_helm()` — calls `helm.write_chart` with all documents, values,

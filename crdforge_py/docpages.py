@@ -2389,11 +2389,16 @@ RAW_PAGES += [
 
         ## What is suggested
 
-        - Keys from `values.yaml` as `.Values.*`.
+        - Variables in scope (`$var := ...`) first, plus their keys.
         - Context keys inside `with` and `range` blocks.
+        - Keys from `values.yaml` as `.Values.*`.
         - `.Release.*` and `.Chart.*` values.
         - Functions such as `quote`, `upper`, `default`, `toYaml`, `nindent`.
         - `if`, `with`, `range`, and inside an open block, `end` and `else`.
+
+        Field inputs in the CRD browser use the `with`/`range`/`$var` block that
+        encloses the field in the raw template, so its items come first and
+        `.Values` and other root names stay available.
 
         ## Example
 

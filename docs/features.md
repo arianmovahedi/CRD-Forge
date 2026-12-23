@@ -125,10 +125,13 @@ The built-in template renderer supports:
   `or`, `tpl`.
 - Comments `{{/* ... */}}` and whitespace trim markers `{{-` / `-}}`.
 
-Autocomplete in template modals suggests `.Values` keys, context keys, `.Release.*`,
-`.Chart.*`, Helm functions, and `if`/`with`/`range` suggestions. Inside an open
-block, `end` and `else` are offered first. The context stack changes inside
-`with` and `range` blocks.
+Autocomplete in template modals suggests variables in scope, context keys,
+`.Values` keys, `.Release.*`, `.Chart.*`, Helm functions, and `if`/`with`/`range`
+suggestions. Inside an open block, `end` and `else` are offered early. The
+context stack changes inside `with`, `range`, and `$var := ...` blocks,
+including trim markers such as `{{- with ... -}}`. In the CRD field inputs,
+autocomplete starts from the `with`/`range`/`$var` block that encloses the field
+in the raw template, then adds `.Values` and the other root suggestions.
 
 Auto-close adds `{{ end }}` when you complete a block opener. It does not add a
 leading space or a second end. Deleting an opener removes the matching

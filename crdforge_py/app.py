@@ -1344,8 +1344,7 @@ class App:
         m.indent_tab = True
         self.modal = m
 
-    def _helm_context_stack(self, text_before):
-        import yaml
+    def _helm_root_ctx(self):
         try:
             values = yaml.safe_load(self.helm_values) or {}
         except Exception:
@@ -1355,75 +1354,266 @@ class App:
         release = self.helm_release if isinstance(self.helm_release, dict) else {}
         chart = {}
         for k, v in release.items():
-            if k.startswith("chart_"):
+            if isinstance(k, str) and k.startswith("chart_"):
                 chart[k[len("chart_"):]] = v
-        root_ctx = {"Values": values, "Release": release, "Chart": chart}
-        # scan tokens before the current {{
-        # find position of current {{ (last occurrence)
-        idx = text_before.rfind("{{")
-        scan = text_before[:idx] if idx >= 0 else text_before
-        stack = [root_ctx]
-        # find all {{ ... }} in scan
-        import re
-        for m in re.finditer(r"\{\{\s*(.*?)\s*\}\}", scan):
-            expr = m.group(1).strip()
-            low = expr.lower()
-            if low.startswith("with ") or low.startswith("range "):
-                e = expr.split(None, 1)[1].strip() if " " in expr else ""
-                obj = self._resolve_helm_expr(e, stack[-1], values, release, chart)
-                if obj is not None:
-                    # if list, use first element for keys
-                    if isinstance(obj, list) and obj and isinstance(obj[0], dict):
-                        stack.append(obj[0])
-                    elif isinstance(obj, dict):
-                        stack.append(obj)
-                    else:
-                        stack.append({})
-            elif low == "end":
-                if len(stack) > 1:
-                    stack.pop()
-        return stack
+        return {"Values": values, "Release": release, "Chart": chart}
 
-    def _resolve_helm_expr(self, expr, ctx, values, release, chart):
-        expr = expr.strip()
+    def _helm_new_state(self, root=None):
+        if root is None:
+            root = self._helm_root_ctx()
+        entry = {"ctx": root, "vars": {}, "outer_ctx": root,
+                 "outer_vars": {}, "frame": "root"}
+        return {"root": root, "entries": [entry]}
+
+    def _helm_clone_state(self, state):
+        if state is None:
+            return None
+        entries = []
+        for e in state["entries"]:
+            ne = dict(e)
+            ne["vars"] = dict(e.get("vars", {}))
+            ne["outer_vars"] = dict(e.get("outer_vars", {}))
+            entries.append(ne)
+        return {"root": state["root"], "entries": entries}
+
+    def _helm_walk(self, cur, segs):
+        for seg in segs:
+            if isinstance(cur, dict):
+                if seg in cur:
+                    cur = cur[seg]
+                    continue
+                return None
+            if isinstance(cur, list):
+                try:
+                    i = int(seg)
+                except Exception:
+                    return None
+                if 0 <= i < len(cur):
+                    cur = cur[i]
+                    continue
+                return None
+            return None
+        return cur
+
+    def _helm_split_assign(self, expr):
+        import re
+        m = re.match(
+            r"^\s*(\$[A-Za-z_]\w*(?:\s*,\s*\$[A-Za-z_]\w*)?)\s*(:=|=)\s*(.+)$",
+            expr or "", re.S)
+        if not m:
+            return None, None, expr
+        names = [x.strip().lstrip("$") for x in m.group(1).split(",")]
+        return names, m.group(2), m.group(3).strip()
+
+    def _helm_eval_expr(self, expr, state):
+        expr = (expr or "").strip()
+        if not expr:
+            return None
+        root = state["root"]
+        entry = state["entries"][-1]
+        ctx = entry["ctx"]
+        vars_ = entry["vars"]
         if expr == ".":
             return ctx
-        if expr.startswith(".Values."):
-            cur = values
-            for seg in expr[len(".Values."):].split("."):
-                if isinstance(cur, dict) and seg in cur:
-                    cur = cur[seg]
-                else:
-                    return None
-            return cur
-        if expr.startswith(".Release."):
-            k = expr[len(".Release."):]
-            return release.get(k)
-        if expr.startswith(".Chart."):
-            k = expr[len(".Chart."):]
-            return chart.get(k)
+        if expr == "$":
+            return root
+        if expr.startswith("$."):
+            return self._helm_walk(root, expr[2:].split("."))
+        if expr.startswith("$"):
+            body = expr[1:]
+            parts = body.split(".")
+            name = parts[0]
+            rest = parts[1:]
+            if name in vars_:
+                return self._helm_walk(vars_[name], rest)
+            return None
+        for name in ("Values", "Release", "Chart"):
+            head = "." + name
+            if expr == head:
+                return root.get(name, {})
+            if expr.startswith(head + "."):
+                segs = [s for s in expr[len(head) + 1:].split(".") if s != ""]
+                return self._helm_walk(root.get(name, {}), segs)
         if expr.startswith("."):
-            # context-relative
-            segs = expr.lstrip(".").split(".")
-            cur = ctx
-            for seg in segs:
-                if isinstance(cur, dict) and seg in cur:
-                    cur = cur[seg]
-                else:
-                    return None
-            return cur
+            rest = expr[1:]
+            segs = [s for s in rest.split(".") if s != ""] if rest else []
+            return self._helm_walk(ctx, segs)
         return None
 
+    def _helm_apply_token(self, expr, state):
+        import re
+        expr = (expr or "").strip()
+        if not expr or expr.startswith("/*"):
+            return
+        tag = expr.split(None, 1)[0]
+        rest = expr[len(tag):].strip()
+        entries = state["entries"]
+        root = state["root"]
+        if tag == "end":
+            if len(entries) > 1:
+                entries.pop()
+            return
+        if tag == "else":
+            if len(entries) > 1:
+                e = entries[-1]
+                e["ctx"] = e.get("outer_ctx", root)
+                e["vars"] = dict(e.get("outer_vars", {}))
+            return
+        if tag in ("if", "with", "range"):
+            cur = entries[-1]
+            outer_ctx = cur["ctx"]
+            outer_vars = dict(cur["vars"])
+            e = {"ctx": outer_ctx, "vars": dict(outer_vars),
+                 "outer_ctx": outer_ctx, "outer_vars": outer_vars,
+                 "frame": tag}
+            names, _op, real = self._helm_split_assign(rest)
+            val = self._helm_eval_expr(real if names else rest, state)
+            if tag == "if":
+                if names:
+                    e["vars"][names[-1]] = val
+                entries.append(e)
+                return
+            if tag == "with":
+                if isinstance(val, list) and val and isinstance(val[0], dict):
+                    e["ctx"] = val[0]
+                elif val is not None:
+                    e["ctx"] = val
+                if names:
+                    e["vars"][names[-1]] = val
+                entries.append(e)
+                return
+            # range
+            pair = None
+            if isinstance(val, list):
+                if val:
+                    pair = (0, val[0])
+            elif isinstance(val, dict):
+                pair = next(iter(val.items()), None)
+            if pair is not None:
+                k, v = pair
+                if names:
+                    if len(names) == 1:
+                        e["vars"][names[0]] = v
+                    else:
+                        e["vars"][names[0]] = k
+                        e["vars"][names[1]] = v
+                e["ctx"] = v
+            if names and names[-1] not in e["vars"]:
+                e["vars"][names[-1]] = None
+            entries.append(e)
+            return
+        names, op, real = self._helm_split_assign(expr)
+        if names and op in (":=", "="):
+            val = self._helm_eval_expr(real, state)
+            if op == ":=":
+                entries[-1]["vars"][names[-1]] = val
+            else:
+                for i in range(len(entries) - 1, -1, -1):
+                    if names[-1] in entries[i]["vars"]:
+                        entries[i]["vars"][names[-1]] = val
+                        break
+                else:
+                    entries[-1]["vars"][names[-1]] = val
+
+    def _helm_context_stack(self, text_before, state=None):
+        import re
+        if state is None:
+            state = self._helm_new_state()
+        idx = text_before.rfind("{{")
+        if idx >= 0 and "}}" not in text_before[idx + 2:]:
+            scan = text_before[:idx]
+        else:
+            scan = text_before
+        for m in re.finditer(r"\{\{(-?)\s*(.*?)\s*(-?)\}\}", scan or "", re.S):
+            self._helm_apply_token(m.group(2), state)
+        return state
+
+    def _helm_raw_state(self, path):
+        """State of the template block that encloses a CRD field in the raw template."""
+        import re
+        if self.crd is None or not isinstance(self.values, dict) or not path:
+            return None
+        raw = self._sync_helm_raw(self.crd, self.values)
+        if raw is None:
+            raw = self.helm_raw.get(id(self.values))
+        if not raw:
+            return None
+        state = self._helm_new_state(self._helm_root_ctx())
+        token_re = re.compile(r"\{\{(-?)\s*(.*?)\s*(-?)\}\}", re.S)
+        frames = []
+        seq = {}
+        target = tuple(path)
+        best = None
+        best_len = -1
+
+        def record(path_tuple):
+            nonlocal best, best_len
+            if len(path_tuple) <= best_len:
+                return
+            if len(path_tuple) <= len(target) and target[:len(path_tuple)] == path_tuple:
+                best = self._helm_clone_state(state)
+                best_len = len(path_tuple)
+
+        for line in raw.split("\n"):
+            stripped = line.strip()
+            if stripped.startswith("{{"):
+                for m in token_re.finditer(line):
+                    self._helm_apply_token(m.group(2), state)
+                if token_re.sub("", line).strip() == "":
+                    continue
+            clean = token_re.sub("", line)
+            if clean.strip() == "" or clean.lstrip().startswith("#"):
+                if stripped.startswith("{{"):
+                    continue
+                clean = ""
+            if clean.strip() == "" or clean.strip() == "---":
+                continue
+            indent = len(clean) - len(clean.lstrip(" "))
+            content = clean.lstrip(" ")
+            while frames and frames[-1][0] >= indent:
+                frames.pop()
+            parent = frames[-1][1] if frames else ()
+            if content == "-" or content.startswith("- "):
+                idx = seq.get(parent, 0)
+                seq[parent] = idx + 1
+                item_path = tuple(parent) + (idx,)
+                record(item_path)
+                frames.append((indent, item_path))
+                rest = content[1:].strip()
+                if rest and ":" in rest and not rest.startswith(("'", '"')):
+                    key = rest.split(":", 1)[0].strip().strip("'\"")
+                    if key:
+                        key_path = item_path + (key,)
+                        record(key_path)
+                        if rest.split(":", 1)[1].strip() == "":
+                            key_indent = indent + (len(content) - len(rest))
+                            frames.append((key_indent, key_path))
+            elif ":" in content and not content.startswith(("'", '"')):
+                key = content.split(":", 1)[0].strip().strip("'\"")
+                if key:
+                    key_path = tuple(parent) + (key,)
+                    record(key_path)
+                    if content.split(":", 1)[1].strip() == "":
+                        frames.append((indent, key_path))
+            if not stripped.startswith("{{"):
+                for m in token_re.finditer(line):
+                    self._helm_apply_token(m.group(2), state)
+        return best
+
+    def _helm_add_ctx_keys(self, cands, obj, prefix=""):
+        if not isinstance(obj, dict):
+            return
+        for k in obj.keys():
+            c = f"{prefix}.{k}" if prefix else f".{k}"
+            if c not in cands:
+                cands.append(c)
+
     def _update_autocomplete(self, m):
-        import yaml
         before = m.input[:m.cursor]
         idx = before.rfind("{{")
         in_template = idx >= 0
-        if in_template:
-            after = m.input[idx:]
-            close = after.find("}}")
-            if close != -1 and idx + close < m.cursor:
-                in_template = False
+        if in_template and "}}" in before[idx + 2:]:
+            in_template = False
         if not in_template:
             m.autocomplete = []
             return
@@ -1440,42 +1630,46 @@ class App:
             token = last
             if token in ("|", ":=", ")", "(", "!", "&", ">", "<", "="):
                 token = ""
-        stack = self._helm_context_stack(before)
-        ctx = stack[-1] if stack else {}
-        try:
-            values = yaml.safe_load(self.helm_values) or {}
-        except Exception:
-            values = {}
-        if not isinstance(values, dict):
-            values = {}
-        release = self.helm_release if isinstance(self.helm_release, dict) else {}
-        chart = {}
-        for k, v in release.items():
-            if k.startswith("chart_"):
-                chart[k[len("chart_"):]] = v
+        path = getattr(m, "path", None)
+        base = self._helm_raw_state(path) if path else None
+        state = self._helm_clone_state(base) if base is not None else None
+        state = self._helm_context_stack(before, state)
+        entry = state["entries"][-1]
+        ctx = entry["ctx"]
+        vars_ = entry["vars"]
+        root = state["root"]
+        values = root.get("Values", {})
+        release = root.get("Release", {})
+        chart = root.get("Chart", {})
         cands = []
-        # context keys first
-        if isinstance(ctx, dict) and ctx is not None:
-            for k in ctx.keys():
-                cands.append(f".{k}")
+        # variables in scope first, with their keys
+        for name, val in vars_.items():
+            v = f"${name}"
+            if v not in cands:
+                cands.append(v)
+            if isinstance(val, dict):
+                self._helm_add_ctx_keys(cands, val, prefix=v)
+            elif isinstance(val, list) and val and isinstance(val[0], dict):
+                self._helm_add_ctx_keys(cands, val[0], prefix=v)
+        # current block context (with/range dot) comes before .Values etc.
+        if isinstance(ctx, dict):
+            self._helm_add_ctx_keys(cands, ctx)
+        elif isinstance(ctx, list) and ctx and isinstance(ctx[0], dict):
+            self._helm_add_ctx_keys(cands, ctx[0])
         # .Release and .Chart values
-        chart_keys = {}
-        for k, v in release.items():
-            if k.startswith("chart_"):
-                chart_keys[k[len("chart_"):]] = v
-        for root, d in ((".Release", release), (".Chart", chart_keys)):
-            if root not in cands:
-                cands.append(root)
+        for rname, d in ((".Release", release), (".Chart", chart)):
+            if rname not in cands:
+                cands.append(rname)
             for k, v in d.items():
-                if k.startswith("chart_"):
+                if isinstance(k, str) and k.startswith("chart_"):
                     continue
                 if isinstance(v, (dict, list)):
                     continue
-                c = f"{root}.{k}"
+                c = f"{rname}.{k}"
                 if c not in cands:
                     cands.append(c)
         # inside an open block, offer end/else early so they are always reachable
-        if self._block_balance(before) > 0:
+        if len(state["entries"]) > 1:
             for kw in ("end", "else"):
                 if kw not in cands:
                     cands.append(kw)
@@ -1483,6 +1677,22 @@ class App:
         for c in helmmod.helm_candidates(self.helm_values):
             if c not in cands:
                 cands.append(c)
+        if token.startswith("$"):
+            # root aliases for typing $ / $.Values inside a block
+            root_cands = ["$", "$.Values", "$.Release", "$.Chart"]
+            for rname, d in (("$.Release", release), ("$.Chart", chart)):
+                for k, v in d.items():
+                    if isinstance(k, str) and k.startswith("chart_"):
+                        continue
+                    if isinstance(v, (dict, list)):
+                        continue
+                    root_cands.append(f"{rname}.{k}")
+            for c in helmmod.helm_candidates(self.helm_values):
+                if c.startswith(".Values"):
+                    root_cands.append("$" + c)
+            for c in root_cands:
+                if c not in cands:
+                    cands.append(c)
         if token:
             filtered = [c for c in cands if token.lower() in c.lower()]
         else:

@@ -204,8 +204,10 @@ Template modals (`values.yaml`, `Chart.yaml`, release, `.tpl`, raw template):
 - `Tab` indents by the configured `indent` size.
 - `Enter` adds a new line with auto-indent after `:`.
 - Autocomplete opens inside `{{ ... }}` after a token, pipe, parenthesis, or
-  `{{-`. Use `↑`/`↓` and `Tab` to accept. `.Values.*`, `.Release.*`,
-  `.Chart.*`, functions, and `if`/`with`/`range` suggestions appear.
+  `{{-`. Use `↑`/`↓` and `Tab` to accept. Variables in scope, keys of the
+  current `with`/`range` context, `.Values.*`, `.Release.*`, `.Chart.*`,
+  functions, and `if`/`with`/`range` suggestions appear. Field inputs in the
+  CRD browser use the enclosing block from the raw template too.
 - Block openers (`if`, `with`, `range`, `define`, `block`) add a matching
   `{{ end }}` automatically. Deleting the opener removes the orphaned end.
 - Comments use `{{/* ... */}}`; trim markers use `{{-` and `-}}`.
