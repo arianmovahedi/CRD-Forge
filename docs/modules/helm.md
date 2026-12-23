@@ -26,6 +26,20 @@ and `name` and calls `scaffold_chart`. `crdforge helm init` uses it, and
 `write_chart` calls it before writing generated files. Existing files are never
 replaced by the scaffold.
 
+## Reading an existing chart
+
+`read_chart(root)` validates a chart directory and returns its normalized root,
+`Chart.yaml` text, `values.yaml` text, `.tpl` files, and every `.yaml`/`.yml`
+file under `templates/` with its path relative to `templates/`.
+
+## Raw template merge
+
+`merge_raw_template(old_base, raw, new_base)` applies line patches made by the
+user in `raw` relative to `old_base` onto `new_base`. Changed or added CRD
+values appear in the raw template, and the user's `{{ }}` edits are kept. The
+app runs this whenever a HELM document has a saved raw template and its values
+change.
+
 ## `.tpl` and autocomplete
 
 - `load_tpl_files(chart_dir)` reads `*.tpl` files from `<chart_dir>/templates`
@@ -73,16 +87,16 @@ collect `define` blocks, then renders `text`.
 
 ## Writing a chart
 
-`write_chart(out_dir, docs, values_text, chart_name=None, chart_text=None,
-tpl_files=None, raw_texts=None)`:
+`write_chart(out_dir, docs, values_text, chart_name=None, chart_text=None, tpl_files=None, raw_texts=None, doc_names=None)`:
 
 1. If `chart_name` is `None`, `out_dir` is the chart directory. Otherwise it
    joins `out_dir` and `chart_name` unless `out_dir` already ends with that name.
 2. Calls `scaffold_chart(root, basename)`.
 3. Writes `Chart.yaml` (given text or a generated default) and `values.yaml`.
 4. Writes each `.tpl` file into `templates/`.
-5. For each document, writes `templates/<kind>-<index>.yaml`. It uses the raw
-   template override when present, otherwise emits the manifest with
+5. For each document, writes `templates/<kind>-<index>.yaml`, or the path from
+   `doc_names` when given (used when editing an existing chart). It uses the
+   raw template override when present, otherwise emits the manifest with
    `emit.render_docs`.
 6. Returns the chart root.
 

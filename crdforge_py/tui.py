@@ -29,7 +29,7 @@ def _make_shell(screen, reader):
     return run_shell
 
 
-def run_inner(edit_file):
+def run_inner(edit_file, edit_chart=None):
     screen = Screen()
     reader = KeyReader(screen.fd)
     render.init_colors()
@@ -38,6 +38,12 @@ def run_inner(edit_file):
     if edit_file is not None:
         try:
             app.edit_file(edit_file)
+        except Exception as e:
+            app.say(str(e))
+            app.screen = SCREEN_MENU
+    elif edit_chart is not None:
+        try:
+            app.edit_chart(edit_chart)
         except Exception as e:
             app.say(str(e))
             app.screen = SCREEN_MENU
@@ -68,3 +74,7 @@ def run():
 
 def run_with_file(path):
     run_inner(str(path))
+
+
+def run_with_chart(path):
+    run_inner(None, str(path))

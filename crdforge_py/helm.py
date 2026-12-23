@@ -154,6 +154,145 @@ def load_tpl_files(chart_dir: str) -> dict:
     return out
 
 
+def read_chart(root: str) -> dict:
+    """Read an existing Helm chart directory for editing."""
+    if not os.path.isdir(root):
+        raise ValueError(f"the chart path is not a directory: {root}")
+    chart_path = os.path.join(root, "Chart.yaml")
+    values_path = os.path.join(root, "values.yaml")
+    tdir = os.path.join(root, "templates")
+    if not os.path.exists(chart_path) and not os.path.isdir(tdir):
+        raise ValueError(
+            f"the folder is not a Helm chart (no Chart.yaml or templates/): {root}"
+        )
+    chart_text = None
+    if os.path.exists(chart_path):
+        try:
+            with open(chart_path, encoding="utf-8") as fh:
+                chart_text = fh.read()
+        except OSError:
+            pass
+    values_text = "# default values\n"
+    if os.path.exists(values_path):
+        try:
+            with open(values_path, encoding="utf-8") as fh:
+                values_text = fh.read()
+        except OSError:
+            pass
+    templates = []
+    if os.path.isdir(tdir):
+        for dirpath, dirnames, filenames in os.walk(tdir):
+            dirnames.sort()
+            rel_dir = os.path.relpath(dirpath, tdir)
+            for fn in sorted(filenames):
+                if not fn.endswith((".yaml", ".yml")):
+                    continue
+                full = os.path.join(dirpath, fn)
+                rel = fn if rel_dir == "." else os.path.join(rel_dir, fn)
+                try:
+                    with open(full, encoding="utf-8") as fh:
+                        templates.append((rel.replace(os.sep, "/"), fh.read()))
+                except OSError:
+                    pass
+    return {
+        "root": os.path.normpath(os.path.abspath(root)),
+        "chart_text": chart_text,
+        "values_text": values_text,
+        "tpl_files": load_tpl_files(root),
+        "templates": templates,
+    }
+
+
+def _find_line_seq(lines, seq, start=0):
+    n = len(seq)
+    if n == 0:
+        return None
+    end = len(lines) - n
+    for i in range(max(0, start), end + 1):
+        if lines[i:i + n] == seq:
+            return i
+    return None
+
+
+def _line_key(line):
+    s = line.lstrip(" ")
+    if not s or s.startswith("- ") or ":" not in s:
+        return None
+    key = s.split(":", 1)[0]
+    if not key or "{{" in line or "}}" in line:
+        return None
+    return (len(line) - len(s), key)
+
+
+def merge_raw_template(old_base: str, raw: str, new_base: str) -> str:
+    """Carry user template edits from `raw` onto a newer generated manifest.
+
+    `old_base` is the generated manifest when the raw template was saved.
+    Changes from `old_base` to `new_base` (new or changed CRD values) are
+    applied to `raw`, so later CRD edits appear in the raw template too.
+    """
+    if old_base == new_base:
+        return raw
+    if raw == old_base:
+        return new_base
+    import difflib
+    old_lines = old_base.split("\n")
+    raw_lines = raw.split("\n")
+    new_lines = new_base.split("\n")
+    patches = []
+    sm = difflib.SequenceMatcher(None, old_lines, raw_lines, autojunk=False)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            continue
+        pre = old_lines[max(0, i1 - 2):i1]
+        old = old_lines[i1:i2]
+        new = raw_lines[j1:j2]
+        post = old_lines[i2:i2 + 2]
+        patches.append((pre, old, new, post))
+    if not patches:
+        return new_base
+    res = list(new_lines)
+    cursor = 0
+    for pre, old, new, post in patches:
+        if old:
+            pos = _find_line_seq(res, old, cursor)
+            if pos is None and len(old) == 1 and len(new) == 1:
+                kp = _line_key(old[0])
+                if kp is not None:
+                    for idx in range(cursor, len(res)):
+                        if _line_key(res[idx]) == kp:
+                            pos = idx
+                            break
+            if pos is None:
+                pos = _find_line_seq(res, old, 0)
+            if pos is None:
+                continue
+            res[pos:pos + len(old)] = new
+            cursor = pos + len(new)
+        else:
+            if pre:
+                start = max(0, cursor - len(pre))
+                pos = _find_line_seq(res, pre, start)
+                if pos is None:
+                    pos = _find_line_seq(res, pre, 0)
+                if pos is not None:
+                    ip = pos + len(pre)
+                    if ip < cursor:
+                        ip = cursor
+                    res[ip:ip] = new
+                    cursor = ip + len(new)
+                    continue
+            if post:
+                pos = _find_line_seq(res, post, max(0, cursor - 1))
+                if pos is not None:
+                    res[pos:pos] = new
+                    cursor = pos + len(new)
+                    continue
+            res.extend(new)
+            cursor = len(res)
+    return "\n".join(res)
+
+
 def helm_candidates(values_text: str) -> list:
     cands = []
     try:
@@ -630,8 +769,22 @@ def expand_helm(text, values_text, release, chart_text=None, tpl_files=None):
     return _render_template(text, root, root, defs)
 
 
+def _safe_doc_name(name, fallback):
+    if not name:
+        return fallback
+    name = str(name).replace("\\", "/")
+    parts = [p for p in name.split("/") if p not in ("", ".", "..")]
+    if not parts:
+        return fallback
+    rel = os.path.join(*parts)
+    if not rel.endswith((".yaml", ".yml")):
+        rel += ".yaml"
+    return rel
+
+
 def write_chart(out_dir, docs, values_text, chart_name=None,
-                chart_text=None, tpl_files=None, raw_texts=None):
+                chart_text=None, tpl_files=None, raw_texts=None,
+                doc_names=None):
     if chart_name is None:
         root = out_dir
         chart_name = os.path.basename(os.path.normpath(out_dir)) or "crdforge-chart"
@@ -661,7 +814,12 @@ def write_chart(out_dir, docs, values_text, chart_name=None,
             sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
             from crdforge_py import emit
             text, _ = emit.render_docs([(crd, values)], False)
-        dest = os.path.join(tdir, f"{crd.kind.lower()}-{i}.yaml")
+        fallback = f"{crd.kind.lower()}-{i}.yaml"
+        rel = fallback
+        if doc_names and i < len(doc_names):
+            rel = _safe_doc_name(doc_names[i], fallback)
+        dest = os.path.join(tdir, rel)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
         with open(dest, "w", encoding="utf-8") as fh:
             fh.write(text)
     return root

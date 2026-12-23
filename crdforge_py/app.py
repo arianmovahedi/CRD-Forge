@@ -126,6 +126,8 @@ class App:
         self.helm_sel = 0
         self.helm_tpl_files = {}
         self.helm_raw = {}
+        self.helm_raw_base = {}
+        self.helm_doc_names = {}
         self.helm_release_text = "Name: my-release\nNamespace: default\nService: Helm\nRevision: 1\nIsUpgrade: false\nIsInstall: true\nchart_Name: crdforge-chart\nchart_Version: 0.1.0\nchart_AppVersion: \"1.0\"\n"
         self.helm_release = {"Name": "my-release", "Namespace": "default",
                             "Service": "Helm", "Revision": 1, "IsUpgrade": False,
@@ -149,6 +151,55 @@ class App:
         self.render_scroll = 0
         self.rebuild_rows()
         self.tree_sel = 0
+
+    def edit_chart(self, path):
+        info = helmmod.read_chart(path)
+        self.helm_mode = True
+        self.helm_dir = info["root"]
+        if info["chart_text"] is not None:
+            self.helm_chart = info["chart_text"]
+        self.helm_values = info["values_text"]
+        self.helm_tpl_files = dict(info["tpl_files"])
+        self.helm_raw = {}
+        self.helm_raw_base = {}
+        self.helm_doc_names = {}
+        self.staged = []
+        self.crd = None
+        self.values = {}
+        self.sync_helm_release()
+        loaded = 0
+        for name, text in info["templates"]:
+            if name.startswith("tests/"):
+                continue
+            try:
+                docs = crdimport.import_str(text)
+            except Exception:
+                try:
+                    rendered = helmmod.expand_helm(
+                        text, self.helm_values, self.helm_release,
+                        self.helm_chart, self.helm_tpl_files,
+                    )
+                    docs = crdimport.import_str(rendered)
+                except Exception:
+                    continue
+            for d in docs:
+                crd = schema.load_crd(d.crd_key)
+                values = d.values
+                self.staged.append((crd, values))
+                key = id(values)
+                self.helm_raw[key] = text
+                base, _ = emit.render_docs([(crd, values)], False)
+                self.helm_raw_base[key] = base
+                self.helm_doc_names[key] = name
+                loaded += 1
+        self.screen = SCREEN_HELM
+        self.helm_sel = 0
+        self.modal = None
+        self.search = None
+        self.docs_sel = None
+        self.menu_section = None
+        self.rebuild_rows()
+        self.say(f"loaded chart {self.helm_dir} — {loaded} template(s)")
 
     def edit_file(self, path):
         docs = crdimport.import_file(path)
@@ -198,14 +249,27 @@ class App:
         self.rows = rows
         self.tree_sel = min(self.tree_sel, max(0, len(self.rows) - 1))
         if self.helm_mode:
-            key = id(self.values)
-            if key in self.helm_raw:
-                raw = self.helm_raw[key]
-            else:
+            raw = self._sync_helm_raw(self.crd, self.values)
+            if raw is None:
                 raw, _ = emit.render_docs([(self.crd, self.values)], False)
             self.render_text = self._expand(raw)
         else:
             self.render_text = self.render_all()
+
+    def _sync_helm_raw(self, crd, values):
+        if crd is None or not isinstance(values, dict):
+            return None
+        key = id(values)
+        raw = self.helm_raw.get(key)
+        if raw is None:
+            return None
+        new_base, _ = emit.render_docs([(crd, values)], False)
+        old_base = self.helm_raw_base.get(key)
+        if old_base is not None and new_base != old_base:
+            raw = helmmod.merge_raw_template(old_base, raw, new_base)
+            self.helm_raw[key] = raw
+        self.helm_raw_base[key] = new_base
+        return raw
 
     def all_docs(self):
         docs = list(self.staged)
@@ -492,7 +556,11 @@ class App:
             name = getattr(m, "helm_tpl_name", "_helpers.tpl")
             self.helm_tpl_files[name] = m.input
         elif getattr(m, "helm_raw_edit", False):
-            self.helm_raw[id(self.values)] = m.input
+            key = id(self.values)
+            self.helm_raw[key] = m.input
+            if self.crd is not None:
+                base, _ = emit.render_docs([(self.crd, self.values)], False)
+                self.helm_raw_base[key] = base
             self.say("raw template saved for this document")
         elif getattr(m, "helm_values", False):
             self.helm_values = m.input
@@ -1257,8 +1325,7 @@ class App:
     def open_helm_raw(self):
         if self.crd is None:
             return
-        key = id(self.values)
-        raw = self.helm_raw.get(key)
+        raw = self._sync_helm_raw(self.crd, self.values)
         if raw is None:
             raw, _ = emit.render_docs([(self.crd, self.values)], False)
         m = TextModal(
@@ -1528,7 +1595,11 @@ class App:
                     self.say(f"deleted {e[1]}")
                 elif e[0] == "doc":
                     try:
-                        self.staged.pop(e[1])
+                        _crd, vals = self.staged.pop(e[1])
+                        key = id(vals)
+                        self.helm_raw.pop(key, None)
+                        self.helm_raw_base.pop(key, None)
+                        self.helm_doc_names.pop(key, None)
                     except IndexError:
                         pass
                     self.say("deleted template")
@@ -1583,7 +1654,14 @@ class App:
     def generate_helm(self, target=None):
         target = target or self.helm_dir
         docs = self.all_docs()
-        raws = [self.helm_raw.get(id(v)) for (_c, v) in docs]
+        raws = []
+        names = []
+        for crd, values in docs:
+            raw = self._sync_helm_raw(crd, values)
+            if raw is None:
+                raw = self.helm_raw.get(id(values))
+            raws.append(raw)
+            names.append(self.helm_doc_names.get(id(values)))
         base = os.path.basename(os.path.normpath(target))
         chart_text = self.helm_chart
         if base and "name: crdforge-chart" in chart_text:
@@ -1591,7 +1669,7 @@ class App:
             self.helm_chart = chart_text
         root = helmmod.write_chart(target, docs, self.helm_values,
                                    None, chart_text,
-                                   self.helm_tpl_files, raws)
+                                   self.helm_tpl_files, raws, names)
         if os.path.isdir(root):
             loaded = helmmod.load_tpl_files(root)
             for k, v in loaded.items():

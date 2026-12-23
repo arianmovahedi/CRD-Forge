@@ -16,10 +16,14 @@ Click-based command-line entry point.
 - Help text describes the tool as an interactive TUI that builds Kubernetes
   custom-resource manifests from CRD schemas.
 
-### `crdforge edit FILE`
+### `crdforge edit FILE` and `crdforge edit chart DIR`
 
-Calls `tui.run_with_file(file)`. The file path is not checked by Click; the
-TUI imports it and shows errors in the footer.
+- One argument: calls `tui.run_with_file(file)` to import a manifest.
+- Two arguments where the first is `chart`: calls `tui.run_with_chart(dir)`
+  to load an existing Helm chart.
+
+The path is not checked by Click; the TUI imports it and shows errors in the
+footer.
 
 ### `crdforge refresh [--out DIR]`
 

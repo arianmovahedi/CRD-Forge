@@ -21,10 +21,19 @@ def cli(ctx):
 
 
 @cli.command()
-@click.argument("file", type=click.Path(path_type=str))
+@click.argument("file", nargs=-1, type=click.Path(path_type=str))
 def edit(file):
-    """Edit an existing manifest in the TUI (writes back to the same file)."""
-    tui.run_with_file(file)
+    """Edit an existing manifest or Helm chart in the TUI.
+
+    Use 'crdforge edit FILE' for a manifest, or
+    'crdforge edit chart DIR' for a Helm chart directory.
+    """
+    if len(file) == 2 and file[0] == "chart":
+        tui.run_with_chart(file[1])
+    elif len(file) == 1:
+        tui.run_with_file(file[0])
+    else:
+        raise click.UsageError("usage: crdforge edit FILE | crdforge edit chart CHART_DIR")
 
 
 @cli.command()

@@ -35,6 +35,12 @@ Loads config (`config_mod.load_safe()`). Sets defaults for:
 - `select_crd(key)` — loads schema, clears values, opens the browser.
 - `edit_file(path)` — imports a file (earlier documents go to `staged`, the last
   becomes current), expands branches with values.
+- `edit_chart(path)` — reads a chart directory with `helm.read_chart`, loads
+  `Chart.yaml`, `values.yaml`, `.tpl` files, and each supported template into
+  `staged`, keeps the raw template text and original file name per document,
+  and opens the Helm screen.
+- `_sync_helm_raw(crd, values)` — merges later CRD value changes into a saved
+  raw template with `helm.merge_raw_template`, and updates its base snapshot.
 - `open_helm_doc(idx)` — moves a staged document back to the browser in Helm
   mode. `return_to_helm()` puts it back in `staged`.
 - `switch_doc()` — handles the document picker.

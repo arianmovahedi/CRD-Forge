@@ -16,14 +16,15 @@ Returns a `run_shell(cmd)` callback for `App.run_shell`. It:
 
 Used by the kubectl builder's `r` action.
 
-### `run_inner(edit_file)`
+### `run_inner(edit_file, edit_chart=None)`
 
 Main loop:
 
 1. Creates `Screen`, `KeyReader`, calls `render.init_colors()`.
 2. Creates `App` and attaches the shell callback.
-3. If `edit_file` is given, calls `app.edit_file`; on error shows the message in
-   the menu and returns to the menu screen.
+3. If `edit_file` is given, calls `app.edit_file`; if `edit_chart` is given,
+   calls `app.edit_chart`. On error, shows the message in the menu and returns
+   to the menu screen.
 4. Enters raw mode and the alternate screen.
 5. Loops until `app.quit`:
    - Expire timed messages.
@@ -39,10 +40,11 @@ Main loop:
 
 Returns the `App` object (useful for scripted tests).
 
-### `run()` and `run_with_file(path)`
+### `run()`, `run_with_file(path)`, and `run_with_chart(path)`
 
 Wrappers used by the CLI: `run()` opens the TUI, `run_with_file(path)` opens it
-with an imported file.
+with an imported manifest, and `run_with_chart(path)` opens it with an existing
+Helm chart loaded on the Helm screen.
 
 ## Notes
 

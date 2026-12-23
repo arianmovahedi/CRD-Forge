@@ -12,6 +12,7 @@ With no command, `crdforge` opens the interactive TUI menu.
 | --- | --- |
 | `crdforge` | Open the TUI. |
 | `crdforge edit FILE` | Import a manifest and open it in the TUI. Writes back to the same path by default. |
+| `crdforge edit chart DIR` | Load an existing Helm chart into the Helm screen. Writes back to the same chart directory by default. |
 | `crdforge refresh [--out DIR]` | Re-download bundled CRD schemas. Default folder comes from `refresh_dir` in config. Maintainer task. |
 | `crdforge helm init [OUT] [--name NAME]` | Create an empty Helm chart folder. Default `OUT` is `.`, default name is `crdforge-chart`. |
 | `crdforge config` | Print the effective TOML configuration and its file path. |
@@ -229,6 +230,21 @@ crdforge edit multi.yaml   # earlier documents are queued; s switches between th
 Fields that are not in the schema are kept as-is and emitted with a note
 comment. `apiVersion`, `kind`, and `status` are handled specially: `apiVersion`
 and `kind` are regenerated from the schema, and `status` is dropped.
+
+### Edit an existing chart
+
+```sh
+crdforge edit chart path/to/chart
+```
+
+The chart opens on the Helm screen with `Chart.yaml`, `values.yaml`, `.tpl`
+files, and supported templates loaded. Test templates under `templates/tests/`
+are skipped. Template files keep their original names when the chart is written
+again, and `g` defaults to the same chart directory.
+
+When you edit a raw template with `t` and then change more fields in the CRD
+browser, the new fields are merged into the raw template. The render pane and
+the written chart show them, and your `{{ }}` template edits stay in place.
 
 ### Build a Helm chart
 
