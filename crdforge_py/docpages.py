@@ -3269,6 +3269,91 @@ RAW_PAGES += [
         None,
     ),
     (
+        "mod-testing", "Modify crdforge", "Running the tests",
+        "Run the tracked unit and end-to-end tests, and add new ones.",
+        """
+        ## Run all tests
+
+        The tests live in `tests/` and use the standard library `unittest`.
+        There is no extra test dependency. From the repository root:
+
+        ```sh
+        python3 -m unittest discover -s tests -t . -v
+        ```
+
+        The suite covers units for each module and end-to-end tests for the
+        public commands and workflows. It isolates config with a temporary
+        `CRDFORGE_CONFIG` and writes only to temporary folders.
+
+        ## Run only end-to-end tests
+
+        ```sh
+        python3 -m unittest discover -s tests -t . -p "test_e2e_*.py" -v
+        ```
+
+        End-to-end files:
+
+        - `test_e2e_cli.py` runs the real CLI as a subprocess.
+        - `test_e2e_web.py` starts the real docs server on a free local port.
+        - `test_e2e_workflows.py` drives manifest and chart workflows to real
+          files through `App` keys.
+
+        ## Run one module or test
+
+        ```sh
+        python3 -m unittest tests.test_app -v
+        python3 -m unittest tests.test_helm -v
+        python3 -m unittest tests.test_app.AppAutocompleteTests -v
+        ```
+
+        ## Unit test files
+
+        | File | Covers |
+        | --- | --- |
+        | `test_schema.py` | Registry, sections, CRD parsing |
+        | `test_emit.py` | YAML emitter, quoting, validation |
+        | `test_config.py` | `config.toml` load, clamp, dump |
+        | `test_import.py` | Manifest import and errors |
+        | `test_helm.py` | Chart scaffold/read/write, renderer, raw merge |
+        | `test_editors.py` | Text, enum, and list/map modals |
+        | `test_kubectl.py` | Builder state and command assembly |
+        | `test_app.py` | Browser, Generate, Helm, autocomplete |
+        | `test_docdata.py` | Docs pages, Markdown, search |
+        | `test_web.py` | Web endpoint functions |
+        | `test_refresh.py` | Offline refresh helpers |
+        | `test_render_term.py` | Rendering with a stub screen, key decoding |
+        | `test_cli.py` | Click commands with `CliRunner` |
+
+        ## Adding tests
+
+        Add `tests/test_<topic>.py` and subclass `tests.base.BaseCase` when
+        you need temp files, config isolation, or App helpers. Drive the app
+        with key constants from `crdforge_py.keys` and use `unittest.mock` for
+        clipboard, editor, or subprocess calls that must not run. Keep e2e
+        files under the `test_e2e_` prefix. See `docs/testing.md` for the
+        full guide.
+
+        > The automated tests do not check visual terminal layout. Check
+        > drawing changes in a real terminal.
+        """,
+        demo("Running the test suite", [
+            ("$ ", [
+                "$ python3 -m unittest discover -s tests -t . -v",
+                "Ran 241 tests in 4.4s",
+                "",
+                "OK",
+            ]),
+            ("$ ", [
+                "$ python3 -m unittest tests.test_app -v",
+                "test_initial_state ... ok",
+                "test_with_block_context_first ... ok",
+                "",
+                "OK",
+            ]),
+        ]),
+        None,
+    ),
+    (
         "mod-develop", "Modify crdforge", "Develop, test, package",
         "Build, reinstall, test, and keep the repository self-contained.",
         """
@@ -3315,13 +3400,30 @@ RAW_PAGES += [
         - `.gitignore` and `.dockerignore` keep build output out of Git and
           the image.
 
+        ## Automated tests
+
+        The tracked suite lives in `tests/` and uses `unittest` from the
+        standard library:
+
+        ```sh
+        python3 -m unittest discover -s tests -t . -v
+        python3 -m unittest discover -s tests -t . -p "test_e2e_*.py" -v
+        python3 -m unittest tests.test_app -v
+        ```
+
+        Unit tests cover schema, emitter, config, import, Helm, editors,
+        kubectl, App behavior and autocomplete, docs data, web endpoints,
+        refresh helpers, rendering, and CLI commands. End-to-end tests run the
+        real CLI in subprocesses, start the real docs web server on a free
+        local port, and drive manifest and chart workflows to real files. See
+        the "Running the tests" page for details.
+
         ## Notes
 
-        - There is no automated test suite in the Python tree yet.
         - The TUI needs a real terminal (POSIX). Windows is not supported for
           the TUI.
-        - Test new keys in a real terminal; scripted `App()` tests can drive
-          `on_key()` directly.
+        - Check visual layout and real key input in a real terminal; the App
+          tests drive `on_key()` directly without a TTY.
         """,
         demo("Reinstall and verify", [
             ("$ ", [

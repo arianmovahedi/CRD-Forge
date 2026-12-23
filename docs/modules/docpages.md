@@ -26,7 +26,7 @@ the web server read that list, so one entry updates both.
 | Kubectl builder | Wizard steps, keys and review, output formats and JSONPath |
 | Helm builder | Overview, raw template (`t`), files (`H`/`C`/`R`), view cycle (`[`/`]`), add/create/delete, write chart (`g`), autocomplete, auto-close blocks, live render |
 | Configuration | Overview and one page per config key: `indent`, `save_dir`, `helm_dir`, `comments`, `wrap`, `refresh_dir`, `web_port` |
-| Modify crdforge | Architecture, module map, schemas/registry, emitter, Helm engine, screens/keys/render, adding docs pages, develop/test/package |
+| Modify crdforge | Architecture, module map, schemas/registry, emitter, Helm engine, screens/keys/render, adding docs pages, running the tests, develop/test/package |
 
 Every page has Markdown content, an animated demo, and optionally an
 interactive widget. The terminal docs use the body and the last demo frame.

@@ -94,11 +94,24 @@ folder to `/work` to keep generated manifests and charts. See
 config edit` creates and opens `~/.config/crdforge/config.toml`. Keys: `indent`,
 `save_dir`, `helm_dir`, `comments`, `wrap`, `refresh_dir`, and `web_port`.
 
+## Testing
+
+Tracked unit and end-to-end tests live in `tests/` and use the standard
+library `unittest`. Run them from the repository root:
+
+```sh
+python3 -m unittest discover -s tests -t . -v
+```
+
+See [`docs/testing.md`](docs/testing.md) for the test layout, e2e suites, and
+how to add tests.
+
 ## Documentation
 
 Start at [`docs/index.md`](docs/index.md). It links the architecture overview,
 usage guide, feature list, configuration reference, Docker guide, development
-notes, and one page per module in [`docs/modules/`](docs/modules/README.md).
+notes, the test guide, and one page per module in
+[`docs/modules/`](docs/modules/README.md).
 
 The same content is available in the app:
 
@@ -119,6 +132,7 @@ The same content is available in the app:
 ├── .gitignore              Python/build ignores
 ├── .dockerignore           keeps build output out of the image
 ├── docs/                   documentation guides and module pages
+tests/                  tracked unit and end-to-end tests
 └── crdforge_py/
     ├── __init__.py         package version
     ├── __main__.py         python -m crdforge_py entry

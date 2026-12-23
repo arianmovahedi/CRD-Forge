@@ -14,6 +14,7 @@ self-contained: the package, docs, and Docker files all live at the root.
 | [Configuration](configuration.md) | `config.toml` location, keys, defaults, validation |
 | [Docker](docker.md) | Container with the TUI browser terminal and the docs website |
 | [Development](development.md) | Source layout, how to change things, schema refresh, packaging |
+| [Testing](testing.md) | Tracked unit and e2e tests, run commands, coverage, adding tests |
 
 ## Module reference
 

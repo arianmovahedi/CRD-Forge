@@ -1545,9 +1545,11 @@ class App:
         target = tuple(path)
         best = None
         best_len = -1
+        fallback = None
 
         def record(path_tuple):
-            nonlocal best, best_len
+            nonlocal best, best_len, fallback
+            fallback = self._helm_clone_state(state)
             if len(path_tuple) <= best_len:
                 return
             if len(path_tuple) <= len(target) and target[:len(path_tuple)] == path_tuple:
@@ -1598,7 +1600,29 @@ class App:
             if not stripped.startswith("{{"):
                 for m in token_re.finditer(line):
                     self._helm_apply_token(m.group(2), state)
-        return best
+        # If the field is not in the raw template, keep the last document
+        # state so variables defined before the first field stay in scope.
+        return best if best is not None else fallback
+
+    def _helm_raw_observed_keys(self):
+        """Map variable names to keys used as `$name.key` in the raw template."""
+        import re
+        if self.crd is None or not isinstance(self.values, dict):
+            return {}
+        raw = self._sync_helm_raw(self.crd, self.values)
+        if raw is None:
+            raw = self.helm_raw.get(id(self.values))
+        out = {}
+        if not raw:
+            return out
+        for m in re.finditer(r"\$([A-Za-z_]\w*)\.([A-Za-z_]\w*)", raw):
+            name, key = m.group(1), m.group(2)
+            if name in ("Values", "Release", "Chart"):
+                continue
+            keys = out.setdefault(name, [])
+            if key not in keys:
+                keys.append(key)
+        return out
 
     def _helm_add_ctx_keys(self, cands, obj, prefix=""):
         if not isinstance(obj, dict):
@@ -1643,6 +1667,7 @@ class App:
         chart = root.get("Chart", {})
         cands = []
         # variables in scope first, with their keys
+        observed = self._helm_raw_observed_keys()
         for name, val in vars_.items():
             v = f"${name}"
             if v not in cands:
@@ -1651,6 +1676,10 @@ class App:
                 self._helm_add_ctx_keys(cands, val, prefix=v)
             elif isinstance(val, list) and val and isinstance(val[0], dict):
                 self._helm_add_ctx_keys(cands, val[0], prefix=v)
+            for key in observed.get(name, []):
+                c = f"{v}.{key}"
+                if c not in cands:
+                    cands.append(c)
         # current block context (with/range dot) comes before .Values etc.
         if isinstance(ctx, dict):
             self._helm_add_ctx_keys(cands, ctx)

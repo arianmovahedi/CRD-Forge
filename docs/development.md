@@ -11,6 +11,7 @@ docker-compose.yml optional Compose service
 .gitignore         Python/build ignores
 .dockerignore      image build ignores
 docs/              guides and module reference
+tests/             tracked unit and end-to-end tests
 crdforge_py/
   cli.py           Click commands
   config.py        configuration
@@ -102,25 +103,29 @@ fenced code, tables, inline code, bold, links, and `>` notes.
 4. Add the CSS in `web/app.css`.
 5. Document it in `docs/modules/docdata.md` and `docs/modules/web.md`.
 
-## Testing manually
+## Testing
 
-There is no automated test suite in this tree. Test changes with a short script
-or in a real terminal.
-
-Script pattern with a stubbed screen:
+The repository has a tracked `unittest` suite under `tests/`. It needs no
+extra dependencies. Run all tests from the repository root:
 
 ```sh
-PYTHONPATH=. python3 - <<'EOF'
-from crdforge_py import app, schema
-crd = schema.load_crd(schema.BUNDLED[0].key)
-a = app.App()
-a.crd = crd
-a.values = {"metadata": {"name": "db"}}
-a.rebuild_rows()
-a.on_key("g")
-print(a.gen.path_input)
-EOF
+python3 -m unittest discover -s tests -t . -v
 ```
+
+Run only end-to-end tests:
+
+```sh
+python3 -m unittest discover -s tests -t . -p "test_e2e_*.py" -v
+```
+
+Run one module:
+
+```sh
+python3 -m unittest tests.test_app -v
+```
+
+See [testing.md](testing.md) for the full layout, what each file covers, test
+isolation, and how to add tests.
 
 Syntax and data checks:
 
@@ -131,20 +136,13 @@ crdforge doc --list
 crdforge doc --page config-overview
 ```
 
-Terminal and web checks:
+Manual terminal checks (visual layout and real key input are not covered by
+the automated suite):
 
 ```sh
-crdforge --help
-crdforge config
-crdforge config edit
-crdforge doc
-crdforge doc --web --no-open --port 8999
-curl -s http://127.0.0.1:8999/api/pages | head -c 80
-curl -s -X POST http://127.0.0.1:8999/api/emit \
-  -H 'Content-Type: application/json' \
-  -d '{"key":"cluster","values":{"metadata":{"name":"db"}},"comments":true}'
 crdforge
 crdforge edit <file.yaml>
+crdforge edit chart <chart-dir>
 crdforge helm init /tmp/test-chart
 ```
 
