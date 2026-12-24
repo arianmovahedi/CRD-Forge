@@ -1,0 +1,116 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: etcdconfigurations.etcd.config.k8s.io
+spec:
+  group: etcd.config.k8s.io
+  names:
+    kind: EtcdConfiguration
+    plural: etcdconfigurations
+    singular: etcdconfiguration
+  scope: Cluster
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: EtcdConfiguration holds etcd member settings for a Kubernetes control-plane node (etcd YAML config).
+        properties:
+          name:
+            type: string
+            description: Unique member name, e.g. cp-1.
+          data_dir:
+            type: string
+            description: Directory for etcd member data (usually /var/lib/etcd).
+          listen_peer_urls:
+            type: array
+            description: URLs etcd listens on for peer traffic.
+            items:
+              type: string
+              description: Peer URL, e.g. https://10.0.0.11:2380.
+          initial_advertise_peer_urls:
+            type: array
+            description: Peer URLs advertised to other members.
+            items:
+              type: string
+              description: Advertised peer URL, e.g. https://10.0.0.11:2380.
+          listen_client_urls:
+            type: array
+            description: URLs etcd listens on for client traffic.
+            items:
+              type: string
+              description: Client URL, e.g. https://10.0.0.11:2379.
+          advertise_client_urls:
+            type: array
+            description: Client URLs advertised to clients.
+            items:
+              type: string
+              description: Advertised client URL, e.g. https://10.0.0.11:2379.
+          initial_cluster:
+            type: array
+            description: Initial cluster map entries as name=url pairs.
+            items:
+              type: string
+              description: Member entry, e.g. cp-1=https://10.0.0.11:2380.
+          initial_cluster_token:
+            type: string
+            description: Token used to bootstrap the cluster.
+          initial_cluster_state:
+            type: string
+            description: Start a new cluster or join an existing one.
+            enum:
+            - new
+            - existing
+          certfile:
+            type: string
+            description: TLS certificate for client traffic.
+          keyfile:
+            type: string
+            description: TLS key for client traffic.
+          trusted_ca_file:
+            type: string
+            description: CA certificate used to verify client certificates.
+          client_cert_auth:
+            type: boolean
+            description: Require and verify client certificates.
+          peer_certfile:
+            type: string
+            description: TLS certificate for peer traffic.
+          peer_keyfile:
+            type: string
+            description: TLS key for peer traffic.
+          peer_trusted_ca_file:
+            type: string
+            description: CA certificate used to verify peer certificates.
+          peer_client_cert_auth:
+            type: boolean
+            description: Require and verify peer certificates.
+          auto_tls:
+            type: boolean
+            description: Generate self-signed TLS certificates automatically.
+          metrics:
+            type: string
+            description: Metrics endpoint mode.
+            enum:
+            - basic
+            - extended
+            - none
+          election_timeout:
+            type: integer
+            description: Election timeout in milliseconds.
+          heartbeat_interval:
+            type: integer
+            description: Heartbeat interval in milliseconds.
+          quota_backend_bytes:
+            type: integer
+            description: Backend quota in bytes, e.g. 8589934592 for 8Gi.
+          log_level:
+            type: string
+            description: Log verbosity.
+            enum:
+            - debug
+            - info
+            - warn
+            - error

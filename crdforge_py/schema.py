@@ -177,7 +177,11 @@ def section(api_version):
             or "containerd.config.k8s.io" in api_version
             or "crio.config.k8s.io" in api_version
             or "cni.config.k8s.io" in api_version
-            or "nodeconfig.k8s.io" in api_version):
+            or "nodeconfig.k8s.io" in api_version
+            or "systemd.config.k8s.io" in api_version
+            or "chrony.config.k8s.io" in api_version
+            or "etcd.config.k8s.io" in api_version
+            or "haproxy.config.k8s.io" in api_version):
         return "Node Configurations"
     if "capsule" in api_version:
         return "Capsule (multi-tenant Kubernetes)"

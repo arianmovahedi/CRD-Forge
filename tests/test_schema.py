@@ -101,7 +101,7 @@ class FieldKindTests(unittest.TestCase):
 
 class RegistryTests(unittest.TestCase):
     def test_registry_has_bundled_entries(self):
-        self.assertEqual(len(schema.BUNDLED), 356)
+        self.assertEqual(len(schema.BUNDLED), 360)
         keys = [b.key for b in schema.BUNDLED]
         self.assertEqual(len(keys), len(set(keys)))
         files = [b.file for b in schema.BUNDLED]
@@ -118,7 +118,7 @@ class RegistryTests(unittest.TestCase):
         with tarfile.open(os.path.join(here, "bundled.tar.gz"), "r:gz") as tf:
             names = {name for name in tf.getnames() if not name.endswith("/")}
         self.assertEqual(names, {b.file for b in schema.BUNDLED})
-        self.assertEqual(len(names), 356)
+        self.assertEqual(len(names), 360)
 
     def test_sections_cover_every_bundled_kind(self):
         covered = []
@@ -229,7 +229,8 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(keys, {
             "kubeletconfiguration", "containerdconfiguration",
             "crioconfiguration", "cniconfiguration", "kernelmodules",
-            "sysctlparameters",
+            "sysctlparameters", "systemdunit", "chronyconfiguration",
+            "etcdconfiguration", "haproxyconfiguration",
         })
         for i in node:
             entry = schema.BUNDLED[i]

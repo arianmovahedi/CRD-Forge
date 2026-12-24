@@ -1019,7 +1019,7 @@
     let dead = false;
     const defaults = state.data.defaultConfig;
     const docs = state.data.configDocs;
-    const order = ["indent", "save_dir", "helm_dir", "comments", "wrap", "refresh_dir", "web_port"];
+    const order = ["indent", "save_dir", "helm_dir", "comments", "wrap", "refresh_dir", "web_port", "kube_context", "helm_namespace", "log_tail"];
     const cur = clone(defaults);
     const emitState = { yaml: "# loading…", warns: [] };
     const grid = h("div", { class: "form-grid" });

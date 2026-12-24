@@ -44,7 +44,7 @@ stdout is not a terminal, it prints the selected page as plain text.
 The web page has TUI-style pages, short animated terminal demos, and live
 interactive examples: a mini TUI backed by real schemas and the emitter, a
 config editor, a kubectl command builder, a Helm template playground, and kind
-search over all 356 bundled kinds. The same page is at `http://127.0.0.1:<web_port>/`.
+search over all 360 bundled kinds. The same page is at `http://127.0.0.1:<web_port>/`.
 
 ## Docker
 
@@ -67,13 +67,12 @@ The app has these screens:
 1. **Menu** — root area selector with **CRDs**, **Helm chart builder**, and
    **CLI Tools**. CRDs opens the ecosystem list, then resource kinds (including
    Kubeadm configuration schemas). CLI Tools opens the builders for `kubectl`,
-   `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, and `ctr`.
+   `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `etcdctl`, and `helm`.
 2. **Browser** — the field tree for one resource, with a documentation/render
    pane.
 3. **Generate** — shows the final YAML and an editable save path.
 4. **Done** — confirms the written path.
-5. **CLI builder** — step-by-step command wizard (kubectl, cilium, vault,
-   cnpg, argo, longhornctl, velero, or ctr).
+
 6. **Helm** — chart file list with a preview pane.
 
 ### Menu keys
@@ -83,6 +82,9 @@ The app has these screens:
 | `↑` / `↓` | Move selection. |
 | `Enter` | Open an area, ecosystem, kind, tool, or the Helm builder. |
 | `/` | Search kinds, ecosystems, tools, and Helm. Inside an ecosystem, search only that ecosystem. |
+| `x` | Open the kubeconfig context selector. |
+| `l` | Open the log reader for the active context. |
+| `i` | Import a live object from the active context. |
 | `s` | Open the queued-document picker. |
 | `f` | Toggle wide and centered layout. |
 | `Esc` | Go back one level: ecosystem → CRDs → root, or CLI Tools → root. At the root it quits. |
@@ -102,6 +104,10 @@ closes search.
 | `n` | Jump to the next match of the last search. |
 | `x` | Clear the selected value. |
 | `d` | Delete the selected array item. |
+| `y` / `p` | Copy the selected array item or list, then paste it. |
+| `u` / `U` | Undo / redo value changes. |
+| `i` | Import a live object from the active context. |
+| `k` | On the Secret kind: open the base64 secret helper. |
 | `o` | Queue the current document and start another. |
 | `s` | Pick a queued document to edit. |
 | `c` | Toggle documentation comments in the output. |
@@ -143,8 +149,9 @@ cycle CEL variable snippets.
 
 | Key | Action |
 | --- | --- |
-| `Enter` | Write the file to the shown path. |
-| `c` | Toggle comments in the preview. |
+| `Enter` | Save the file to the shown path. |
+| `A` | Save, then run `kubectl apply` on the active context. |
+| `D` | Save, then run `kubectl diff` on the active context. |
 | `↑` / `↓`, `PgUp` / `PgDn` | Scroll the preview. |
 | editing keys | Change the save path. |
 | `Esc` | Back to the browser. |
@@ -155,18 +162,22 @@ When a file was opened with `crdforge edit`, the same path is used.
 
 ### Done screen
 
-`r` returns to the browser, `q` or `Esc` quits.
+`↑` / `↓`, `PgUp` / `PgDn` scroll long apply or diff output. `r` returns to
+the browser (or Helm), `g` returns to the Generate screen when it exists, and
+`q` or `Esc` quits.
 
 ### CLI Tools builders
 
 Open **CLI Tools** on the root menu, then pick a builder: `kubectl`, `cilium`,
-`vault`, `cnpg`, `argo`, `longhornctl`, `velero`, or `ctr`. All builders share one wizard and return to the
+`vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `etcdctl`, or `helm`. All builders share one wizard and return to the
 CLI Tools list when you quit.
 
 The `kubectl` wizard steps are action, kind, name, flags, extra arguments (or
 the exec command), review, and custom command (when `custom` is chosen). Apply
 skips kind and name and prefills `-f` with the manifest path from the editor.
-Other tools use action, flags, extra arguments, review, and a `custom` action
+On Helm, `A` applies the chart to the active context with `helm upgrade
+--install` and keeps the generated chart files. Other tools use action, flags,
+extra arguments, review, and a `custom` action
 that accepts a free-form command tail; CNPG commands are emitted as
 `kubectl cnpg …`, Argo CD actions as `argocd …`, and Rollouts actions as
 `kubectl argo rollouts …`.

@@ -53,7 +53,7 @@ class RenderTests(BaseCase):
         out = self.draw(a)
         self.assertIn("crdforge", out)
         self.assertIn("CRDs", out)
-        self.assertIn("356 kinds", out)
+        self.assertIn("360 kinds", out)
         self.assertIn("28 ecosystems", out)
         self.assertIn("Helm chart builder", out)
         self.assertIn("CLI Tools", out)
@@ -116,7 +116,8 @@ class RenderTests(BaseCase):
         for title in ("kubectl command builder", "cilium command builder",
                       "vault command builder", "cnpg command builder",
                       "argo command builder", "longhorn command builder",
-                      "velero command builder", "containerd (ctr) command builder"):
+                      "velero command builder", "containerd (ctr) command builder",
+                      "etcdctl command builder", "helm command builder"):
             self.assertIn(title, out)
         samples = {
             "cilium": ("status", "cilium status"),
@@ -126,6 +127,8 @@ class RenderTests(BaseCase):
             "longhorn": ("version", "longhornctl version"),
             "velero": ("version", "velero version"),
             "ctr": ("images_list", "ctr images list"),
+            "etcdctl": ("version", "etcdctl version"),
+            "helm": ("version", "helm version"),
         }
         for i, key in enumerate(clitools.TOOL_KEYS):
             a.menu_sel = i

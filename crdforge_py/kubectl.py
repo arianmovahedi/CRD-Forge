@@ -311,6 +311,7 @@ class KubectlState:
     multiline: bool = False
     review_scroll: int = 0
     apply_file_hint: str = ""
+    preferred_context: Optional[str] = None
     context: Optional[str] = None
     context_checked: bool = False
     kubectl_missing: bool = False
@@ -467,6 +468,13 @@ class KubectlState:
     def fetch_context(self):
         self.context_checked = True
         self.context = None
+        if self.preferred_context:
+            if self.binary_for(self.action) == "kubectl" and shutil.which("kubectl") is None:
+                self.kubectl_missing = True
+            else:
+                self.kubectl_missing = False
+            self.context = self.preferred_context
+            return
         binary = self.binary_for(self.action)
         if binary == "kubectl":
             try:

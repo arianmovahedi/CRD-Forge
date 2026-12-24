@@ -26,7 +26,8 @@ class AppBasicsTests(BaseCase):
     def test_menu_entries_and_navigation(self):
         a = self.new_app()
         entries = a.menu_entries()
-        self.assertEqual(entries, [("area", "crds"), ("helm",), ("area", "cli")])
+        self.assertEqual(entries, [("area", "crds"), ("helm",), ("area", "cli"),
+                                   ("contexts",), ("cluster",), ("import",)])
         a.on_key("/")
         for ch in "cluster":
             a.on_key(ch)
@@ -63,11 +64,15 @@ class AppBasicsTests(BaseCase):
         self.assertEqual(a.menu_sel, 0)
         a.on_key(ESC)
         self.assertEqual(a.menu_page, "root")
-        a.on_key(UP)  # wraps to CLI Tools
-        self.assertEqual(a.menu_sel, 2)
+        a.on_key(UP)  # wraps to the last root entry (Import live object)
+        self.assertEqual(a.menu_sel, 5)
+        a.on_key(DOWN)  # wraps back to CRDs
+        self.assertEqual(a.menu_sel, 0)
+        a.menu_sel = 2
         a.on_key(ENTER)
         self.assertEqual(a.menu_page, "cli")
-        self.assertEqual([e[0] for e in a.menu_entries()], ["tool"] * 8)
+        from crdforge_py import clitools
+        self.assertEqual([e[0] for e in a.menu_entries()], ["tool"] * len(clitools.TOOL_KEYS))
         a.on_key(ESC)
         self.assertEqual(a.menu_page, "root")
         self.assertEqual(a.menu_sel, 2)

@@ -28,14 +28,14 @@ commands and workflows.
 | File | Layer | Covers |
 | --- | --- | --- |
 | `tests/base.py` | helper | Temp config, temp files, App key helpers |
-| `tests/test_schema.py` | unit | Registry (356 kinds/28 sections), archive match, new ecosystem and Kubeadm schemas, parsing, `FieldKind` |
+| `tests/test_schema.py` | unit | Registry (360 kinds/28 sections), archive match, new ecosystem and Kubeadm schemas, parsing, `FieldKind` |
 | `tests/test_emit.py` | unit | YAML emitter, quoting, wrapping, validation |
 | `tests/test_config.py` | unit | `config.toml` load, clamp, dump, errors |
 | `tests/test_import.py` | unit | Manifest import, multi-document, errors |
 | `tests/test_helm.py` | unit | Chart scaffold/read/write, template renderer, raw merge |
 | `tests/test_editors.py` | unit | Text, enum, list/map modal editors and validation |
 | `tests/test_kubectl.py` | unit | Kubectl state machine, flags, command text, warnings |
-| `tests/test_clitools.py` | unit | cilium/vault/cnpg/argo/longhorn/velero/ctr specs, commands, required-flag warnings, custom flows |
+| `tests/test_clitools.py` | unit | cilium/vault/cnpg/argo/longhorn/velero/ctr/etcdctl/helm specs, commands, required-flag warnings, custom flows |
 | `tests/test_app.py` | unit | Root CRDs/CLI navigation, Kubeadm editing, browser keys, modals, docs, Generate, Helm, autocomplete |
 | `tests/test_docdata.py` | unit | Docs page data, Markdown renderer, search |
 | `tests/test_web.py` | unit | Web endpoint functions |

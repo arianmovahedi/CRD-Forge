@@ -6,7 +6,7 @@ The Docker image runs two web services in one container:
    [ttyd](https://github.com/tsl0922/ttyd). The terminal starts `crdforge`, so
    you can use the full TUI from a browser: pick a kind, edit fields, press
    `g` to write manifests, build Helm charts, and assemble CLI commands
-   (`kubectl`, `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`).
+   (`kubectl`, `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `etcdctl`, `helm`).
 2. **Interactive docs website** on port `8999`, served by
    `crdforge doc --web`. It is the same page as the local docs website, with
    animated demos and live interactive examples.

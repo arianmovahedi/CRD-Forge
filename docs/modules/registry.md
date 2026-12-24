@@ -6,7 +6,7 @@ package.
 
 ## `registry.json`
 
-A JSON list of 356 entries. Each entry has:
+A JSON list of 360 entries. Each entry has:
 
 | Field | Meaning |
 | --- | --- |

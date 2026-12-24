@@ -47,7 +47,7 @@ Called by `crdforge refresh [--out DIR]`. The default output comes from
 - Refresh only writes plain CRD files into the output folder. It does not
   update `registry.json` or `bundled.tar.gz`, and it does not produce the
   KubeVirt/CDI or manual Kubeadm files, so a refreshed output folder needs
-  those added separately before it matches the packaged 356-schema archive.
+  those added separately before it matches the packaged 360-schema archive.
 - It needs network access and can take time because it downloads many files.
 - After refreshing, review changes, update the registry if needed, rebuild the
   archive, reinstall, and check the menu.

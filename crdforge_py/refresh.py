@@ -5,8 +5,9 @@ Python port of src/refresh.rs and src/native.rs.
 Most third-party CRDs are fetched from their upstream ``config/crd/bases`` paths
 or split from a multi-document bundle.  KubeVirt/CDI CRDs are generated from
 upstream Go API definitions. Longhorn CRDs and Kubernetes configuration schemas
-(Kubeadm, kubelet, kube-proxy, kube-scheduler, controller-manager, Kind and
-containerd) are authored manually, so they are not listed as downloadable YAML
+(Kubeadm, kubelet, kube-proxy, kube-scheduler, controller-manager, Kind,
+containerd, CRI-O, CNI, node sysctl/kernel modules, systemd, chrony, etcd and
+HAProxy) are authored manually, so they are not listed as downloadable YAML
 sources here.
 """
 from __future__ import annotations

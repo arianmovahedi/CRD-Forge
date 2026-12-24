@@ -4,7 +4,7 @@
 custom-resource manifests from bundled CRD schemas. You pick a resource kind,
 fill in fields in a tree, and get a clean YAML manifest. The tool also includes
 interactive CLI command builders (`kubectl`, `cilium`, `vault`, `cnpg`,
-`argo`, `longhornctl`, `velero`, and `ctr`), a Helm chart/template builder,
+`argo`, `longhornctl`, `velero`, `ctr`, `etcdctl`, and `helm`), a Helm chart/template builder,
 Kubeadm and node configuration schemas, a terminal documentation browser, and
 an interactive documentation website.
 
@@ -13,7 +13,7 @@ repo root: `crdforge_py/`, `pyproject.toml`, `docs/`, and the Docker files.
 
 ## Features
 
-- Browse 356 bundled CRD, native Kubernetes, and configuration types, grouped
+- Browse 360 bundled CRD, native Kubernetes, and configuration types, grouped
   into 28 sections.
 - Kubeadm configuration section: `InitConfiguration`, `JoinConfiguration`,
   `ClusterConfiguration`, `ResetConfiguration`, `UpgradeConfiguration`,
@@ -33,11 +33,11 @@ repo root: `crdforge_py/`, `pyproject.toml`, `docs/`, and the Docker files.
 - Live YAML render pane, search, required-field warnings, and comment toggle.
 - Open and edit existing manifests, including multi-document files.
 - Queue several documents and generate a multi-document manifest with `---`.
-- Root TUI menu with three areas: **CRDs**, **Helm chart builder**, and
-  **CLI Tools**.
+- Root TUI menu with **CRDs**, **Helm chart builder**, **CLI Tools**, **Cluster
+  contexts**, **Cluster dashboard**, and **Import live object**.
 - Interactive command builders for `kubectl`, `cilium`, `vault`, `cnpg`,
   `argo` (Argo CD `argocd` commands plus `kubectl argo rollouts`),
-  `longhornctl`, `velero`, and `ctr` (containerd), with flags, validation
+  `longhornctl`, `velero`, `ctr` (containerd), `etcdctl`, and `helm`, with flags, validation
   warnings, copy, and run actions.
 - Helm chart builder: `Chart.yaml`, `values.yaml`, release values, `.tpl`
   files, per-document templates, raw template editing, autocomplete, and a live
@@ -113,7 +113,8 @@ folder to `/work` to keep generated manifests and charts. See
 
 `crdforge config` prints the active settings and the file path. `crdforge
 config edit` creates and opens `~/.config/crdforge/config.toml`. Keys: `indent`,
-`save_dir`, `helm_dir`, `comments`, `wrap`, `refresh_dir`, and `web_port`.
+`save_dir`, `helm_dir`, `comments`, `wrap`, `refresh_dir`, `web_port`,
+`kube_context`, `helm_namespace`, and `log_tail`.
 
 ## Testing
 
@@ -164,7 +165,7 @@ The same content is available in the app:
     ├── emit.py             YAML emitter and validation
     ├── helm.py             Helm chart builder and template renderer
     ├── kubectl.py          CLI command builder engine and kubectl actions
-    ├── clitools.py         cilium, vault, cnpg, argo, longhornctl, velero, and ctr builder specs
+    ├── clitools.py         cilium, vault, cnpg, argo, longhornctl, velero, ctr, etcdctl, and helm builder specs
     ├── import.py           manifest import
     ├── refresh.py          schema downloader (maintainer)
     ├── render.py           screen drawing

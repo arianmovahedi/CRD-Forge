@@ -18,6 +18,8 @@ CUSTOM_ACTIONS = {
     "longhorn": ("custom", "version", "longhornctl version"),
     "velero": ("custom", "version", "velero version"),
     "ctr": ("custom", "images list", "ctr images list"),
+    "etcdctl": ("custom", "version", "etcdctl version"),
+    "helm": ("custom", "version", "helm version"),
 }
 
 
@@ -25,7 +27,7 @@ class SpecTests(unittest.TestCase):
     def test_tool_keys_and_metadata(self):
         self.assertEqual(clitools.TOOL_KEYS,
                          ["kubectl", "cilium", "vault", "cnpg", "argo",
-                          "longhorn", "velero", "ctr"])
+                          "longhorn", "velero", "ctr", "etcdctl", "helm"])
         for key in clitools.TOOL_KEYS:
             meta = clitools.TOOL_META[key]
             self.assertTrue(meta["label"])
@@ -35,7 +37,7 @@ class SpecTests(unittest.TestCase):
             self.assertTrue(clitools.tool_title(key))
 
     def test_specs_define_actions_pipelines_and_flags(self):
-        for tool in ("cilium", "vault", "cnpg", "argo", "longhorn", "velero", "ctr"):
+        for tool in ("cilium", "vault", "cnpg", "argo", "longhorn", "velero", "ctr", "etcdctl", "helm"):
             spec = clitools.SPECS[tool]
             self.assertTrue(spec.actions)
             for action in spec.actions:
@@ -142,6 +144,28 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(k.command_text(s),
                          "ctr run nginx:latest web --rm")
 
+    def test_etcdctl_commands(self):
+        s = self._state("etcdctl", "get", key=k._flag_text("/registry/pods"),
+                        prefix=k._bool(True), endpoints=k._flag_text("https://10.0.0.11:2379"),
+                        write_out=k._choice_val("table"))
+        self.assertEqual(k.command_text(s),
+                         "etcdctl get /registry/pods --endpoints=https://10.0.0.11:2379 --prefix -w=table")
+        s = self._state("etcdctl", "member_add",
+                        peer_urls=k._flag_text("https://10.0.0.14:2380"))
+        self.assertEqual(k.command_text(s),
+                         "etcdctl member add https://10.0.0.14:2380")
+
+    def test_helm_commands(self):
+        s = self._state("helm", "upgrade", release=k._flag_text("web"),
+                        chart=k._flag_text("bitnami/nginx"), namespace=k._flag_text("prod"),
+                        wait=k._bool(True), kube_context=k._flag_text("kind-dev"))
+        self.assertEqual(k.command_text(s),
+                         "helm upgrade web bitnami/nginx --kube-context=kind-dev -n prod --install --wait")
+        s = self._state("helm", "repo_add", name=k._flag_text("bitnami"),
+                        url=k._flag_text("https://charts.bitnami.com/bitnami"))
+        self.assertEqual(k.command_text(s),
+                         "helm repo add bitnami https://charts.bitnami.com/bitnami")
+
     def test_argo_cd_and_rollouts_commands(self):
         s = self._state("argo", "app_sync", app=k._flag_text("myapp"),
                         prune=k._bool(True))
@@ -175,6 +199,10 @@ class CommandTests(unittest.TestCase):
             ("argo", "app_create", "--repo is required"),
             ("argo", "rollouts_get", "rollout is required"),
             ("argo", "rollouts_set_image", "image is required"),
+            ("etcdctl", "put", "key is required"),
+            ("etcdctl", "snapshot_save", "filename is required"),
+            ("helm", "install", "release is required"),
+            ("helm", "upgrade", "chart is required"),
         ]
         for tool, action, needle in cases:
             with self.subTest(tool=tool, action=action, needle=needle):

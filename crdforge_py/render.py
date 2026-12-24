@@ -8,8 +8,9 @@ import textwrap
 
 from . import emit, schema
 from . import term as curses
-from .app import (HIDDEN, HELP, HOVER, RENDER, SCREEN_BROWSER, SCREEN_DONE,
-                  SCREEN_GENERATE, SCREEN_HELM, SCREEN_KUBECTL, SCREEN_MENU, path_str)
+from .app import (HIDDEN, HELP, HOVER, RENDER, SCREEN_BROWSER, SCREEN_CLUSTER,
+                  SCREEN_CONTEXTS, SCREEN_DONE, SCREEN_GENERATE, SCREEN_HELM,
+                  SCREEN_KUBECTL, SCREEN_LOGS, SCREEN_MENU, path_str)
 from .editors import EnumModal, ListModal, TextModal, stage_label
 from .keys import (BACKSPACE, DELETE, DOWN, END, ENTER, ESC, HOME, LEFT,
                    PAGEDOWN, PAGEUP, RIGHT, TAB, UP)
@@ -20,9 +21,11 @@ from .kubectl import (ACTIONS, CUSTOM_CHOICE, JSONPATH_CHEATSHEET,
 from .schema import FieldKind, section_of, sections
 
 HINT_BROWSER = ("↑↓ move · Enter edit · ← collapse · / search · x unset · d del · "
+                "y copy · p paste · u undo · U redo · i import · k secret · "
                 "v view · o add doc · s docs · c comments · g gen · q quit")
 HINT_HELM = ("↑↓ move · Enter edit · t raw template · H values · C chart · R release · "
-             "o add template & return · Esc add & return · v view · g write chart · q quit")
+             "A apply chart · o add template & return · Esc add & return · "
+             "v view · g write chart · q quit")
 HINT_SEARCH = ("type to search (e.g. .spec.instances or instance) · Enter: next "
                "match · Esc: close")
 HINT_RENDER = ("↑↓/PgUp/PgDn scroll the render · Tab/Esc: back to the tree · "
@@ -363,6 +366,7 @@ def draw(stdscr, app):
     stdscr.erase()
     if app.screen == SCREEN_MENU:
         draw_menu(stdscr, app)
+        draw_modal(stdscr, app)
         draw_docs_picker(stdscr, app)
     elif app.screen == SCREEN_BROWSER:
         draw_browser(stdscr, app)
@@ -377,6 +381,12 @@ def draw(stdscr, app):
     elif app.screen == SCREEN_HELM:
         draw_helm(stdscr, app)
         draw_modal(stdscr, app)
+    elif app.screen == SCREEN_CONTEXTS:
+        draw_contexts(stdscr, app)
+    elif app.screen == SCREEN_CLUSTER:
+        draw_cluster(stdscr, app)
+    elif app.screen == SCREEN_LOGS:
+        draw_logs(stdscr, app)
 
 
 # ---- docs picker ----------------------------------------------------------
@@ -428,7 +438,9 @@ def draw_menu(stdscr, app):
     elif app.menu_page == "cli":
         title = f" crdforge │ CLI Tools{queued}"
     else:
-        title = f" crdforge — CRDs · Helm · CLI Tools{queued}"
+        ctx = app.kube_context or (app.contexts_info or {}).get("current") or ""
+        tag = f" · ctx: {ctx}" if ctx else ""
+        title = f" crdforge — CRDs · Helm · CLI Tools · Cluster{tag}{queued}"
     draw_box(stdscr, x, y, w, h, title, "cyan", A("cyan", bold=True))
 
     top = y + 1
@@ -477,18 +489,58 @@ def draw_menu(stdscr, app):
                      (f"  ({n_kinds} kinds · {len(secs)} ecosystems)", A("dark_gray"))],
                     [("  browse and edit CustomResourceDefinitions, native kinds,",
                       A("dark_gray"))],
-                    [("  and Kubeadm configuration schemas", A("dark_gray"))],
+                    [("  Kubeadm and node configuration schemas", A("dark_gray"))],
                     [("", 0)],
                 ])
             else:
+                from . import clitools
+                tools = " · ".join(clitools.TOOL_KEYS[:6])
                 blocks.append([
                     [("CLI Tools", A("light_cyan", bold=True)),
-                     ("  (kubectl · cilium · vault · cnpg · argo)", A("dark_gray"))],
+                     (f"  ({len(clitools.TOOL_KEYS)} builders · {tools}…)", A("dark_gray"))],
                     [("  interactive command builders for Kubernetes and platform CLIs,",
                       A("dark_gray"))],
                     [("  with flags, copy, and run actions", A("dark_gray"))],
                     [("", 0)],
                 ])
+        elif e[0] == "contexts":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            cur = app.kube_context or (app.contexts_info or {}).get("current") or ""
+            blocks.append([
+                [("Cluster contexts", A("light_cyan", bold=True)),
+                 (f"  (active: {cur or 'kubeconfig current'})", A("dark_gray"))],
+                [("  switch the kubeconfig context used by builders, apply, diff,",
+                  A("dark_gray"))],
+                [("  logs and the dashboard (x)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "cluster":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Cluster dashboard", A("light_cyan", bold=True))],
+                [("  namespaces, nodes, pod health, CPU/memory usage and logs", A("dark_gray"))],
+                [("  for the selected context (l opens the log reader)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "import":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Import live object", A("light_cyan", bold=True))],
+                [("  fetch an existing object from the selected context with", A("dark_gray"))],
+                [("  kubectl get -o yaml and edit it in the builder (i)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] in ("logs", "context"):
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Log reader" if e[0] == "logs" else "Context", A("light_cyan", bold=True))],
+                [("  live kubectl data for the selected context", A("dark_gray"))],
+                [("", 0)],
+            ])
         elif e[0] == "helm":
             if row_ix == app.menu_sel:
                 sel_block = len(blocks)
@@ -555,7 +607,8 @@ def draw_menu(stdscr, app):
     elif app.menu_page == "cli":
         hint = "↑↓ select tool · Enter open · Esc back · / search all · q quit"
     else:
-        hint = "↑↓ select area · Enter open · / search all · f layout · q quit"
+        hint = ("↑↓ select area · Enter open · x contexts · l logs · i import · "
+                "/ search all · f layout · q quit")
     if app.message is not None:
         draw_text(stdscr, footer_y, x + 1, f" {app.message}", A("yellow"), max_x=x + w - 1)
     else:
@@ -716,26 +769,192 @@ def draw_generate(stdscr, app):
 
     if gen.error:
         footer = f" {gen.error} "
+    elif getattr(gen, "node_export", False):
+        footer = " Enter: save native file · Esc: back · ↑↓: scroll preview "
     else:
-        footer = " Enter: write file · Esc: back · ↑↓: scroll preview "
+        footer = (" Enter: save file · A: apply to context · D: diff · "
+                  "Esc: back · ↑↓: scroll preview ")
     draw_text(stdscr, ah - 1, 0, footer, A("dark_gray"), max_x=aw)
 
 
 def draw_done(stdscr, app):
     ah, aw = stdscr.getmaxyx()
-    x, y, w, h = centered_pct(60, 60, aw, ah)
-    draw_box(stdscr, x, y, w, h, "", "green")
-    msg = app.written or "manifest"
-    lines = ["", "✓ Manifest written", "", msg, "", "r: back to editor · q: quit"]
-    start = y + max(0, (h - len(lines)) // 2)
-    for i, ln in enumerate(lines):
-        if start + i >= y + h - 1:
+    res = app.done_result or {
+        "title": "✓ Manifest written", "path": app.written or "manifest",
+        "output": "", "ok": True,
+    }
+    title = res.get("title") or "Done"
+    ok = res.get("ok", True)
+    path = res.get("path") or app.written or ""
+    output = res.get("output") or ""
+    border = "green" if ok else "red"
+    x, y, w, h = centered_pct(80 if output else 60, 80 if output else 60, aw, ah)
+    draw_box(stdscr, x, y, w, h, f" {title} ", border,
+             A(border, bold=True))
+    draw_text(stdscr, y + 1, x + 2, path, A("light_green"), max_x=x + w - 2)
+    out_lines = output.splitlines() if output else []
+    body_top = y + 3
+    body_h = max(0, h - 5)
+    scroll = max(0, getattr(app, "done_scroll", 0))
+    if out_lines:
+        for i in range(body_h):
+            idx = scroll + i
+            if idx >= len(out_lines):
+                break
+            line = out_lines[idx]
+            attr = A("red") if line.startswith(("-", "<")) else (
+                A("green") if line.startswith(("+", ">")) else 0)
+            if line.startswith("diff "):
+                attr = A("cyan", bold=True)
+            draw_text(stdscr, body_top + i, x + 2, line, attr, max_x=x + w - 2)
+    hint = "r: back to editor · g: generate · q: quit"
+    if out_lines:
+        hint = "↑↓/PgUp/PgDn: scroll · " + hint
+    draw_text(stdscr, y + h - 2, x + 2, hint, A("dark_gray"), max_x=x + w - 2)
+
+
+def draw_contexts(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    x, y, w, h = shell(app.wide, aw, ah, 74, 78)
+    info = app.contexts_info or {}
+    cur = app.kube_context or info.get("current") or ""
+    draw_box(stdscr, x, y, w, h,
+             f" Cluster contexts — active: {cur or 'kubeconfig current'} ",
+             "cyan", A("cyan", bold=True))
+    top = y + 2
+    footer_y = y + h - 2
+    hint = "↑↓ select · Enter: use this context · r: reload · Esc: back · q: quit"
+    if info.get("error"):
+        draw_text(stdscr, top, x + 2,
+                  "! " + str(info["error"]), A("yellow"), max_x=x + w - 2)
+        top += 2
+    opts = app.context_options()
+    if not opts[1:]:
+        draw_text(stdscr, top, x + 2,
+                  "(no contexts found — is kubectl installed and KUBECONFIG set?)",
+                  A("dark_gray"), max_x=x + w - 2)
+    for i, name in enumerate(opts):
+        row = top + i
+        if row >= footer_y:
             break
-        if ln:
-            attr = A("green", bold=True) if ln == "✓ Manifest written" else (
-                A("dark_gray") if ln.startswith("r:") else 0)
-            pad = max(0, (w - len(ln)) // 2)
-            draw_text(stdscr, start + i, x + pad, ln, attr, max_x=x + w - 1)
+        if i == app.context_sel:
+            attr = A(rev=True)
+        else:
+            attr = A("light_green", bold=True) if name and name == cur else 0
+        label = "(use kubeconfig current context)" if i == 0 else name
+        if i == 0:
+            label += f"  — current: {info.get('current') or 'unknown'}"
+        draw_text(stdscr, row, x + 2, label, attr, max_x=x + w - 2)
+    if app.message:
+        draw_text(stdscr, footer_y, x + 1, " " + app.message, A("yellow"), max_x=x + w - 1)
+    else:
+        draw_text(stdscr, footer_y, x + 1, hint, A("dark_gray"), max_x=x + w - 1)
+
+
+def draw_cluster(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    x, y, w, h = shell(app.wide, aw, ah, 86, 86)
+    data = app.cluster_data or {}
+    title = f" Cluster dashboard — {data.get('context') or app.context_label()} "
+    draw_box(stdscr, x, y, w, h, title, "cyan", A("cyan", bold=True))
+    lines = []
+    if data.get("error"):
+        lines.append(("! " + str(data["error"]), A("red")))
+    lines.append((f"Kubernetes version: {data.get('version', 'unknown')}", 0))
+    ns = data.get("namespaces") or []
+    lines.append((f"Namespaces: {data.get('namespace_count', len(ns))}", A("light_cyan", bold=True)))
+    if ns:
+        lines.append(("  " + ", ".join(ns[:12]) + (f" … (+{len(ns) - 12})" if len(ns) > 12 else ""), A("dark_gray")))
+    nodes = data.get("nodes") or []
+    lines.append((f"Nodes: {data.get('node_count', len(nodes))}  ·  ready: {data.get('ready_nodes', 0)}", A("light_cyan", bold=True)))
+    for n in nodes[:12]:
+        mark = "● ready" if n.get("ready") else "○ not ready"
+        attr = A("green") if n.get("ready") else A("red")
+        extra = f"  {n.get('kubelet') or ''}".rstrip()
+        lines.append((f"  {mark}  {n.get('name', '')}{extra}", attr))
+    pods = data.get("pods") or {}
+    if pods:
+        lines.append((f"Pods: {pods.get('total', 0)} total  ·  running {pods.get('running', 0)}  ·  "
+                      f"pending {pods.get('pending', 0)}  ·  failed {pods.get('failed', 0)}  ·  "
+                      f"succeeded {pods.get('succeeded', 0)}", A("light_cyan", bold=True)))
+    lines.append(("Node usage (kubectl top nodes):", A("light_cyan", bold=True)))
+    usage = data.get("usage") or []
+    if usage:
+        for u in usage[:12]:
+            lines.append(("  " + u, 0))
+    else:
+        lines.append(("  (metrics unavailable: " + str(data.get("usage_error") or "no data") + ")", A("dark_gray")))
+    lines.append(("", 0))
+    lines.append(("l: log reader · c: contexts · r: refresh · Esc: back", A("dark_gray")))
+    body_top = y + 2
+    body_h = max(0, h - 4)
+    scroll = max(0, getattr(app, "cluster_scroll", 0))
+    for i in range(body_h):
+        idx = scroll + i
+        if idx >= len(lines):
+            break
+        text, attr = lines[idx]
+        draw_text(stdscr, body_top + i, x + 2, text, attr, max_x=x + w - 2)
+    footer_y = y + h - 2
+    if app.message:
+        draw_text(stdscr, footer_y, x + 1, " " + app.message, A("yellow"), max_x=x + w - 1)
+    else:
+        draw_text(stdscr, footer_y, x + 1,
+                  "l: logs · c: contexts · r: refresh · ↑↓ scroll · Esc: menu",
+                  A("dark_gray"), max_x=x + w - 1)
+
+
+def draw_logs(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.logs_state or {}
+    x, y, w, h = shell(app.wide, aw, ah, 90, 90)
+    ctx = app.context_label()
+    footer_y = y + h - 2
+    if st.get("view") == "view":
+        pod = st.get("pod") or {}
+        title = f" Logs — {pod.get('namespace', '')}/{pod.get('name', '')} · {ctx} "
+        draw_box(stdscr, x, y, w, h, title, "cyan", A("cyan", bold=True))
+        text = st.get("text") or "(no log output)"
+        lines = text.splitlines()
+        body_top = y + 2
+        body_h = max(0, h - 4)
+        scroll = max(0, st.get("scroll", 0))
+        for i in range(body_h):
+            idx = scroll + i
+            if idx >= len(lines):
+                break
+            draw_text(stdscr, body_top + i, x + 2, lines[idx], 0, max_x=x + w - 2)
+        draw_text(stdscr, footer_y, x + 1,
+                  "↑↓/PgUp/PgDn: scroll · r: reload · b/Esc: pod list · q: quit",
+                  A("dark_gray"), max_x=x + w - 1)
+        return
+    title = f" Log reader — {ctx} · pick a pod "
+    draw_box(stdscr, x, y, w, h, title, "cyan", A("cyan", bold=True))
+    pods = st.get("pods") or []
+    top = y + 2
+    if st.get("error"):
+        draw_text(stdscr, top, x + 2, "! " + str(st["error"]), A("yellow"), max_x=x + w - 2)
+        top += 2
+    if not pods:
+        draw_text(stdscr, top, x + 2, "(no pods found in this context)", A("dark_gray"), max_x=x + w - 2)
+    avail = max(0, footer_y - top)
+    sel = max(0, st.get("sel", 0))
+    start = 0 if sel < avail else sel - avail + 1
+    for i in range(avail):
+        idx = start + i
+        if idx >= len(pods):
+            break
+        pod = pods[idx]
+        label = (f"{pod.get('namespace', ''):<18} {pod.get('name', ''):<38} "
+                 f"{pod.get('phase', ''):<10} restarts:{pod.get('restarts', 0)}")
+        attr = A(rev=True) if idx == sel else 0
+        draw_text(stdscr, top + i, x + 2, label, attr, max_x=x + w - 2)
+    if app.message:
+        draw_text(stdscr, footer_y, x + 1, " " + app.message, A("yellow"), max_x=x + w - 1)
+    else:
+        draw_text(stdscr, footer_y, x + 1,
+                  "↑↓ pick pod · Enter: read logs · r: reload pods · Esc: back · q: quit",
+                  A("dark_gray"), max_x=x + w - 1)
 
 
 # ---- kubectl --------------------------------------------------------------

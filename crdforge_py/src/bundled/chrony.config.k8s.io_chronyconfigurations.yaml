@@ -1,0 +1,55 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: chronyconfigurations.chrony.config.k8s.io
+spec:
+  group: chrony.config.k8s.io
+  names:
+    kind: ChronyConfiguration
+    plural: chronyconfigurations
+    singular: chronyconfiguration
+  scope: Cluster
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: ChronyConfiguration holds NTP time sync settings for Kubernetes nodes (usually /etc/chrony.conf).
+        properties:
+          servers:
+            type: array
+            description: NTP servers (server directives).
+            items:
+              type: string
+              description: Server hostname or IP, e.g. time.cloudflare.com.
+          pools:
+            type: array
+            description: NTP server pools (pool directives).
+            items:
+              type: string
+              description: Pool hostname, e.g. pool.ntp.org.
+          iburst:
+            type: boolean
+            description: Send a burst of packets on start for faster sync (iburst).
+            default: true
+          allow:
+            type: array
+            description: Networks allowed to query this NTP server (allow directives).
+            items:
+              type: string
+              description: CIDR network, e.g. 10.0.0.0/24.
+          driftfile:
+            type: string
+            description: Path of the drift file (usually /var/lib/chrony/drift).
+          logdir:
+            type: string
+            description: Directory for chrony logs (usually /var/log/chrony).
+          makestep:
+            type: string
+            description: Step the clock at startup (e.g. 1.0 3).
+          rtcsync:
+            type: boolean
+            description: Copy system time to the real-time clock periodically (rtcsync).
+            default: true

@@ -1,0 +1,84 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: systemdunits.systemd.config.k8s.io
+spec:
+  group: systemd.config.k8s.io
+  names:
+    kind: SystemdUnit
+    plural: systemdunits
+    singular: systemdunit
+  scope: Cluster
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: SystemdUnit describes a systemd service unit for a Kubernetes node (usually /etc/systemd/system/<name>.service).
+        properties:
+          description:
+            type: string
+            description: Human-readable description shown in systemctl status.
+          after:
+            type: array
+            description: Units this service starts after (After=).
+            items:
+              type: string
+              description: Unit name, e.g. network-online.target or containerd.service.
+          requires:
+            type: array
+            description: Units this service requires (Requires=).
+            items:
+              type: string
+              description: Unit name, e.g. containerd.service.
+          exec_start:
+            type: string
+            description: Command that starts the service (ExecStart=), e.g. /usr/bin/kubelet $KUBELET_ARGS.
+          exec_reload:
+            type: string
+            description: Command that reloads the service (ExecReload=).
+          exec_stop:
+            type: string
+            description: Command that stops the service (ExecStop=).
+          user:
+            type: string
+            description: User to run the service as (User=), e.g. root.
+          group:
+            type: string
+            description: Group to run the service as (Group=), e.g. root.
+          type:
+            type: string
+            description: Service startup type (Type=).
+            enum:
+            - simple
+            - notify
+            - oneshot
+            - exec
+          restart:
+            type: string
+            description: When to restart the service (Restart=).
+            enum:
+            - always
+            - on-failure
+            - on-abnormal
+            - no
+          environment:
+            type: array
+            description: Environment variables (Environment=) as KEY=VALUE strings.
+            items:
+              type: string
+              description: One KEY=VALUE entry.
+          limit_nofile:
+            type: integer
+            description: Maximum open file descriptors (LimitNOFILE=).
+          oom_score_adjust:
+            type: integer
+            description: OOM score adjustment (OOMScoreAdjust=), e.g. -999 for kubelet.
+          wanted_by:
+            type: array
+            description: Targets that want this unit (WantedBy=).
+            items:
+              type: string
+              description: Target name, e.g. multi-user.target.

@@ -20,6 +20,9 @@ DEFAULTS = {
     "wrap": 78,
     "refresh_dir": "src/bundled",
     "web_port": 8999,
+    "kube_context": "",
+    "helm_namespace": "default",
+    "log_tail": 200,
 }
 
 # key -> (type, min, max, description)
@@ -36,6 +39,12 @@ DOCS = {
                     "default output directory for 'crdforge refresh'"),
     "web_port": ("int", 1024, 65535,
                  "port for 'crdforge doc --web' (the local docs web page)"),
+    "kube_context": ("str", None, None,
+                     "kubeconfig context to use by default ('' = current context)"),
+    "helm_namespace": ("str", None, None,
+                       "namespace for helm apply when the release has none"),
+    "log_tail": ("int", 10, 5000,
+                 "number of log lines the log reader fetches per pod"),
 }
 
 _current = dict(DEFAULTS)

@@ -6,9 +6,9 @@ copy, and run pipeline as the kubectl builder.
 
 ## Data
 
-- `SPECS` — dict of `ToolSpec` for `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, and `ctr`.
+- `SPECS` — dict of `ToolSpec` for `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `etcdctl`, and `helm`.
 - `TOOL_KEYS` — ordered CLI Tools menu entries:
-  `["kubectl", "cilium", "vault", "cnpg", "argo", "longhorn", "velero", "ctr"]`.
+  `["kubectl", "cilium", "vault", "cnpg", "argo", "longhorn", "velero", "ctr", "etcdctl", "helm"]`.
 - `TOOL_META` — per-tool menu metadata: display label, command string, blurb,
   and search keywords. `kubectl` metadata is defined here too, while its spec
   lives in `kubectl.py`.
@@ -59,6 +59,14 @@ copy, and run pipeline as the kubectl builder.
   containers list/info/remove/task exec, images list/pull/push/inspect/remove/
   tag/export/import, run, tasks list/kill/pause/resume/remove, snapshots list,
   plugins list, content list, custom.
+- **etcdctl** (26 actions, binary `etcdctl`) — version, endpoint health/status,
+  member list/add/remove/update, put, get, del, watch, lease grant/list/revoke/
+  timetolive, snapshot save/status/restore, compact, defrag, alarm list/disarm,
+  check perf, custom.
+- **helm** (24 actions, binary `helm`) — version, repo add/update/list/remove,
+  search repo, install, upgrade, uninstall, list, status, history, rollback,
+  get values/manifest/all, template, lint, package, pull, dependency update,
+  create, test, custom.
 
 ## Public functions
 

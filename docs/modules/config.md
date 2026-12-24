@@ -20,7 +20,7 @@ overrides the path; this is useful for tests.
 - `_current` — active values after `load()`.
 
 Keys: `indent`, `save_dir`, `helm_dir`, `comments`, `wrap`, `refresh_dir`,
-`web_port`. See [`../configuration.md`](../configuration.md).
+`web_port`, `kube_context`, `helm_namespace`, `log_tail`. See [`../configuration.md`](../configuration.md).
 
 ## Functions
 

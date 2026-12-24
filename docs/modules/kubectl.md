@@ -1,7 +1,7 @@
 # `kubectl.py`
 
 Shared state machine and command assembly for the interactive CLI command
-builders (`kubectl`, `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, and `ctr`). The UI is drawn by
+builders (`kubectl`, `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `etcdctl`, and `helm`). The UI is drawn by
 `render.py` and keys are sent by `app.kubectl_key`. Non-kubectl tools provide a
 `ToolSpec` from `clitools.py`; a state without a spec uses kubectl defaults.
 

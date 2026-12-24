@@ -2490,5 +2490,33 @@
     "api_version": "nodeconfig.k8s.io/v1",
     "blurb": "Sysctl items to enable on Kubernetes nodes (forwarding, bridge, inotify, ARP)",
     "file": "nodeconfig.k8s.io_sysctlparameters.yaml"
+  },
+  {
+    "key": "systemdunit",
+    "label": "SystemdUnit",
+    "api_version": "systemd.config.k8s.io/v1",
+    "blurb": "Systemd service unit for a Kubernetes node (kubelet, containerd, etcd)",
+    "file": "systemd.config.k8s.io_systemdunits.yaml"
+  },
+  {
+    "key": "chronyconfiguration",
+    "label": "ChronyConfiguration",
+    "api_version": "chrony.config.k8s.io/v1",
+    "blurb": "NTP time sync configuration for Kubernetes nodes (chrony.conf)",
+    "file": "chrony.config.k8s.io_chronyconfigurations.yaml"
+  },
+  {
+    "key": "etcdconfiguration",
+    "label": "EtcdConfiguration",
+    "api_version": "etcd.config.k8s.io/v1",
+    "blurb": "etcd member configuration for Kubernetes control-plane nodes",
+    "file": "etcd.config.k8s.io_etcdconfigurations.yaml"
+  },
+  {
+    "key": "haproxyconfiguration",
+    "label": "HaproxyConfiguration",
+    "api_version": "haproxy.config.k8s.io/v1",
+    "blurb": "HAProxy API server load balancer for control-plane nodes",
+    "file": "haproxy.config.k8s.io_haproxyconfigurations.yaml"
   }
 ]

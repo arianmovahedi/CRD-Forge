@@ -925,6 +925,254 @@ def _ctr_actions():
     ]
 
 
+def _flatten(items):
+    out = []
+    for item in items:
+        if isinstance(item, (list, tuple)):
+            out.extend(item)
+        else:
+            out.append(item)
+    return out
+
+
+# ---- etcdctl --------------------------------------------------------------
+
+def _etcdctl_actions():
+    def base(*extra):
+        return [
+            _text("endpoints", "--endpoints", "etcd endpoints, comma separated", equals=True),
+            _text("cacert", "--cacert", "CA certificate file", equals=True),
+            _text("cert", "--cert", "client certificate file", equals=True),
+            _text("key_file", "--key", "client key file", equals=True),
+            _text("user", "--user", "username[:password]", equals=True),
+            _toggle("insecure_skip_verify", "--insecure-skip-tls-verify", "skip TLS certificate verification"),
+            _text("dial_timeout", "--dial-timeout", "dial timeout, e.g. 5s", equals=True),
+        ] + _flatten(extra)
+
+    out_choice = lambda: [_choice("write_out", "-w", "output format", ["simple", "table", "json", "fields"], equals=True)]
+
+    return [
+        (_action("version", "version", "print the etcdctl version", "version"), base()),
+        (_action("endpoint_health", "endpoint health", "check the health of each endpoint", "endpoint health"), base()),
+        (_action("endpoint_status", "endpoint status", "show leader, raft term, and version of each endpoint", "endpoint status"), base(out_choice())),
+        (_action("member_list", "member list", "list etcd cluster members", "member list"), base(out_choice())),
+        (_action("member_add", "member add", "add a new member to the cluster", "member add"), base(
+            _pos("peer_urls", "<peer-urls…>", "peer URLs of the new member", required=True, tokens=True),
+        )),
+        (_action("member_remove", "member remove", "remove a member from the cluster", "member remove"), base(
+            _pos("id", "<member-id>", "member ID to remove", required=True),
+        )),
+        (_action("member_update", "member update", "update a member's peer URLs", "member update"), base(
+            _pos("id", "<member-id>", "member ID to update", required=True),
+            _pos("peer_urls", "<peer-urls…>", "new peer URLs", required=True, tokens=True),
+        )),
+        (_action("put", "put", "set the value of a key", "put"), base(
+            _pos("key", "<key>", "key to set", required=True),
+            _pos("value", "<value>", "value to store", required=True),
+            _text("lease", "--lease", "lease ID to attach", equals=True),
+            _toggle("prev_kv", "--prev-kv", "print the previous key-value pair"),
+        )),
+        (_action("get", "get", "read a key or a range of keys", "get"), base(
+            _pos("key", "<key>", "key to read", required=True),
+            _toggle("prefix", "--prefix", "read all keys with this prefix"),
+            _toggle("from_key", "--from-key", "read all keys greater than or equal to the key"),
+            _toggle("keys_only", "--keys-only", "print only the keys"),
+            _text("limit", "--limit", "maximum number of keys"),
+            _text("revision", "--rev", "read at this revision", equals=True),
+            _text("sort_by", "--sort-by", "sort by key, version, create, or modify", equals=True),
+            out_choice(),
+        )),
+        (_action("del", "del", "remove keys", "del"), base(
+            _pos("key", "<key>", "key to delete", required=True),
+            _toggle("prefix", "--prefix", "delete all keys with this prefix"),
+            _toggle("prev_kv", "--prev-kv", "print the deleted key-value pairs"),
+        )),
+        (_action("watch", "watch", "watch a key for changes (streams until Ctrl-C)", "watch"), base(
+            _pos("key", "<key>", "key to watch", required=True),
+            _toggle("prefix", "--prefix", "watch all keys with this prefix"),
+            _toggle("prev_kv", "--prev-kv", "print the previous key-value pair"),
+        )),
+        (_action("lease_grant", "lease grant", "create a lease with a TTL in seconds", "lease grant"), base(
+            _pos("ttl", "<ttl>", "lease time to live in seconds", required=True),
+        )),
+        (_action("lease_list", "lease list", "list all leases", "lease list"), base()),
+        (_action("lease_revoke", "lease revoke", "revoke a lease and delete its keys", "lease revoke"), base(
+            _pos("id", "<lease-id>", "lease ID as 64-bit hex", required=True),
+        )),
+        (_action("lease_timetolive", "lease timetolive", "show remaining TTL and attached keys", "lease timetolive"), base(
+            _pos("id", "<lease-id>", "lease ID as 64-bit hex", required=True),
+            _toggle("keys", "--keys", "list keys attached to the lease"),
+        )),
+        (_action("snapshot_save", "snapshot save", "save a database snapshot to a file", "snapshot save"), base(
+            _pos("filename", "<filename>", "output snapshot file", required=True),
+        )),
+        (_action("snapshot_status", "snapshot status", "show the status of a snapshot file", "snapshot status"), base(
+            _pos("filename", "<filename>", "snapshot file to inspect", required=True),
+            out_choice(),
+        )),
+        (_action("snapshot_restore", "snapshot restore", "restore a snapshot into a data directory", "snapshot restore"), base(
+            _pos("filename", "<filename>", "snapshot file to restore", required=True),
+            _text("data_dir", "--data-dir", "etcd data directory", equals=True),
+            _text("wal_dir", "--wal-dir", "etcd WAL directory", equals=True),
+            _toggle("skip_hash_check", "--skip-hash-check", "skip snapshot integrity check"),
+        )),
+        (_action("compact", "compact", "compact the event history before a revision", "compact"), base(
+            _pos("revision", "<revision>", "revision to compact", required=True),
+            _toggle("physical", "--physical", "wait until compaction is physically applied"),
+        )),
+        (_action("defrag", "defrag", "defragment each endpoint's database", "defrag"), base(
+            _text("cluster", "--cluster", "use all members from the cluster", equals=True),
+        )),
+        (_action("alarm_list", "alarm list", "list active alarms", "alarm list"), base()),
+        (_action("alarm_disarm", "alarm disarm", "disarm active alarms", "alarm disarm"), base()),
+        (_action("check_perf", "check perf", "check etcd performance for a load profile", "check perf"), base(
+            _text("load", "--load", "load profile: s, m, l, xl", equals=True),
+            _text("prefix", "--prefix", "key prefix for the test keys", equals=True),
+        )),
+        (_action("custom", "custom…", "type any etcdctl command tail", "", binary="etcdctl"), []),
+    ]
+
+
+# ---- helm ------------------------------------------------------------------
+
+def _helm_actions():
+    def base(*extra):
+        return [
+            _text("kube_context", "--kube-context", "kubeconfig context to use", equals=True),
+            _text("kubeconfig", "--kubeconfig", "path to the kubeconfig file", equals=True),
+            _text("namespace", "-n", "namespace scope"),
+            _toggle("debug", "--debug", "enable verbose debug output"),
+        ] + _flatten(extra)
+
+    def value_flags():
+        return [
+            _text("values", "-f", "values YAML file (repeat with extra args)", tokens=True),
+            _text("set", "--set", "set values on the command line", tokens=True),
+            _text("version", "--version", "chart version constraint", equals=True),
+        ]
+
+    return [
+        (_action("version", "version", "print the Helm client version", "version"), base()),
+        (_action("repo_add", "repo add", "add a chart repository", "repo add"), base(
+            _pos("name", "<name>", "local repository name", required=True),
+            _pos("url", "<url>", "chart repository URL", required=True),
+            _toggle("force_update", "--force-update", "replace an existing repository with this name"),
+        )),
+        (_action("repo_update", "repo update", "update local metadata from repositories", "repo update"), base(
+            _pos("names", "<name…>", "repositories to update (empty = all)", tokens=True),
+        )),
+        (_action("repo_list", "repo list", "list chart repositories", "repo list"), base(
+            _choice("output", "-o", "output format", ["table", "json", "yaml"]),
+        )),
+        (_action("repo_remove", "repo remove", "remove one or more chart repositories", "repo remove"), base(
+            _pos("names", "<name…>", "repository names to remove", required=True, tokens=True),
+        )),
+        (_action("search_repo", "search repo", "search repositories for charts", "search repo"), base(
+            _pos("keyword", "<keyword>", "chart keyword to search", required=True, tokens=True),
+            _toggle("versions", "--versions", "show all chart versions"),
+            _toggle("devel", "--devel", "include pre-release versions"),
+            _choice("output", "-o", "output format", ["table", "json", "yaml"]),
+        )),
+        (_action("install", "install", "install a chart as a new release", "install"), base(
+            _pos("release", "<release>", "release name", required=True),
+            _pos("chart", "<chart>", "chart reference, directory, or URL", required=True),
+            *value_flags(),
+            _toggle("create_namespace", "--create-namespace", "create the namespace if missing"),
+            _toggle("dry_run", "--dry-run", "render without installing"),
+            _toggle("atomic", "--atomic", "roll back on failure"),
+            _toggle("wait", "--wait", "wait until resources are ready"),
+            _text("timeout", "--timeout", "time to wait for a release, e.g. 5m"),
+            _text("description", "--description", "custom release description"),
+        )),
+        (_action("upgrade", "upgrade", "upgrade a release or install it if missing", "upgrade"), base(
+            _pos("release", "<release>", "release name", required=True),
+            _pos("chart", "<chart>", "chart reference, directory, or URL", required=True),
+            _toggle("install", "--install", "install the release if it does not exist", default_on=True),
+            *value_flags(),
+            _toggle("create_namespace", "--create-namespace", "create the namespace if missing"),
+            _toggle("atomic", "--atomic", "roll back on failure"),
+            _toggle("wait", "--wait", "wait until resources are ready"),
+            _toggle("reuse_values", "--reuse-values", "reuse the last release's values"),
+            _toggle("reset_values", "--reset-values", "reset values to the chart defaults"),
+            _text("timeout", "--timeout", "time to wait for a release, e.g. 5m"),
+            _text("description", "--description", "custom release description"),
+        )),
+        (_action("uninstall", "uninstall", "remove a release and its resources", "uninstall"), base(
+            _pos("release", "<release>", "release name", required=True),
+            _toggle("keep_history", "--keep-history", "keep the release history"),
+            _toggle("wait", "--wait", "wait until resources are deleted"),
+        )),
+        (_action("list", "list", "list releases", "list"), base(
+            _toggle("all_namespaces", "-A", "list releases in all namespaces"),
+            _toggle("all", "--all", "show all releases, not only deployed"),
+            _choice("output", "-o", "output format", ["table", "json", "yaml", "name"]),
+        )),
+        (_action("status", "status", "show the status of a release", "status"), base(
+            _pos("release", "<release>", "release name", required=True),
+            _text("revision", "--revision", "show a specific revision"),
+            _choice("output", "-o", "output format", ["table", "json", "yaml"]),
+        )),
+        (_action("history", "history", "show the revision history of a release", "history"), base(
+            _pos("release", "<release>", "release name", required=True),
+            _text("max", "--max", "maximum number of revisions"),
+        )),
+        (_action("rollback", "rollback", "roll back a release to a revision", "rollback"), base(
+            _pos("release", "<release>", "release name", required=True),
+            _pos("revision", "<revision>", "target revision (0 = previous)", required=True),
+            _toggle("wait", "--wait", "wait until resources are ready"),
+            _text("timeout", "--timeout", "time to wait for the rollback, e.g. 5m"),
+        )),
+        (_action("get_values", "get values", "show the values of a release", "get values"), base(
+            _pos("release", "<release>", "release name", required=True),
+            _toggle("all", "--all", "show computed values too"),
+            _choice("output", "-o", "output format", ["table", "json", "yaml"]),
+        )),
+        (_action("get_manifest", "get manifest", "show the rendered manifests of a release", "get manifest"), base(
+            _pos("release", "<release>", "release name", required=True),
+            _text("revision", "--revision", "show a specific revision"),
+        )),
+        (_action("get_all", "get all", "show all resources of a release", "get all"), base(
+            _pos("release", "<release>", "release name", required=True),
+        )),
+        (_action("template", "template", "render chart templates locally", "template"), base(
+            _pos("release", "<release>", "release name", required=True),
+            _pos("chart", "<chart>", "chart reference or directory", required=True),
+            *value_flags(),
+            _text("kube_version", "--kube-version", "Kubernetes version to render for", equals=True),
+            _toggle("include_crds", "--include-crds", "include CRDs in the output"),
+        )),
+        (_action("lint", "lint", "run tests against a chart", "lint"), base(
+            _pos("chart", "<chart>", "chart directory or archive", required=True),
+            _text("values", "-f", "values YAML file", tokens=True),
+            _text("set", "--set", "set values on the command line", tokens=True),
+            _toggle("strict", "--strict", "fail on warnings"),
+        )),
+        (_action("package", "package", "package a chart directory into a chart archive", "package"), base(
+            _pos("chart", "<chart>", "chart directory to package", required=True),
+            _text("destination", "-d", "output directory"),
+            _text("version", "--version", "override the chart version", equals=True),
+        )),
+        (_action("pull", "pull", "download a chart from a repository", "pull"), base(
+            _pos("chart", "<chart>", "chart reference, e.g. bitnami/nginx", required=True),
+            _text("destination", "-d", "directory to save the chart"),
+            _text("version", "--version", "chart version constraint", equals=True),
+            _toggle("untar", "--untar", "extract the chart archive after download"),
+        )),
+        (_action("dependency_update", "dependency update", "update the Chart.lock from chart dependencies", "dependency update"), base(
+            _pos("chart", "<chart>", "chart directory", required=True),
+        )),
+        (_action("create", "create", "create a new starter chart directory", "create"), base(
+            _pos("name", "<name>", "new chart name", required=True),
+        )),
+        (_action("test", "test", "run the release's tests", "test"), base(
+            _pos("release", "<release>", "release name", required=True),
+            _toggle("logs", "--logs", "print test pod logs"),
+            _text("timeout", "--timeout", "time to wait for tests, e.g. 5m"),
+        )),
+        (_action("custom", "custom…", "type any helm command tail", "", binary="helm"), []),
+    ]
+
+
 SPECS = {
     "cilium": _collect(
         "cilium", "cilium command builder", "cilium", _cilium_actions(),
@@ -978,9 +1226,26 @@ SPECS = {
         "ctr",
         custom_ids=("custom",),
     ),
+    "etcdctl": _collect(
+        "etcdctl", "etcdctl command builder", "etcdctl", _etcdctl_actions(),
+        "Build etcdctl commands for endpoint health, members, keys, leases, "
+        "snapshots, compaction, and defragmentation.",
+        "endpoint · member · put · get · del · watch · lease · snapshot · compact · defrag",
+        "etcdctl",
+        custom_ids=("custom",),
+    ),
+    "helm": _collect(
+        "helm", "helm command builder", "helm", _helm_actions(),
+        "Build helm CLI commands for repos, install, upgrade, rollback, status, "
+        "template, lint, package, pull, and tests.",
+        "repo · install · upgrade · uninstall · list · status · rollback · template · lint",
+        "helm",
+        custom_ids=("custom",),
+    ),
 }
 
-TOOL_KEYS = ["kubectl", "cilium", "vault", "cnpg", "argo", "longhorn", "velero", "ctr"]
+TOOL_KEYS = ["kubectl", "cilium", "vault", "cnpg", "argo", "longhorn", "velero",
+             "ctr", "etcdctl", "helm"]
 TOOL_META = {
     "kubectl": {
         "label": "kubectl",
@@ -1029,6 +1294,18 @@ TOOL_META = {
         "command": "ctr",
         "blurb": SPECS["ctr"].blurb,
         "search": "containerd ctr command builder containers images tasks snapshots namespaces plugins content " + SPECS["ctr"].blurb,
+    },
+    "etcdctl": {
+        "label": "etcdctl",
+        "command": "etcdctl",
+        "blurb": SPECS["etcdctl"].blurb,
+        "search": "etcd etcdctl command builder endpoint member put get del watch lease snapshot compact defrag " + SPECS["etcdctl"].blurb,
+    },
+    "helm": {
+        "label": "helm",
+        "command": "helm",
+        "blurb": SPECS["helm"].blurb,
+        "search": "helm helmfile command builder repo install upgrade rollback status template lint package pull " + SPECS["helm"].blurb,
     },
 }
 

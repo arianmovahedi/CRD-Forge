@@ -2,7 +2,7 @@
 
 ## Bundled schema browser
 
-`registry.json` lists 356 kinds. Each entry has a key, display label, API
+`registry.json` lists 360 kinds. Each entry has a key, display label, API
 version, short description, and CRD file name. The CRD YAML files are packed
 in `bundled.tar.gz` inside the package.
 
@@ -23,11 +23,14 @@ format as the bundled CRDs: `InitConfiguration`, `JoinConfiguration`,
 
 The Node Configurations section holds the node-level builders:
 `KubeletConfiguration`, `ContainerdConfiguration`, `CrioConfiguration`,
-`CNIConfiguration`, `KernelModules`, and `SysctlParameters`. All of them
-open in the same tree editor and emit `apiVersion`/`kind` YAML.
+`CNIConfiguration`, `KernelModules`, `SysctlParameters`, `SystemdUnit`,
+`ChronyConfiguration`, `EtcdConfiguration`, and `HaproxyConfiguration`. All
+of them open in the same tree editor; node configuration kinds export native
+TOML, JSON, INI, sysctl, module-load, or YAML text.
 
-The root menu has three areas: **CRDs**, **Helm chart builder**, and **CLI
-Tools**. The CRDs area lists the 28 ecosystems; entering one lists its kinds.
+The root menu has **CRDs**, **Helm chart builder**, **CLI Tools**, **Cluster
+contexts**, **Cluster dashboard**, and **Import live object**. The CRDs area
+lists the 28 ecosystems; entering one lists its kinds.
 Menu search matches kinds, ecosystems, tools, and the Helm builder. The browser supports path search, for example `.spec.instances` or
 `instance`. If no row is visible, the search falls back to walking the schema.
 
@@ -85,13 +88,57 @@ documents and opens the last one.
 `kind`, and `status`, and loads the remaining fields as values. Unsupported
 kinds and malformed files produce a clear error listing supported kinds.
 
+## Cluster context and dashboard
+
+The root menu has **Cluster contexts** (`x`), **Cluster dashboard**, and
+**Import live object** (`i`). The context selector lists the kubeconfig
+contexts and sets the active context used by apply, diff, the dashboard, the
+log reader, import, and command runs. The dashboard shows the Kubernetes
+version, namespace count and names, node readiness, pod phase counts, and
+`kubectl top nodes` usage when metrics are available. Press `l` to open the log
+reader, pick a pod, and read its logs with a scrollable viewer.
+
+## Apply, diff, save, and live import
+
+On the Generate screen, `Enter` saves the manifest, `A` saves and runs
+`kubectl apply --context <ctx> -f <file>`, and `D` saves and runs `kubectl
+diff`. The Apply/Done screen shows the command output and the saved path, so
+you can edit the file again later. The Helm screen applies the chart with
+`helm upgrade --install --kube-context <ctx>` and keeps the generated chart
+files. Live objects can be imported with kind, name, and optional namespace;
+the import strips read-only metadata and `status`, then opens the object in
+the schema tree.
+
+## Secrets helper
+
+The Secret kind stays in the schema browser. Press `k` on the Secret kind to
+open the secret helper. Enter `key=value` lines or `key=@/path/to/file` lines.
+The helper base64-encodes the values into `.data` and keeps existing keys.
+
+## Undo, redo, copy, and paste
+
+In the browser, `u` undoes and `U` redoes value changes with up to 100 steps.
+`y` copies the selected array or array item subtree, and `p` pastes it into an
+array or after the selected item. Nested objects are deep-copied.
+
+## Node configuration exports
+
+The **Node Configurations** section has Kubelet, containerd, CRI-O, CNI,
+kernel modules, sysctl, systemd, chrony, etcd, and HAProxy builders. When you
+press `g`, each builder exports its native format: containerd and CRI-O TOML,
+CNI JSON, a sysctl drop-in, a modules-load file, a systemd unit, `chrony.conf`,
+etcd YAML, or `haproxy.cfg`. The Generate screen saves that native text with
+the matching extension; it does not run `kubectl apply` for node configs.
+
 ## CLI command builders
 
 The **CLI Tools** area of the root menu contains command builders for
-`kubectl`, `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, and `ctr`. All of them share the same
+`kubectl`, `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `etcdctl`, and `helm`. All of them share the same
 wizard engine: pick an action, set flags, add extra arguments, review the
 command, then copy or run it. Each tool's `custom` action accepts a free-form
-command tail.
+command tail. The **etcdctl** builder covers endpoint health, members, keys,
+leases, snapshots, compaction, and defrag. The **helm** builder covers repos,
+install, upgrade, rollback, status, template, lint, package, pull, and tests.
 
 - **kubectl** — `get`, `describe`, `logs`, `exec`, `apply`, `delete`, `edit`,
   `top`, `port-forward`, `scale`, `rollout status`, `rollout restart`,

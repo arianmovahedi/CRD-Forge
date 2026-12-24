@@ -1,0 +1,73 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: haproxyconfigurations.haproxy.config.k8s.io
+spec:
+  group: haproxy.config.k8s.io
+  names:
+    kind: HaproxyConfiguration
+    plural: haproxyconfigurations
+    singular: haproxyconfiguration
+  scope: Cluster
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: HaproxyConfiguration holds a keepalived/haproxy load balancer config for Kubernetes API servers (usually /etc/haproxy/haproxy.cfg).
+        properties:
+          mode:
+            type: string
+            description: Proxy mode for the frontend and backend.
+            enum:
+            - tcp
+            - http
+          frontend_bind:
+            type: string
+            description: Address and port the API frontend binds to, e.g. 0.0.0.0:6443.
+          backend_name:
+            type: string
+            description: Name of the API server backend pool.
+          backend_port:
+            type: integer
+            description: API server port on each control-plane node.
+            default: 6443
+          backend_servers:
+            type: array
+            description: Control-plane node addresses behind the load balancer.
+            items:
+              type: string
+              description: Node IP or hostname, e.g. 10.0.0.11.
+          balance:
+            type: string
+            description: Load balancing algorithm.
+            enum:
+            - roundrobin
+            - leastconn
+            - source
+          options:
+            type: array
+            description: Extra backend options (option directives).
+            items:
+              type: string
+              description: Option name, e.g. tcp-check or redispatch.
+          stats_bind:
+            type: string
+            description: Address and port for the stats page, e.g. 127.0.0.1:9000.
+          stats_uri:
+            type: string
+            description: URL path for the stats page (default /stats).
+          timeout_client:
+            type: string
+            description: Client timeout, e.g. 10m.
+          timeout_server:
+            type: string
+            description: Server timeout, e.g. 10m.
+          timeout_connect:
+            type: string
+            description: Connect timeout, e.g. 10s.
+          maxconn:
+            type: integer
+            description: Maximum concurrent connections in the global section.

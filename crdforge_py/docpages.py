@@ -20,7 +20,7 @@ RAW_PAGES += [
         # crdforge
 
         crdforge is a terminal tool that builds Kubernetes custom-resource
-        manifests from CRD schemas. It ships 356 bundled kinds across 28
+        manifests from CRD schemas. It ships 360 bundled kinds across 28
         ecosystems, including Kubeadm configuration schemas, and shows each
         field with its type, validation, default, and documentation comment.
 
@@ -198,9 +198,9 @@ RAW_PAGES += [
             ("", [
                 "browser :7681  → terminal running crdforge",
                 "  crdforge — CRDs · Helm · CLI Tools",
-                "  ▸ CRDs  (356 kinds · 28 ecosystems)",
+                "  ▸ CRDs  (360 kinds · 28 ecosystems)",
                 "    Helm chart builder",
-                "    CLI Tools  (8 builders · kubectl · ctr · velero…)",
+                "    CLI Tools  (10 builders · kubectl · ctr · velero…)",
                 "browser :8999  → interactive docs web page",
             ]),
         ]),
@@ -247,9 +247,9 @@ RAW_PAGES += [
         demo("Walking from the menu into a kind", [
             ("", [
                 " crdforge — CRDs · Helm · CLI Tools               ",
-                " ▸ CRDs  (356 kinds · 28 ecosystems)              ",
+                " ▸ CRDs  (360 kinds · 28 ecosystems)              ",
                 "   Helm chart builder                             ",
-                "   CLI Tools  (8 builders · kubectl · ctr · velero…)",
+                "   CLI Tools  (10 builders · kubectl · ctr · velero…)",
                 " ↑↓ select area · Enter open · / search · q quit  ",
             ]),
             ("Enter", [
@@ -257,7 +257,7 @@ RAW_PAGES += [
                 " ▸ CloudNativePG  (11 kinds)                     ",
                 "   HashiCorp Vault  (9 kinds)                    ",
                 "   Native Kubernetes  (42 kinds)                 ",
-                "   Node Configurations  (6 kinds)                 ",
+                "   Node Configurations  (10 kinds)                 ",
                 " ↑↓ select ecosystem · Enter open · Esc back      ",
             ]),
             ("Enter", [
@@ -458,9 +458,9 @@ RAW_PAGES += [
             ("$ ", ["$ crdforge", ""]),
             ("", [
                 " crdforge — CRDs · Helm · CLI Tools               ",
-                " ▸ CRDs  (356 kinds · 28 ecosystems)              ",
+                " ▸ CRDs  (360 kinds · 28 ecosystems)              ",
                 "   Helm chart builder                             ",
-                "   CLI Tools  (8 builders · kubectl · ctr · velero…)",
+                "   CLI Tools  (10 builders · kubectl · ctr · velero…)",
             ]),
         ]),
         tui(),
@@ -560,7 +560,7 @@ RAW_PAGES += [
                 "downloading cert-manager CRDs…",
                 "downloading Kyverno CRDs…",
                 "expanding native Kubernetes kinds…",
-                "wrote 356 files to src/bundled",
+                "wrote 360 files to src/bundled",
             ]),
         ]),
         None,
@@ -646,6 +646,9 @@ RAW_PAGES += [
         wrap = 78
         refresh_dir = "src/bundled"
         web_port = 8999
+        kube_context = ""
+        helm_namespace = "default"
+        log_tail = 200
         ```
 
         If the file has a TOML error, the command prints the error to stderr
@@ -658,7 +661,10 @@ RAW_PAGES += [
                     "save_dir = \".\"",
                     "helm_dir = \"helm-chart\"",
                     "comments = true",
-                    "web_port = 8999"]),
+                    "web_port = 8999",
+                    "kube_context = \"\"",
+                    "helm_namespace = \"default\"",
+                    "log_tail = 200"]),
         ]),
         config_widget(),
     ),
@@ -894,14 +900,21 @@ RAW_PAGES += [
         """
         ## Layout
 
-        The root menu has three areas:
+        The root menu has these entries:
 
-        - **CRDs** — 356 kinds in 28 ecosystems including Kubeadm and Node Configurations. `Enter`
+        - **CRDs** — 360 kinds in 28 ecosystems including Kubeadm and Node Configurations. `Enter`
           opens the ecosystem list; `Enter` again lists that ecosystem's kinds;
           `Enter` on a kind opens the browser.
         - **Helm chart builder** — opens the Helm screen directly.
         - **CLI Tools** — lists the `kubectl`, `cilium`, `vault`, `cnpg`,
-          `argo`, `longhornctl`, `velero`, and `ctr` (containerd) command builders.
+          `argo`, `longhornctl`, `velero`, `ctr` (containerd), `etcdctl`, and `helm`
+          command builders.
+        - **Cluster contexts** — switch the kubeconfig context used by builders,
+          apply, diff, logs, and the dashboard (`x`).
+        - **Cluster dashboard** — namespaces, nodes, pod health, CPU/memory usage,
+          and the log reader for the selected context.
+        - **Import live object** — fetch an existing object with `kubectl get -o yaml`
+          and edit it in the builder (`i`).
 
         ## Keys
 
@@ -910,6 +923,9 @@ RAW_PAGES += [
         | `↑` / `↓` | Move selection |
         | `Enter` | Open an area, ecosystem, kind, tool, or Helm |
         | `/` | Search all kinds, ecosystems, tools, and Helm |
+        | `x` | Open the context selector |
+        | `l` | Open the log reader |
+        | `i` | Import a live object from the selected context |
         | `s` | Open the queued-document picker |
         | `f` | Toggle wide and centered layout |
         | `Esc` | Go back one level; at the root it quits |
@@ -934,16 +950,16 @@ RAW_PAGES += [
         demo("Choosing a kind from the menu", [
             ("", [
                 " crdforge — CRDs · Helm · CLI Tools               ",
-                " ▸ CRDs  (356 kinds · 28 ecosystems)              ",
+                " ▸ CRDs  (360 kinds · 28 ecosystems)              ",
                 "   Helm chart builder                             ",
-                "   CLI Tools  (8 builders · kubectl · ctr · velero…)",
+                "   CLI Tools  (10 builders · kubectl · ctr · velero…)",
                 " ↑↓ select area · Enter open · / search · q quit  ",
             ]),
             ("Enter", [
                 " crdforge │ CRDs — choose an ecosystem            ",
                 " ▸ CloudNativePG  (11 kinds)                     ",
                 "   HashiCorp Vault  (9 kinds)                    ",
-                "   Node Configurations  (6 kinds)                 ",
+                "   Node Configurations  (10 kinds)                 ",
                 " ↑↓ select ecosystem · Enter open · Esc back      ",
             ]),
             ("/", [
@@ -1118,12 +1134,12 @@ RAW_PAGES += [
     ),
     (
         "screen-kubectl", "TUI screens", "CLI builder screen",
-        "Build a kubectl, cilium, vault, cnpg, argo, longhornctl, velero, or ctr command step by step.",
+        "Build a kubectl, cilium, vault, cnpg, argo, longhornctl, velero, ctr, etcdctl, or helm command step by step.",
         """
         ## How to open it
 
         Pick **CLI Tools** on the root menu, then pick `kubectl`, `cilium`,
-        `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, or `ctr`. Quitting a builder returns to the CLI
+        `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `etcdctl`, or `helm`. Quitting a builder returns to the CLI
         Tools list with that tool selected.
 
         ## Steps
@@ -1755,9 +1771,9 @@ RAW_PAGES += [
         demo("Leaving the app", [
             ("Esc", [
                 " crdforge — CRDs · Helm · CLI Tools               ",
-                " ▸ CRDs  (356 kinds · 28 ecosystems)              ",
+                " ▸ CRDs  (360 kinds · 28 ecosystems)              ",
                 "   Helm chart builder                             ",
-                "   CLI Tools  (8 builders · kubectl · ctr · velero…)",
+                "   CLI Tools  (10 builders · kubectl · ctr · velero…)",
             ]),
             ("q", ["$ "]),
         ]),
@@ -2178,7 +2194,7 @@ RAW_PAGES += [
 RAW_PAGES += [
     (
         "cli-overview", "CLI Tools", "CLI Tools overview",
-        "Build commands for kubectl, cilium, vault, cnpg, argo, longhornctl, velero, and ctr.",
+        "Build commands for kubectl, cilium, vault, cnpg, argo, longhornctl, velero, ctr, etcdctl, and helm.",
         """
         ## How to open it
 
@@ -2191,6 +2207,11 @@ RAW_PAGES += [
         | `vault` | `vault` | status, KV, auth, policies, tokens, operator |
         | `cnpg` | `kubectl cnpg` | CloudNativePG cluster and backup operations |
         | `argo` | `argocd`, `kubectl argo rollouts` | Argo CD apps and Rollouts |
+        | `longhorn` | `longhornctl` | Longhorn preflight, replicas, checksum, diagnose |
+        | `velero` | `velero` | backups, restores, schedules, locations |
+        | `ctr` | `ctr` | containerd namespaces, images, containers, tasks |
+        | `etcdctl` | `etcdctl` | endpoint health, members, keys, leases, snapshots |
+        | `helm` | `helm` | repos, install, upgrade, rollback, template, lint |
 
         ## Shared wizard
 
@@ -3017,6 +3038,9 @@ RAW_PAGES += [
         | `wrap` | `78` | Wrap width for comment text |
         | `refresh_dir` | `"src/bundled"` | Output folder for `crdforge refresh` |
         | `web_port` | `8999` | Port for `crdforge doc --web` |
+        | `kube_context` | `""` | Default kubeconfig context (`""` = current context) |
+        | `helm_namespace` | `"default"` | Namespace for helm apply when the release has none |
+        | `log_tail` | `200` | Log lines fetched per pod by the log reader |
 
         ## Validation rules
 
@@ -3035,6 +3059,9 @@ RAW_PAGES += [
                 "helm_dir = \"helm-chart\"",
                 "comments = true",
                 "web_port = 8999",
+                "kube_context = \"\"",
+                "helm_namespace = \"default\"",
+                "log_tail = 200",
             ]),
             ("$ ", [
                 "$ crdforge config edit",
@@ -3315,7 +3342,7 @@ RAW_PAGES += [
             ]),
             ("$ ", [
                 "$ crdforge refresh",
-                "wrote 356 files to schemas",
+                "wrote 360 files to schemas",
             ]),
         ]),
         config_widget("refresh_dir"),
@@ -3433,9 +3460,12 @@ RAW_PAGES += [
         | `schema.py` | Registry, sections, CRD parse to `Directive` trees |
         | `emit.py` | YAML writer, formatting, validation |
         | `editors.py` | Text, enum, and list/map modal editors |
+        | `cluster.py` | Live cluster helpers: contexts, dashboard, logs, import, apply, diff, helm apply |
+        | `nodeconfig.py` | Native TOML/JSON/unit/sysctl exports for node config builders |
+        | `secret.py` | Secret base64 helper for key=value / key=@file entries |
         | `helm.py` | Chart scaffold, `.tpl` loading, template renderer, write |
         | `kubectl.py` | Shared CLI command wizard, flags, JSONPath, command text |
-        | `clitools.py` | Tool specs and actions for cilium, vault, cnpg, argo, longhornctl, velero, and ctr |
+        | `clitools.py` | Tool specs and actions for cilium, vault, cnpg, argo, longhornctl, velero, ctr, etcdctl, and helm |
         | `import.py` | Import existing YAML into values |
         | `refresh.py` | Download CRD schemas (maintainer task) |
         | `render.py` | Draw every screen, modal, and preview |
@@ -3763,8 +3793,8 @@ RAW_PAGES += [
         | `test_helm.py` | Chart scaffold/read/write, renderer, raw merge |
         | `test_editors.py` | Text, enum, and list/map modals |
         | `test_kubectl.py` | Builder state and command assembly |
-        | `test_clitools.py` | cilium, vault, cnpg, argo, longhornctl, velero, and ctr specs, commands, warnings, custom flows |
-        | `test_schema.py` | Registry (356 kinds / 28 sections), archive, Kubeadm, Node Configurations and new ecosystem schemas |
+        | `test_clitools.py` | cilium, vault, cnpg, argo, longhornctl, velero, ctr, etcdctl, and helm specs, commands, warnings, custom flows |
+        | `test_schema.py` | Registry (360 kinds / 28 sections), archive, Kubeadm, Node Configurations and new ecosystem schemas |
         | `test_app.py` | Root CRDs/CLI navigation, Kubeadm, Browser, Generate, Helm, autocomplete |
         | `test_docdata.py` | Docs pages, Markdown, search |
         | `test_web.py` | Web endpoint functions |
