@@ -30,7 +30,7 @@ These files are listed as package data in `pyproject.toml`
 | --- | --- | --- |
 | `/api/pages` | GET | Categories, all pages, default config, config docs, config path |
 | `/api/config` | GET | Active config, TOML text, config path |
-| `/api/kinds?q=` | GET | Filtered `registry.json` entries (max 80), total, section names |
+| `/api/kinds?q=` | GET | Filtered `registry.json` entries (max 80), total (356), 28 section names |
 | `/api/schema/{key}` | GET | Serialized `Directive` tree for one bundled kind |
 | `/api/emit` | POST | Render YAML with `key`, `values`, `comments`, `indent`, `wrap` |
 | `/api/render-template` | POST | Render a Helm template with `template`, `values`, `release`, `chart`, `tpl_files` |

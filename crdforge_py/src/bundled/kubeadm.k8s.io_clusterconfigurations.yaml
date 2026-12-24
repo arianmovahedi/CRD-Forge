@@ -1,0 +1,252 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: clusterconfigurations.kubeadm.k8s.io
+spec:
+  group: kubeadm.k8s.io
+  names:
+    kind: ClusterConfiguration
+    plural: clusterconfigurations
+    singular: clusterconfiguration
+  scope: Cluster
+  versions:
+  - name: v1beta4
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: ClusterConfiguration contains cluster-wide configuration for a kubeadm cluster.
+        properties:
+          etcd:
+            type: object
+            description: Etcd configuration for the cluster.
+            properties:
+              local:
+                type: object
+                description: Run a local etcd member as a static Pod.
+                properties:
+                  imageRepository:
+                    type: string
+                    description: Container registry for the etcd image.
+                  imageTag:
+                    type: string
+                    description: Image tag for the etcd image.
+                  dataDir:
+                    type: string
+                    description: Directory where etcd stores its data (default /var/lib/etcd).
+                    default: /var/lib/etcd
+                  extraArgs:
+                    type: array
+                    description: Extra flags passed to etcd.
+                    items: &id001
+                      type: object
+                      description: A name/value argument passed to a component as a command-line flag.
+                      properties:
+                        name:
+                          type: string
+                          description: Argument name without leading dashes.
+                        value:
+                          type: string
+                          description: Argument value.
+                      required:
+                      - name
+                      - value
+                  extraEnvs:
+                    type: array
+                    description: Extra environment variables passed to etcd.
+                    items: &id002
+                      type: object
+                      description: Environment variable for a component.
+                      properties:
+                        name:
+                          type: string
+                          description: Variable name.
+                        value:
+                          type: string
+                          description: Variable value.
+                  serverCertSANs:
+                    type: array
+                    description: Extra Subject Alternative Names for the etcd server certificate.
+                    items:
+                      type: string
+                      description: DNS name or IP address.
+                  peerCertSANs:
+                    type: array
+                    description: Extra Subject Alternative Names for the etcd peer certificate.
+                    items:
+                      type: string
+                      description: DNS name or IP address.
+                required:
+                - dataDir
+              external:
+                type: object
+                description: Connect to an external etcd cluster.
+                properties:
+                  endpoints:
+                    type: array
+                    description: Etcd member client URLs (gRPC endpoints).
+                    items:
+                      type: string
+                      description: Etcd client URL.
+                  httpEndpoints:
+                    type: array
+                    description: Dedicated etcd HTTP endpoints for metrics and health checks.
+                    items:
+                      type: string
+                      description: Etcd HTTP URL.
+                  caFile:
+                    type: string
+                    description: CA certificate file used to secure etcd communication.
+                  certFile:
+                    type: string
+                    description: Client certificate file used to secure etcd communication.
+                  keyFile:
+                    type: string
+                    description: Client key file used to secure etcd communication.
+                required:
+                - endpoints
+                - caFile
+                - certFile
+                - keyFile
+          networking:
+            type: object
+            description: Networking topology of the cluster.
+            properties:
+              serviceSubnet:
+                type: string
+                description: Subnet used by Kubernetes Services (default 10.96.0.0/12).
+              podSubnet:
+                type: string
+                description: Subnet used by Pods.
+              dnsDomain:
+                type: string
+                description: DNS domain used by cluster Services (default cluster.local).
+          kubernetesVersion:
+            type: string
+            description: Target Kubernetes version for the control plane, e.g. 1.32.0.
+          controlPlaneEndpoint:
+            type: string
+            description: Stable IP address or DNS name (with optional port) for the control plane.
+          apiServer:
+            type: object
+            description: Settings for the kube-apiserver static Pod.
+            properties:
+              extraArgs:
+                type: array
+                description: Extra flags passed to kube-apiserver.
+                items: *id001
+              extraVolumes:
+                type: array
+                description: Extra host volumes mounted into kube-apiserver.
+                items: &id003
+                  type: object
+                  description: Host path mounted into a control-plane component pod.
+                  properties:
+                    name:
+                      type: string
+                      description: Volume name inside the pod template.
+                    hostPath:
+                      type: string
+                      description: Path on the host to mount.
+                    mountPath:
+                      type: string
+                      description: Mount path inside the pod.
+                    readOnly:
+                      type: boolean
+                      description: Mount the path read-only.
+                    pathType:
+                      type: string
+                      description: HostPath type.
+                      enum:
+                      - DirectoryOrCreate
+                      - Directory
+                      - FileOrCreate
+                      - File
+                      - Socket
+                      - CharDevice
+                      - BlockDevice
+                  required:
+                  - name
+                  - hostPath
+                  - mountPath
+              extraEnvs:
+                type: array
+                description: Extra environment variables passed to kube-apiserver.
+                items: *id002
+              certSANs:
+                type: array
+                description: Extra Subject Alternative Names for the API server signing certificate.
+                items:
+                  type: string
+                  description: DNS name or IP address.
+          controllerManager: &id004
+            type: object
+            description: Common settings for a control-plane component.
+            properties:
+              extraArgs:
+                type: array
+                description: Extra flags passed to the component.
+                items: *id001
+              extraVolumes:
+                type: array
+                description: Extra host volumes mounted into the component.
+                items: *id003
+              extraEnvs:
+                type: array
+                description: Extra environment variables passed to the component.
+                items: *id002
+          scheduler: *id004
+          dns:
+            type: object
+            description: CoreDNS add-on configuration.
+            properties:
+              imageRepository:
+                type: string
+                description: Container registry for the DNS image.
+              imageTag:
+                type: string
+                description: Image tag for the DNS image.
+              disabled:
+                type: boolean
+                description: Disable the DNS add-on in the cluster.
+          proxy:
+            type: object
+            description: kube-proxy add-on configuration.
+            properties:
+              disabled:
+                type: boolean
+                description: Disable the kube-proxy add-on in the cluster.
+          certificatesDir:
+            type: string
+            description: Directory to store or look for required certificates (default /etc/kubernetes/pki).
+          imageRepository:
+            type: string
+            description: Container registry to pull control-plane images from (default registry.k8s.io).
+          featureGates:
+            type: object
+            description: Kubeadm-specific feature gates to enable or disable.
+            additionalProperties:
+              type: boolean
+              description: Feature gate value.
+          clusterName:
+            type: string
+            description: Cluster name used in kubeconfig files and passed to kube-controller-manager (default kubernetes).
+          encryptionAlgorithm:
+            type: string
+            description: Asymmetric encryption algorithm for keys and certificates.
+            enum:
+            - RSA-2048
+            - RSA-3072
+            - RSA-4096
+            - ECDSA-P256
+            - ECDSA-P384
+            - ML-DSA-44
+            - ML-DSA-65
+            - ML-DSA-87
+          certificateValidityPeriod:
+            type: string
+            description: Validity period for non-CA certificates generated by kubeadm (default 8760h).
+          caCertificateValidityPeriod:
+            type: string
+            description: Validity period for CA certificates generated by kubeadm (default 87600h).

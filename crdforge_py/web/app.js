@@ -961,7 +961,6 @@
           h("span", { class: "kind", text: "Generate" }),
           h("span", { text: "review the YAML, then write the file" }),
           h("span", { style: { flex: "1" } }),
-          h("button", { class: "btn small", onclick: toggleComments }, "c: comments " + (st.comments ? "ON" : "OFF")),
           h("button", { class: "btn small", onclick: () => { st.screen = "browser"; renderAll(); } }, "Esc: back")
         );
         const pre = h("pre", { style: { margin: "0", padding: "10px 12px", overflow: "auto", maxHeight: "290px", whiteSpace: "pre", color: "#c9efe4", fontSize: "12px" }, text: st.yaml || "# (empty)" });

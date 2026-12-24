@@ -6,7 +6,7 @@ The Python port keeps the structure of the Rust TUI. It has five layers:
 
 1. **Data and schema** — `schema.py`, `registry.json`, `bundled.tar.gz`.
 2. **Logic and state** — `app.py` with `editors.py`, `emit.py`, `helm.py`,
-   `kubectl.py`, `import.py`, `config.py`, `refresh.py`.
+   `kubectl.py`, `clitools.py`, `import.py`, `config.py`, `refresh.py`.
 3. **Rendering** — `render.py` draws an application state into a screen
    buffer through a small curses-like wrapper.
 4. **Terminal I/O** — `tui.py` runs the loop; `term.py` handles raw input,
@@ -45,8 +45,8 @@ tui event loop: reader.poll() ──► translate key ──► app.on_key()
 
 - Current document: `crd`, `values`, `expanded`, `rows`, `tree_sel`.
 - Queued documents: `staged` (list of `(crd, values)` pairs).
-- Screen state: `screen` and per-screen fields (`menu_sel`, `gen`, `kubectl`,
-  `helm_*`).
+- Screen state: `screen` and per-screen fields (`menu_page`, `menu_section`,
+  `menu_sel`, `gen`, `kubectl`, `cli_tool`, `helm_*`).
 - UI state: `modal`, `search`, `doc_mode`, `render_focus`, `message`.
 - Config values loaded once at startup: `config`, `comments`, `helm_dir`.
 
@@ -58,11 +58,13 @@ integers for array indexes. The helper functions `_value_at`, `_set_rec_root`,
 
 Screens are string constants in `app.py`:
 
-- `menu` — sections and kinds.
+- `menu` — root areas (CRDs / Helm chart builder / CLI Tools), ecosystem
+  sections, kinds, and CLI tool list.
 - `browser` — field tree and doc pane.
 - `generate` — preview and save path.
 - `done` — written confirmation.
-- `kubectl` — command wizard.
+- `kubectl` — shared command wizard for kubectl, cilium, vault, cnpg, and
+  argo.
 - `helm` — chart files and preview.
 
 `app.on_key(key)` routes keys by screen. In the browser and helm screens, an
@@ -72,6 +74,35 @@ open modal receives keys first. `app.modal` holds one of `TextModal`,
 The browser and helm screens share the modal key handler in `app.py`. That
 handler adds Helm-specific behavior: Ctrl+S save, Tab indent, auto-close of
 template blocks, and autocomplete.
+
+## Menu tree
+
+The root menu has three entries: `CRDs` (area), `Helm chart builder`, and
+`CLI Tools` (area). `menu_page` tracks the current level:
+
+- `root` — the three top-level areas.
+- `crds` — the 28 ecosystems from `schema.sections()`.
+- `section` — kinds inside the selected ecosystem (`menu_section`).
+- `cli` — the five CLI tool builders.
+
+`menu_entries()` returns tagged entries (`area`, `section`, `kind`, `helm`,
+`tool`) for drawing and activation. Search from non-section pages matches all
+kinds, ecosystems, tools, areas, and Helm; search inside a section is limited
+to that ecosystem. `Esc` walks section → CRDs → root → quit, or CLI → root.
+When `helm_mode` is active, pressing `a` on the Helm screen sets
+`menu_page = "crds"`; selecting a kind opens it in the browser with the
+`HELM` header tag, and `o`/`Esc`/`b` stages the document and returns to Helm.
+
+## CLI tool specs
+
+`kubectl.py` holds the shared wizard state and the `ToolSpec`/`ActionDef`/
+`FlagDef` definitions. `clitools.py` builds specs for `cilium`, `vault`,
+`cnpg`, `argo`, `longhornctl`, `velero`, and `ctr` with actions, flag lists, custom-action pipelines, and
+required-flag warnings. `App.open_cli_tool(key)` creates a `KubectlState` with
+the matching spec (or the default kubectl spec). `ActionDef.binary` and
+`action_word()` let one renderer and command assembler handle `kubectl`,
+`cilium`, `vault`, `kubectl cnpg …`, `argocd …`, `longhornctl …`, `velero …`, `ctr …`, and
+`kubectl argo rollouts …`.
 
 ## Row model
 
@@ -143,7 +174,8 @@ The web server also exposes live package functions:
 - `/api/emit` calls `emit.render_docs()` with the requested values, comments,
   `indent`, and `wrap` (under a lock because emitter format globals are shared).
 - `/api/render-template` calls `helm.expand_helm()`.
-- `/api/kinds` filters `schema.BUNDLED`.
+- `/api/kinds` filters `schema.BUNDLED` (356 total) and returns the 26
+  section names.
 - `/api/config` returns the active config and TOML; `/api/path` builds a save
   path.
 
@@ -157,7 +189,9 @@ shell and styles.
 The image installs the package and the static `ttyd` binary. The entrypoint
 starts `crdforge doc --web --no-open --host 0.0.0.0 --port $CRDFORGE_WEB_PORT`
 in the background, then runs `ttyd -W -p $CRDFORGE_TUI_PORT -i 0.0.0.0 crdforge`
-in the foreground. A trap stops the docs server when the container stops.
+in the foreground. A trap stops the docs server when the container stops. The
+image does not install `kubectl`, `cilium`, `vault`, `argocd`, or the cnpg
+plugin; command builders still copy commands.
 
 ## Configuration flow
 
@@ -182,8 +216,9 @@ emit.py          (no internal deps)
 editors.py       ──► keys.py, config.py (lazy)
 import.py        ──► schema.py
 helm.py          (no internal deps except lazy emit in write_chart)
-app.py           ──► config, emit, schema, editors, keys, helm, kubectl, import
+app.py           ──► config, emit, schema, editors, keys, helm, kubectl, clitools, import
 kubectl.py       ──► editors, keys
+clitools.py      ──► kubectl
 render.py        ──► emit, term, app, editors, keys, kubectl, schema, config
 tui.py           ──► render, app, term
 cli.py           ──► tui, refresh, helm, config, doc, web (lazy)

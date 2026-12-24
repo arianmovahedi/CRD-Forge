@@ -22,7 +22,7 @@ from .schema import FieldKind, section_of, sections
 HINT_BROWSER = ("↑↓ move · Enter edit · ← collapse · / search · x unset · d del · "
                 "v view · o add doc · s docs · c comments · g gen · q quit")
 HINT_HELM = ("↑↓ move · Enter edit · t raw template · H values · C chart · R release · "
-             "o back to chart · Esc back · v view · g write chart (asks dir) · q quit")
+             "o add template & return · Esc add & return · v view · g write chart · q quit")
 HINT_SEARCH = ("type to search (e.g. .spec.instances or instance) · Enter: next "
                "match · Esc: close")
 HINT_RENDER = ("↑↓/PgUp/PgDn scroll the render · Tab/Esc: back to the tree · "
@@ -58,6 +58,14 @@ _SECTION_COLORS = {
     "Loki Operator": "magenta",
     "OpenTelemetry": "cyan",
     "Cilium": "green",
+    "Traefik": "light_cyan",
+    "Istio": "light_blue",
+    "Strimzi Kafka": "light_red",
+    "KubeVirt": "light_magenta",
+    "MetalLB": "yellow",
+    "External Secrets Operator": "light_green",
+    "Kubeadm": "light_blue",
+    "Longhorn": "light_yellow",
 }
 
 _BASE = {
@@ -412,10 +420,15 @@ def draw_menu(stdscr, app):
     x, y, w, h = shell(app.wide, aw, ah, 74, 78)
     secs = sections()
     queued = "" if not app.staged else f"  · {len(app.staged) + 1} documents queued"
-    if app.menu_section is not None and 0 <= app.menu_section < len(secs):
+    if app.menu_page == "section" and app.menu_section is not None \
+            and 0 <= app.menu_section < len(secs):
         title = f" crdforge │ {secs[app.menu_section][0]}{queued}"
+    elif app.menu_page == "crds":
+        title = f" crdforge │ CRDs — choose an ecosystem{queued}"
+    elif app.menu_page == "cli":
+        title = f" crdforge │ CLI Tools{queued}"
     else:
-        title = f" crdforge — choose an ecosystem{queued}"
+        title = f" crdforge — CRDs · Helm · CLI Tools{queued}"
     draw_box(stdscr, x, y, w, h, title, "cyan", A("cyan", bold=True))
 
     top = y + 1
@@ -424,8 +437,6 @@ def draw_menu(stdscr, app):
     list_h = max(0, footer_y - list_top)
     if app.menu_search is not None:
         q = app.menu_search
-        spans = [("/ ", A("cyan", bold=True))] + _split_cursor_spans(q, len(q), prefix="")[:1]
-        # build manual search line
         spans = [("/ ", A("cyan", bold=True)), (q, 0), (" ", A(rev=True))]
         draw_spans(stdscr, top, x + 1, spans, max_x=x + w - 1)
 
@@ -448,7 +459,7 @@ def draw_menu(stdscr, app):
                 sel_block = len(blocks)
             b = schema.BUNDLED[e[1]]
             col = _SECTION_COLORS.get(section_of(b), "white")
-            tag = f"  · {section_of(b)}" if (app.menu_section is None or app.menu_search is not None) else ""
+            tag = f"  · {section_of(b)}" if (app.menu_page != "section" or app.menu_search) else ""
             blocks.append([
                 [(b.label, A(col, bold=True)),
                  (f"  {b.api_version}", A("dark_gray")),
@@ -456,15 +467,49 @@ def draw_menu(stdscr, app):
                 [(f"  {b.blurb}", A("dark_gray"))],
                 [("", 0)],
             ])
+        elif e[0] == "area":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            if e[1] == "crds":
+                n_kinds = len(schema.BUNDLED)
+                blocks.append([
+                    [("CRDs", A("light_cyan", bold=True)),
+                     (f"  ({n_kinds} kinds · {len(secs)} ecosystems)", A("dark_gray"))],
+                    [("  browse and edit CustomResourceDefinitions, native kinds,",
+                      A("dark_gray"))],
+                    [("  and Kubeadm configuration schemas", A("dark_gray"))],
+                    [("", 0)],
+                ])
+            else:
+                blocks.append([
+                    [("CLI Tools", A("light_cyan", bold=True)),
+                     ("  (kubectl · cilium · vault · cnpg · argo)", A("dark_gray"))],
+                    [("  interactive command builders for Kubernetes and platform CLIs,",
+                      A("dark_gray"))],
+                    [("  with flags, copy, and run actions", A("dark_gray"))],
+                    [("", 0)],
+                ])
         elif e[0] == "helm":
             if row_ix == app.menu_sel:
                 sel_block = len(blocks)
             blocks.append([
-                [("helm chart builder", A("light_cyan", bold=True))],
+                [("Helm chart builder", A("light_cyan", bold=True))],
                 [("  scaffold a Helm chart (Chart.yaml, values.yaml, templates/) and",
                   A("dark_gray"))],
                 [("  generate templates from the CRDs you build",
                   A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "tool":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            from . import clitools
+            key = e[1]
+            meta = clitools.TOOL_META[key]
+            blocks.append([
+                [(clitools.tool_title(key), A("light_cyan", bold=True)),
+                 (f"  $ {meta['command']}", A("dark_gray"))],
+                [(f"  {meta['blurb']}", A("dark_gray"))],
                 [("", 0)],
             ])
         else:
@@ -472,19 +517,16 @@ def draw_menu(stdscr, app):
                 sel_block = len(blocks)
             blocks.append([
                 [("kubectl command builder", A("light_cyan", bold=True))],
-                [("  interactively assemble kubectl commands: action → kind → name →",
-                  A("dark_gray"))],
-                [("  flags → command, with a JSONPath helper and one-key copy/run",
-                  A("dark_gray"))],
+                [("  interactively assemble kubectl commands", A("dark_gray"))],
                 [("", 0)],
             ])
     if not blocks:
-        blocks.append([[(no_match := "(no match)", A("dark_gray"))]])
+        blocks.append([[("(no match)", A("dark_gray"))]])
 
     # scrolling in line space
     line_offsets = []
     total_lines = 0
-    for bi, b in enumerate(blocks):
+    for b in blocks:
         line_offsets.append(total_lines)
         total_lines += len(b)
     sel_line = line_offsets[sel_block] if sel_block < len(line_offsets) else 0
@@ -506,10 +548,14 @@ def draw_menu(stdscr, app):
 
     if app.menu_search is not None:
         hint = "type to filter · ↑↓ pick · Enter: open · Esc: close"
-    elif app.menu_section is not None:
-        hint = "↑↓ select · Enter confirm · Esc back · / search this section · q quit"
+    elif app.menu_page == "section":
+        hint = "↑↓ select · Enter edit · Esc back · / search this section · q quit"
+    elif app.menu_page == "crds":
+        hint = "↑↓ select ecosystem · Enter open · Esc back · / search all kinds · q quit"
+    elif app.menu_page == "cli":
+        hint = "↑↓ select tool · Enter open · Esc back · / search all · q quit"
     else:
-        hint = "↑↓ select · Enter open · / search all kinds · f layout · q quit"
+        hint = "↑↓ select area · Enter open · / search all · f layout · q quit"
     if app.message is not None:
         draw_text(stdscr, footer_y, x + 1, f" {app.message}", A("yellow"), max_x=x + w - 1)
     else:
@@ -659,10 +705,7 @@ def draw_generate(stdscr, app):
                 draw_text(stdscr, body_y + 1 + i, 1, f"! {wrn}", A("yellow"), max_x=aw - 1)
         body_y += wh
         body_h = max(0, ah - 1 - body_y)
-    if app.comments:
-        ptitle = " Preview (comments show each option's documentation) "
-    else:
-        ptitle = " Preview (comments off — press c to include them) "
+    ptitle = " Preview "
     draw_box(stdscr, 0, body_y, aw, body_h, ptitle, "light_green",
              A("light_green", bold=True))
     lines = gen.preview.splitlines()
@@ -674,8 +717,7 @@ def draw_generate(stdscr, app):
     if gen.error:
         footer = f" {gen.error} "
     else:
-        footer = (f" Enter: write file · Esc: back · c: comments "
-                  f"{'ON' if app.comments else 'OFF'} · ↑↓: scroll preview ")
+        footer = " Enter: write file · Esc: back · ↑↓: scroll preview "
     draw_text(stdscr, ah - 1, 0, footer, A("dark_gray"), max_x=aw)
 
 
@@ -700,7 +742,7 @@ def draw_done(stdscr, app):
 
 def kubectl_progress(k):
     a = k.action or "get"
-    p = __import__("crdforge_py.kubectl", fromlist=["pipeline"]).pipeline(a)
+    p = k.pipeline_for_action(a)
     from .kubectl import stage_base
     target = stage_base(k.stage)
     ix = p.index(target) if target in p else 0
@@ -735,7 +777,7 @@ def draw_kubectl(stdscr, app):
     spans = [
         (" crdforge ", A("cyan", bold=True)),
         ("│ ", 0),
-        ("kubectl command builder", A("light_cyan", bold=True)),
+        (k.tool_title(), A("light_cyan", bold=True)),
         (f"  · step {step}/{total}: {sname}", A("dark_gray")),
     ]
     draw_spans(stdscr, 0, 0, spans, max_x=aw)
@@ -779,21 +821,25 @@ def _block_scroll(sel, height):
 
 
 def draw_k_action(stdscr, k, wide, aw, ay, ah):
-    x, y, w, h = shell(wide, aw, ah, 64, 72)
+    x, y, w, h = shell(wide, aw, ah, 72, 78)
     y += ay
-    draw_box(stdscr, x, y, w, h, " kubectl — what do you want to do? ",
+    tool = k.tool_title().replace(" command builder", "")
+    draw_box(stdscr, x, y, w, h, f" {tool} — what do you want to do? ",
              "light_cyan", A("light_cyan", bold=True))
-    sel = min(k.sub_sel, len(ACTIONS) - 1)
+    actions = k.actions()
+    if not actions:
+        return
+    sel = min(k.sub_sel, len(actions) - 1)
     view = 0
     avail = h - 2
     if sel >= avail:
         view = sel - avail + 1
     for i in range(avail):
         idx = view + i
-        if idx >= len(ACTIONS):
+        if idx >= len(actions):
             break
-        a = ACTIONS[idx]
-        spans = [(f"{a.label:<14}", A("yellow", bold=True)), (a.blurb, A("dark_gray"))]
+        a = actions[idx]
+        spans = [(f"{a.label:<20}", A("yellow", bold=True)), (a.blurb, A("dark_gray"))]
         if idx == sel:
             spans = [(t, a2 | A(rev=True)) for t, a2 in spans]
         draw_spans(stdscr, y + 1 + i, x + 1, spans, max_x=x + w - 1)
@@ -804,10 +850,9 @@ def draw_k_kind(stdscr, k, wide, aw, ay, ah):
         return
     x, y, w, h = shell(wide, aw, ah, 54, 64)
     y += ay
-    from .kubectl import ACTION_WORD
-    draw_box(stdscr, x, y, w, h, f" kubectl {ACTION_WORD[k.action]} — which resource? ",
+    draw_box(stdscr, x, y, w, h, f" {k.binary_for(k.action)} {k.action_word(k.action)} — which resource? ",
              "light_cyan", A("light_cyan", bold=True))
-    kinds = kinds_for(k.action)
+    kinds = k.kinds_for_action(k.action)
     sel = min(k.sub_sel, max(0, len(kinds) - 1))
     avail = h - 2
     view = max(0, sel - avail + 1) if sel >= avail else 0
@@ -830,16 +875,18 @@ def draw_k_text(stdscr, k, wide, aw, ay, ah):
     title = None
     if isinstance(k.stage, tuple) and k.stage[0] == "flag_value" and k.action:
         i = k.stage[1]
-        defs = flags_for(k.action)
+        defs = k.flags_for_action(k.action)
         if 0 <= i < len(defs):
             title = f" {defs[i].label} — {defs[i].help} "
     if title is None:
         title = {
             "kind_other": " Resource kind (e.g. cronjobs, clusters.postgresql.cnpg.io) ",
-            "name": " Resource name (empty lists everything, where kubectl allows it) ",
+            "name": " Resource name (empty lists everything, where the tool allows it) ",
             "exec": " Command — runs inside the pod, added after -- (e.g. ls /data) ",
             "extra": " Extra arguments, appended verbatim (empty skips) ",
-            "custom": " kubectl … — type the full command tail ",
+            "custom": (" " + " ".join(x for x in (k.binary_for(k.action),
+                                                    k.action_word(k.action)) if x)
+                       + " … — type the full command tail "),
         }.get(k.stage)
     if title is None:
         return
@@ -880,7 +927,7 @@ def draw_k_text(stdscr, k, wide, aw, ay, ah):
 def draw_k_flags(stdscr, k, wide, aw, ay, ah):
     if not k.action:
         return
-    defs = flags_for(k.action)
+    defs = k.flags_for_action(k.action)
     if not defs:
         x, y, w, h = shell(wide, aw, ah, 50, 10)
         y += ay
@@ -918,7 +965,7 @@ def draw_k_flags(stdscr, k, wide, aw, ay, ah):
             vtxt, vattr = "on", A("light_green")
         else:
             vtxt, vattr = "(not set)", A("dark_gray")
-        l1 = [(f"{d.label:<12}", A("cyan", bold=True)), (vtxt, vattr)]
+        l1 = [(f"{d.label:<20}", A("cyan", bold=True)), (vtxt, vattr)]
         l2 = [(f"     {d.help}", A("dark_gray"))]
         if i == sel:
             l1 = [(t, a | A(rev=True)) for t, a in l1]
@@ -931,7 +978,7 @@ def draw_k_flags(stdscr, k, wide, aw, ay, ah):
 def draw_k_enum(stdscr, k, i, wide, aw, ay, ah):
     if not k.action:
         return
-    defs = flags_for(k.action)
+    defs = k.flags_for_action(k.action)
     if i >= len(defs) or defs[i].kind.ty != "choice":
         return
     d = defs[i]
@@ -951,7 +998,7 @@ def draw_k_enum(stdscr, k, i, wide, aw, ay, ah):
         if v == "jsonpath…":
             note = "opens the JSONPath helper"
         elif v == "custom…":
-            note = "type any format kubectl accepts"
+            note = f"type any value {k.binary_for(k.action)} accepts"
         spans = [(v, A(bold=True))]
         if note:
             spans.append((f"   — {note}", A("dark_gray", italic=True)))
@@ -1004,23 +1051,28 @@ def draw_k_jsonpath(stdscr, k, i, wide, aw, ay, ah):
 def draw_k_review(stdscr, app, k, wide, aw, ay, ah):
     x, y, w, h = shell(wide, aw, ah, 84, 50)
     y += ay
-    from .kubectl import ACTION_WORD
-    word = ACTION_WORD.get(k.action, "") if k.action else ""
-    title = f" kubectl {word} — ready " if word else " kubectl — ready "
+    word = k.action_word(k.action) if k.action else ""
+    tool = k.tool_title().replace(" command builder", "")
+    title = f" {tool} {word} — ready " if word else f" {tool} — ready "
     draw_box(stdscr, x, y, w, h, title, "light_cyan", A("light_cyan", bold=True))
     ix, iy = x + 1, y + 1
     max_x = x + w - 1
+    binary = k.binary_for(k.action) if k.action else "kubectl"
     if k.kubectl_missing:
-        ctx_spans = [("⚠ kubectl not found on PATH ", A("yellow")),
+        ctx_spans = [(f"⚠ {binary} not found on PATH ", A("yellow")),
                      ("— the command can still be copied, but not run from here",
                       A("dark_gray"))]
-    elif k.context:
-        ctx_spans = [("runs against context ", A("dark_gray")),
-                     (k.context, A("light_green", bold=True)),
-                     ("  · from your kubeconfig (kubectl config current-context)",
-                      A("dark_gray"))]
+    elif binary == "kubectl":
+        if k.context:
+            ctx_spans = [("runs against context ", A("dark_gray")),
+                         (k.context, A("light_green", bold=True)),
+                         ("  · from your kubeconfig (kubectl config current-context)",
+                          A("dark_gray"))]
+        else:
+            ctx_spans = [("context: unknown (no current context in the kubeconfig)", A("yellow"))]
     else:
-        ctx_spans = [("context: unknown (no current context in the kubeconfig)", A("yellow"))]
+        ctx_spans = [(f"runs the local {binary} CLI", A("dark_gray")),
+                     ("  · no kubeconfig context lookup needed", A("dark_gray"))]
     draw_spans(stdscr, iy, ix, ctx_spans, max_x=max_x)
 
     warns = warnings(k)
@@ -1040,8 +1092,9 @@ def draw_k_review(stdscr, app, k, wide, aw, ay, ah):
     if app.message:
         draw_text(stdscr, hint_y + 1, ix, f"✓ {app.message}", A("green"), max_x=max_x)
     else:
+        run_note = "on the context above" if binary == "kubectl" else "here"
         draw_text(stdscr, hint_y, ix,
-                  "c/Enter: copy to clipboard  r: run it here (on the context above)  "
+                  f"c/Enter: copy to clipboard  r: run it {run_note}  "
                   "e: edit options  Esc: back  q: menu",
                   A("dark_gray"), max_x=max_x)
 

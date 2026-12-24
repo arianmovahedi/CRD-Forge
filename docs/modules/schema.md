@@ -41,12 +41,20 @@ One registry entry: `key`, `label`, `api_version`, `blurb`, `file`.
 ## Registry
 
 At import time, `registry.json` is read from the package folder into the
-`BUNDLED` list. The file holds 216 entries.
+`BUNDLED` list. The file holds 356 entries across 28 sections.
 
 Section helpers:
 
 - `section(api_version)` maps API version text to a section name (for example
-  `cnpg` to `CloudNativePG`). Unknown versions go to `Native Kubernetes`.
+  `cnpg` to `CloudNativePG`). It recognizes CloudNativePG, HashiCorp Vault,
+  ArgoCD, Kyverno, Gateway API, Traefik, Istio, Strimzi Kafka, KubeVirt,
+  MetalLB, External Secrets Operator, Kubeadm (`kubeadm.k8s.io`,
+  `kubelet.config.k8s.io`, `kubeproxy.config.k8s.io`,
+  `kubescheduler.config.k8s.io`, `kubecontrollermanager.config.k8s.io`),
+  Capsule, KEDA, cert-manager, Prometheus Operator, Jaeger, Velero, Rook Ceph,
+  Elastic (ECK), Grafana Operator, Loki Operator (including `config.grafana.com`
+  project configs), OpenTelemetry, and Cilium. Unknown versions go to
+  `Native Kubernetes`.
 - `_SECTION_KEYS` overrides section names for Argo Rollouts kinds, because
   their API version also contains `argoproj`.
 - `section_of(entry)` and `sections()` return ordered groups of indices for the
@@ -62,8 +70,10 @@ Section helpers:
 
 `parse_crd(key, source)`:
 
-- Parses YAML. Reads `spec.group`, `spec.names.kind`, and the storage version
-  (or first version).
+- Parses YAML with `_SchemaLoader`, a `SafeLoader` subclass that also accepts
+  YAML's bare `=` value indicator as text (needed for some bundled CRDs such as
+  `AlertmanagerConfig`). Reads `spec.group`, `spec.names.kind`, and the storage
+  version (or first version).
 - Reads the root schema description.
 - Always creates a `metadata` object directive with `name` (string, required,
   pattern), `namespace`, `labels` (map of strings), and `annotations`.
@@ -89,6 +99,9 @@ strings for booleans and numbers. Required fields come from the parent's
 
 - The parser reads only the first/storage version schema. Other versions in a
   multi-version CRD are ignored.
+- Kubeadm configuration files use the same CRD-like envelope as real CRDs, so
+  `parse_crd` handles them without a separate parser. They are authored
+  manually rather than downloaded by `refresh`.
 - `load_crd` returns cached `Crd` objects. The TUI does not mutate schema
   objects, so sharing the cache is safe.
 - Missing fields in a schema are free-form, so the editor still accepts them.

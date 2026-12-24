@@ -32,6 +32,13 @@ class DocsPageDataTests(unittest.TestCase):
         self.assertIn("Start here", docdata.CATEGORIES)
         self.assertIn("CLI commands", docdata.CATEGORIES)
 
+    def test_cli_tools_and_kubeadm_pages(self):
+        self.assertIn("CLI Tools", docdata.CATEGORIES)
+        self.assertEqual(
+            [p["id"] for p in docdata.in_category("CLI Tools")],
+            ["cli-overview", "cli-cilium", "cli-vault", "cli-cnpg", "cli-argo"])
+        self.assertIsNotNone(docdata.by_id("kubeadm-configs"))
+
     def test_by_id_known_and_unknown(self):
         page = docdata.by_id("overview")
         self.assertIsNotNone(page)

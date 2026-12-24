@@ -1,0 +1,116 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: kubecontrollermanagerconfigurations.kubecontrollermanager.config.k8s.io
+spec:
+  group: kubecontrollermanager.config.k8s.io
+  names:
+    kind: KubeControllerManagerConfiguration
+    plural: kubecontrollermanagerconfigurations
+    singular: kubecontrollermanagerconfiguration
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: KubeControllerManagerConfiguration contains the configuration for the Kubernetes kube-controller-manager.
+        properties:
+          controllers:
+            type: array
+            description: Controllers to enable; '*' enables all, 'foo' enables foo, '-foo' disables foo.
+            items:
+              type: string
+              description: Controller name.
+          leaderElection:
+            type: object
+            description: Leader election configuration.
+          clientConnection:
+            type: object
+            description: Kubeconfig/client connection settings for the API server.
+          concurrentDeploymentSyncs:
+            type: integer
+            description: Number of Deployment objects that are allowed to sync concurrently.
+          concurrentEndpointSyncs:
+            type: integer
+            description: Number of Endpoint objects that are allowed to sync concurrently.
+          concurrentEndpointSliceSyncs:
+            type: integer
+            description: Number of EndpointSlice objects that are allowed to sync concurrently.
+          concurrentNamespaceSyncs:
+            type: integer
+            description: Number of Namespace objects that are allowed to sync concurrently.
+          concurrentReplicasetSyncs:
+            type: integer
+            description: Number of ReplicaSet objects that are allowed to sync concurrently.
+          concurrentServiceSyncs:
+            type: integer
+            description: Number of Service objects that are allowed to sync concurrently.
+          concurrentServiceAccountTokenCleanupSyncs:
+            type: integer
+            description: Number of service account token cleanups that may run concurrently.
+          concurrentResourceQuotaSyncs:
+            type: integer
+            description: Number of ResourceQuota objects that are allowed to sync concurrently.
+          concurrentStatefulSetSyncs:
+            type: integer
+            description: Number of StatefulSet objects that are allowed to sync concurrently.
+          concurrentJobSyncs:
+            type: integer
+            description: Number of Job objects that are allowed to sync concurrently.
+          concurrentCronJobSyncs:
+            type: integer
+            description: Number of CronJob objects that are allowed to sync concurrently.
+          concurrentDaemonSetSyncs:
+            type: integer
+            description: Number of DaemonSet objects that are allowed to sync concurrently.
+          concurrentHorizontalPodAutoscalerSyncs:
+            type: integer
+            description: Number of HorizontalPodAutoscaler objects that are allowed to sync concurrently.
+          concurrentTTLAfterFinishedSyncs:
+            type: integer
+            description: Number of TTL-after-finished cleanups that may run concurrently.
+          useServiceAccountCredentials:
+            type: boolean
+            description: Use service account credentials for API calls (deprecated).
+          minResyncPeriod:
+            type: string
+            description: Minimum resync period for controllers.
+          nodeMonitorPeriod:
+            type: string
+            description: Period for syncing Node status.
+          nodeMonitorGracePeriod:
+            type: string
+            description: Grace period before marking a Node unhealthy.
+          nodeStartupGracePeriod:
+            type: string
+            description: Grace period after Node startup before monitoring it.
+          terminatedPodGCThreshold:
+            type: integer
+            description: Number of terminated Pods that are allowed to be retained.
+          kubeAPIQPS:
+            type: number
+            description: QPS to use while talking with the Kubernetes API server.
+          kubeAPIBurst:
+            type: integer
+            description: Burst allowed while talking with the Kubernetes API server.
+          authorization:
+            type: object
+            description: Authorization configuration for serving endpoints.
+          secureServing:
+            type: object
+            description: Secure serving configuration for the controller manager.
+          authentication:
+            type: object
+            description: Authentication configuration for serving endpoints.
+          featureGates:
+            type: object
+            description: Feature gates for the controller manager.
+            additionalProperties:
+              type: boolean
+              description: Feature gate value.
+          logging:
+            type: object
+            description: kube-controller-manager logging configuration.

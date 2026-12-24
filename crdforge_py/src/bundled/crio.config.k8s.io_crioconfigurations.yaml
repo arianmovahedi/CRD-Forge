@@ -1,0 +1,105 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: crioconfigurations.crio.config.k8s.io
+spec:
+  group: crio.config.k8s.io
+  names:
+    kind: CrioConfiguration
+    plural: crioconfigurations
+    singular: crioconfiguration
+  scope: Cluster
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: CrioConfiguration holds the common CRI-O node configuration fields (usually /etc/crio/crio.conf).
+        properties:
+          root:
+            type: string
+            description: Directory for CRI-O persistent state (default /var/lib/containers/storage).
+          runroot:
+            type: string
+            description: Directory for CRI-O runtime state (default /run/containers/storage).
+          storage_driver:
+            type: string
+            description: Storage driver for images and containers.
+            enum:
+            - overlay
+            - vfs
+            - btrfs
+            - zfs
+          storage_option:
+            type: array
+            description: Extra storage driver options in key=value form.
+            items:
+              type: string
+              description: A storage option, e.g. overlay.force_mask=shared.
+          log_level:
+            type: string
+            description: Log verbosity for CRI-O.
+            enum:
+            - trace
+            - debug
+            - info
+            - warn
+            - error
+            - fatal
+            - panic
+          log_dir:
+            type: string
+            description: Directory for CRI-O log files.
+          cgroup_manager:
+            type: string
+            description: Cgroup manager used by CRI-O.
+            enum:
+            - systemd
+            - cgroupfs
+          default_runtime:
+            type: string
+            description: Runtime name used when a pod does not request one (default runc).
+          runtimes:
+            type: object
+            description: Runtime handlers keyed by name, e.g. runc or crun (free-form).
+          pause_image:
+            type: string
+            description: Pause image used for pod sandboxes, e.g. registry.k8s.io/pause:3.10.
+          pause_command:
+            type: string
+            description: Command run by the pause container (default /pause).
+          conmon:
+            type: string
+            description: Path to the conmon binary.
+          conmon_cgroup:
+            type: string
+            description: Cgroup to place conmon in (default system.slice).
+          network_dir:
+            type: string
+            description: Directory with CNI network configuration files (default /etc/cni/net.d).
+          cni_default_network:
+            type: string
+            description: Name of the default CNI network file to use.
+          default_capabilities:
+            type: array
+            description: Linux capabilities granted to containers by default.
+            items:
+              type: string
+              description: Capability name, e.g. CHOWN or NET_RAW.
+          pids_limit:
+            type: integer
+            description: Maximum number of processes per container; -1 means unlimited.
+          default_env:
+            type: array
+            description: Environment variables added to every container.
+            items:
+              type: string
+              description: Environment entry in KEY=VALUE form.
+          default_sysctls:
+            type: array
+            description: Sysctls allowed and applied to every pod.
+            items:
+              type: string
+              description: Sysctl name, e.g. net.ipv4.ip_local_port_range.

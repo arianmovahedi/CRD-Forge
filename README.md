@@ -3,24 +3,45 @@
 `crdforge` is a terminal UI (TUI) and command-line tool that builds Kubernetes
 custom-resource manifests from bundled CRD schemas. You pick a resource kind,
 fill in fields in a tree, and get a clean YAML manifest. The tool also includes
-an interactive `kubectl` command builder, a Helm chart/template builder, a
-terminal documentation browser, and an interactive documentation website.
+interactive CLI command builders (`kubectl`, `cilium`, `vault`, `cnpg`,
+`argo`, `longhornctl`, `velero`, and `ctr`), a Helm chart/template builder,
+Kubeadm and node configuration schemas, a terminal documentation browser, and
+an interactive documentation website.
 
 This repository is the Python version of crdforge. The package lives at the
 repo root: `crdforge_py/`, `pyproject.toml`, `docs/`, and the Docker files.
 
 ## Features
 
-- Browse 216 bundled CRD/native types, grouped by project.
+- Browse 356 bundled CRD, native Kubernetes, and configuration types, grouped
+  into 28 sections.
+- Kubeadm configuration section: `InitConfiguration`, `JoinConfiguration`,
+  `ClusterConfiguration`, `ResetConfiguration`, `UpgradeConfiguration`,
+  `Cluster` (kind), `KubeProxyConfiguration`, `KubeSchedulerConfiguration`,
+  and `KubeControllerManagerConfiguration`.
+- Node Configurations section: `KubeletConfiguration`,
+  `ContainerdConfiguration`, `CrioConfiguration`, `CNIConfiguration`,
+  `KernelModules`, and `SysctlParameters`.
+- Bundled ecosystems include CloudNativePG, HashiCorp Vault, native Kubernetes,
+  Gateway API, Capsule, KEDA, cert-manager, ArgoCD, Argo Rollouts, Kyverno,
+  Prometheus Operator, Jaeger, Velero, Rook Ceph, Elastic (ECK), Grafana
+  Operator, Loki Operator, OpenTelemetry, Cilium, Traefik, Istio, Strimzi
+  Kafka, KubeVirt, MetalLB, External Secrets Operator, Longhorn, Kubeadm, and
+  Node Configurations.
 - Tree editor with typed fields: strings, integers, numbers, booleans, enums,
   quantities, maps, arrays, and free-form YAML objects.
 - Live YAML render pane, search, required-field warnings, and comment toggle.
 - Open and edit existing manifests, including multi-document files.
 - Queue several documents and generate a multi-document manifest with `---`.
-- Interactive `kubectl` command builder with copy and run actions.
+- Root TUI menu with three areas: **CRDs**, **Helm chart builder**, and
+  **CLI Tools**.
+- Interactive command builders for `kubectl`, `cilium`, `vault`, `cnpg`,
+  `argo` (Argo CD `argocd` commands plus `kubectl argo rollouts`),
+  `longhornctl`, `velero`, and `ctr` (containerd), with flags, validation
+  warnings, copy, and run actions.
 - Helm chart builder: `Chart.yaml`, `values.yaml`, release values, `.tpl`
   files, per-document templates, raw template editing, autocomplete, and a live
-  rendered preview.
+  rendered preview. Add templates straight from the CRD browser.
 - TOML configuration with a per-user file at `~/.config/crdforge/config.toml`.
 - Documentation in the terminal: `crdforge doc` shows one page per command,
   screen, key, editor, config option, and module.
@@ -132,7 +153,7 @@ The same content is available in the app:
 ├── .gitignore              Python/build ignores
 ├── .dockerignore           keeps build output out of the image
 ├── docs/                   documentation guides and module pages
-tests/                  tracked unit and end-to-end tests
+├── tests/                  tracked unit and end-to-end tests
 └── crdforge_py/
     ├── __init__.py         package version
     ├── __main__.py         python -m crdforge_py entry
@@ -142,7 +163,8 @@ tests/                  tracked unit and end-to-end tests
     ├── editors.py          modal value editors
     ├── emit.py             YAML emitter and validation
     ├── helm.py             Helm chart builder and template renderer
-    ├── kubectl.py          kubectl command builder state
+    ├── kubectl.py          CLI command builder engine and kubectl actions
+    ├── clitools.py         cilium, vault, cnpg, argo, longhornctl, velero, and ctr builder specs
     ├── import.py           manifest import
     ├── refresh.py          schema downloader (maintainer)
     ├── render.py           screen drawing
@@ -168,5 +190,10 @@ tests/                  tracked unit and end-to-end tests
   Helm functions and control flow, not the full Go `text/template` language.
 - `crdforge refresh` writes CRD YAML files from the network. It is a
   maintainer tool; you must rebuild and reinstall the package afterwards.
+  KubeVirt/CDI and Kubeadm schemas are generated or authored manually rather
+  than downloaded by `refresh`.
+- The CLI command builders work offline and copy commands by default. The
+  corresponding binaries (`kubectl`, `cilium`, `vault`, `argocd`) are optional;
+  they are only needed to run commands or check the current kubectl context.
 - The docs website binds to `127.0.0.1` by default. Use `--host 0.0.0.0` only
   when you want other machines or a Docker port mapping to reach it.

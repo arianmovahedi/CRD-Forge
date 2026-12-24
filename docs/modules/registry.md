@@ -6,7 +6,7 @@ package.
 
 ## `registry.json`
 
-A JSON list of 216 entries. Each entry has:
+A JSON list of 356 entries. Each entry has:
 
 | Field | Meaning |
 | --- | --- |
@@ -20,10 +20,11 @@ The order in the file controls the order inside each menu section. Sections
 are derived in `schema.py` from API version text, so adding an entry in a
 known group puts it in the right section.
 
-Coverage includes CloudNativePG, HashiCorp Vault, ArgoCD, Argo Rollouts,
-Kyverno, Gateway API, Capsule, KEDA, cert-manager, Prometheus Operator, Jaeger,
-Velero, Rook Ceph, Elastic (ECK), Grafana Operator, Loki Operator,
-OpenTelemetry, Cilium, and native Kubernetes kinds.
+Coverage includes 28 sections: CloudNativePG, HashiCorp Vault, Native
+Kubernetes, Gateway API, Capsule, KEDA, cert-manager, ArgoCD, Argo Rollouts,
+Kyverno, Prometheus Operator, Jaeger, Velero, Rook Ceph, Elastic (ECK), Grafana
+Operator, Loki Operator, OpenTelemetry, Cilium, Traefik, Istio, Strimzi Kafka,
+KubeVirt, MetalLB, External Secrets Operator, and Kubeadm.
 
 ## `bundled.tar.gz`
 
@@ -38,7 +39,10 @@ version (or first version) and builds the directive tree.
 ## Updating the data
 
 1. Run `crdforge refresh --out <dir>` to download new CRD YAML files.
-2. Check the downloaded files.
+2. Check the downloaded files. KubeVirt/CDI schemas come from their generated
+   CRD bundles, and Kubeadm configuration schemas are authored manually in the
+   same CRD-like YAML format (`spec.group`, `spec.versions` with
+   `openAPIV3Schema`, `spec.names.kind`).
 3. Update `registry.json` when kinds are added, removed, or renamed.
 4. Rebuild `bundled.tar.gz` so file names match the `file` fields.
 5. Reinstall and test the menu and a few kinds.

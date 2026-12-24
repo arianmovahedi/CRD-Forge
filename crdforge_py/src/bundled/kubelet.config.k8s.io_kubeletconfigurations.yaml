@@ -1,0 +1,188 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: kubeletconfigurations.kubelet.config.k8s.io
+spec:
+  group: kubelet.config.k8s.io
+  names:
+    kind: KubeletConfiguration
+    plural: kubeletconfigurations
+    singular: kubeletconfiguration
+  scope: Cluster
+  versions:
+  - name: v1beta1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: KubeletConfiguration contains the configuration for the Kubernetes kubelet.
+        properties:
+          staticPodPath:
+            type: string
+            description: Directory path to search for static Pod manifests.
+          syncFrequency:
+            type: string
+            description: Minimum frequency for syncing running Pods with configuration (default 1m).
+          fileCheckFrequency:
+            type: string
+            description: Interval between checking configuration files (default 20s).
+          httpCheckFrequency:
+            type: string
+            description: Interval between HTTP configuration checks (default 20s).
+          address:
+            type: string
+            description: IP address of the kubelet's serving interface (default 0.0.0.0).
+          port:
+            type: integer
+            description: Port of the kubelet's serving interface (default 10250).
+          readOnlyPort:
+            type: integer
+            description: Read-only port for the kubelet's serving interface (0 disables).
+          tlsCertFile:
+            type: string
+            description: File containing the x509 certificate for HTTPS.
+          tlsPrivateKeyFile:
+            type: string
+            description: File containing the x509 private key matching tlsCertFile.
+          rotateCertificates:
+            type: boolean
+            description: Rotate client and server certificates automatically.
+          serverTLSBootstrap:
+            type: boolean
+            description: Request server certificate rotation via the CertificateSigningRequest API.
+          authentication:
+            type: object
+            description: Kubelet authentication configuration (anonymous, webhook, x509).
+          authorization:
+            type: object
+            description: Kubelet authorization configuration (AlwaysAllow or Webhook).
+          healthzBindAddress:
+            type: string
+            description: IP address for the healthz server (default 127.0.0.1).
+          healthzPort:
+            type: integer
+            description: Port of the healthz server (default 10248).
+          clusterDomain:
+            type: string
+            description: DNS domain of the cluster (default cluster.local).
+          clusterDNS:
+            type: array
+            description: DNS servers used to resolve cluster services.
+            items:
+              type: string
+              description: IP address of a cluster DNS server.
+          streamingConnectionIdleTimeout:
+            type: string
+            description: Maximum time a streaming connection can be idle (default 4h).
+          evictionHard:
+            type: object
+            description: Hard eviction thresholds.
+            additionalProperties:
+              type: string
+              description: Eviction threshold, e.g. memory.available<100Mi.
+          evictionSoft:
+            type: object
+            description: Soft eviction thresholds.
+            additionalProperties:
+              type: string
+              description: Eviction threshold.
+          evictionSoftGracePeriod:
+            type: object
+            description: Grace periods for soft eviction thresholds.
+            additionalProperties:
+              type: string
+              description: Grace period duration.
+          evictionPressureTransitionPeriod:
+            type: string
+            description: Duration kubelet waits before transitioning out of an eviction pressure condition (default 5m).
+          featureGates:
+            type: object
+            description: Feature gates enabled or disabled on the kubelet.
+            additionalProperties:
+              type: boolean
+              description: Feature gate value.
+          failSwapOn:
+            type: boolean
+            description: Fail kubelet startup if swap is on (default true).
+          cgroupDriver:
+            type: string
+            description: Cgroup driver used by the kubelet.
+            enum:
+            - cgroupfs
+            - systemd
+          containerRuntimeEndpoint:
+            type: string
+            description: Path to the container runtime CRI endpoint.
+          imageMinimumGCAge:
+            type: string
+            description: Minimum age for an unused image before garbage collection (default 2m).
+          imageGCHighThresholdPercent:
+            type: integer
+            description: Image disk usage percent that triggers garbage collection.
+          imageGCLowThresholdPercent:
+            type: integer
+            description: Image disk usage percent to which garbage collection reduces usage.
+          nodeStatusUpdateFrequency:
+            type: string
+            description: Frequency of node status updates (default 10s).
+          serializeImagePulls:
+            type: boolean
+            description: Pull images one at a time (default true).
+          maxPods:
+            type: integer
+            description: Maximum number of Pods that can run on this node (default 110).
+          podsPerCore:
+            type: integer
+            description: Maximum number of Pods per core (0 disables the limit).
+          runtimeRequestTimeout:
+            type: string
+            description: Timeout for runtime requests (default 2m).
+          hairpinMode:
+            type: string
+            description: How hairpin packets are handled (promiscuous-bridge, hairpin-veth, none).
+          cpuManagerPolicy:
+            type: string
+            description: CPU manager policy name (none or static).
+          topologyManagerPolicy:
+            type: string
+            description: Topology manager policy name (none, best-effort, restricted, single-numa-node).
+          memoryManagerPolicy:
+            type: string
+            description: Memory manager policy name (none or Static).
+          systemReserved:
+            type: object
+            description: Resources reserved for system daemons.
+            additionalProperties:
+              type: string
+              description: Resource quantity.
+          kubeReserved:
+            type: object
+            description: Resources reserved for Kubernetes components.
+            additionalProperties:
+              type: string
+              description: Resource quantity.
+          enforceNodeAllocatable:
+            type: array
+            description: Node allocatable enforcement options, e.g. pods, kube-reserved, system-reserved.
+            items:
+              type: string
+              description: Resource name.
+          registerNode:
+            type: boolean
+            description: Register this node with the API server (default true).
+          protectKernelDefaults:
+            type: boolean
+            description: Fail if kernel defaults differ from kubelet expectations.
+          seccompDefault:
+            type: boolean
+            description: Use RuntimeDefault seccomp profile for all containers by default.
+          shutdownGracePeriod:
+            type: string
+            description: Total grace period for Pod termination during node shutdown.
+          shutdownGracePeriodCriticalPods:
+            type: string
+            description: Grace period reserved for critical Pods during node shutdown.
+          logging:
+            type: object
+            description: Kubelet logging configuration.

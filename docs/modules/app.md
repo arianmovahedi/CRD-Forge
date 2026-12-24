@@ -24,7 +24,9 @@ Loads config (`config_mod.load_safe()`). Sets defaults for:
 
 - current CRD/values, expanded paths, rows, tree selection
 - modal, search, message, generation state, source path
-- staged documents, docs picker, kubectl state
+- staged documents, docs picker, kubectl state, `cli_tool`
+- menu navigation: `menu_page` (`root`, `crds`, `section`, `cli`),
+  `menu_section`, `menu_sel`, `menu_search`
 - layout (`wide`), quit flag, shell callback
 - Helm state: `helm_mode`, `helm_values`, `helm_chart`, `helm_dir`,
   `helm_view`, `helm_sel`, `helm_tpl_files`, `helm_raw`, release text and dict
@@ -45,7 +47,8 @@ Loads config (`config_mod.load_safe()`). Sets defaults for:
   mode. `return_to_helm()` puts it back in `staged`.
 - `switch_doc()` — handles the document picker.
 - `stage_current()` — queues the current document and returns to the menu (or
-  Helm screen in Helm mode).
+  Helm screen in Helm mode). In Helm mode it stages the document and returns
+  to the Helm screen; in normal mode it queues and opens the CRDs menu.
 
 ## Tree building
 
@@ -78,7 +81,8 @@ expression fields and default hints.
 
 `on_key` handles Ctrl+C, clears old messages, and delegates by screen:
 
-- Menu: `menu_key`, `menu_search_key`, `docs_key`
+- Menu: `menu_key`, `menu_search_key`, `docs_key` (Esc walks
+  section → crds → root → quit, or cli → root)
 - Browser: modal handler or `browser_key`
 - Helm: modal handler or `helm_key`
 - Generate: `generate_key`
@@ -111,9 +115,25 @@ by `id(values)` in `helm_raw` and passed to `write_chart`.
 
 ## Menu
 
-`menu_entries()` builds top-level entries (`kubectl`, `helm`, sections) or
-filtered kind entries. Search matches labels, blurbs, API versions, and the two
-tool names. Sections and kinds open on Enter.
+Root entries are `[("area", "crds"), ("helm",), ("area", "cli")]`. The menu
+has four pages in `menu_page`:
+
+- `root` — the three top-level areas.
+- `crds` — every ecosystem returned by `schema.sections()` (including
+  Kubeadm), shown as `("section", idx)` entries.
+- `section` — the kinds in `menu_section`, shown as `("kind", idx)` entries.
+- `cli` — `("tool", key)` entries for `clitools.TOOL_KEYS` (`kubectl`,
+  `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`).
+
+`menu_entries()` builds the entries for the current page or search results.
+Search outside a section matches kinds, ecosystem/area labels, Helm, and tool
+metadata; search inside a section is limited to that ecosystem. `_menu_activate`
+opens areas, sections, kinds, tools, or Helm. `open_cli_tool(key)` creates a
+`KubectlState` via `clitools.make_state(key)`, records `cli_tool`, and opens
+the CLI builder screen. When Helm is active, `helm_key("a")` sets
+`menu_page = "crds"` and shows a hint that `o` in the browser adds the kind as
+a template; selecting a kind opens the browser with `helm_mode` still true.
+`Esc` on the CRDs page in Helm mode calls `return_to_helm()`.
 
 ## Browser
 
@@ -145,11 +165,17 @@ their field path in the raw template.
 - `generate_helm()` — calls `helm.write_chart` with all documents, values,
   chart metadata, tpl files, and raw templates.
 
-## Kubectl integration
+## CLI builder integration
 
-`open_kubectl()` creates a blank `KubectlState` with the manifest path as the
-apply file hint. `kubectl_key()` forwards keys and handles outcomes: copy,
-run (through the shell callback), and return to the menu.
+`open_kubectl()` delegates to `open_cli_tool("kubectl")` so the old entry point
+still works. `open_cli_tool(key)` creates a `KubectlState` with
+`clitools.make_state(key)` and remembers `cli_tool`. `kubectl_key()` forwards
+keys and handles outcomes: copy, run (through the shell callback), and `menu`.
+The `menu` outcome returns to `menu_page = "cli"` with the current tool
+selected (`menu_sel = TOOL_KEYS.index(tool)`) and clears `kubectl`/`cli_tool`,
+so quitting a builder goes back to the CLI Tools list rather than the root.
+Leaving Helm resets `helm_mode` so normal browsing does not stage documents
+into a chart.
 
 ## Helpers
 

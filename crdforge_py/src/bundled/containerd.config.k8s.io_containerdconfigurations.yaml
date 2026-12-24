@@ -1,0 +1,93 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: containerdconfigurations.containerd.config.k8s.io
+spec:
+  group: containerd.config.k8s.io
+  names:
+    kind: ContainerdConfiguration
+    plural: containerdconfigurations
+    singular: containerdconfiguration
+  scope: Cluster
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: ContainerdConfiguration holds the common containerd node configuration fields.
+        properties:
+          version:
+            type: integer
+            description: Config schema version; use 2 for containerd 1.7 and later.
+            default: 2
+          root:
+            type: string
+            description: Root directory for containerd persistent state (default /var/lib/containerd).
+          state:
+            type: string
+            description: Directory for containerd runtime state (default /run/containerd).
+          temp:
+            type: string
+            description: Temporary directory used by containerd (default /tmp).
+          plugin_dir:
+            type: string
+            description: Directory scanned for containerd plugins.
+          imports:
+            type: array
+            description: Other configuration files merged into this configuration.
+            items:
+              type: string
+              description: Path to another containerd configuration file.
+          grpc:
+            type: object
+            description: gRPC server settings for the containerd daemon.
+            properties:
+              address:
+                type: string
+                description: gRPC socket path (default /run/containerd/containerd.sock).
+              uid:
+                type: integer
+                description: Numeric user ID that owns the socket.
+              gid:
+                type: integer
+                description: Numeric group ID that owns the socket.
+              max_recv_message_size:
+                type: integer
+                description: Maximum gRPC receive message size in bytes.
+              max_send_message_size:
+                type: integer
+                description: Maximum gRPC send message size in bytes.
+          debug:
+            type: object
+            description: Debug settings for the containerd daemon.
+            properties:
+              level:
+                type: string
+                description: Log level, e.g. debug or info.
+          sandbox_image:
+            type: string
+            description: Pause sandbox image used by the CRI plugin, e.g. registry.k8s.io/pause:3.10.
+          cgroup_driver:
+            type: string
+            description: Cgroup driver for runc; systemd is the recommended value on Kubernetes nodes.
+            enum:
+            - systemd
+            - cgroupfs
+          max_concurrent_downloads:
+            type: integer
+            description: Maximum concurrent image layer downloads.
+          metrics:
+            type: object
+            description: Prometheus metrics endpoint settings.
+            properties:
+              address:
+                type: string
+                description: Address where metrics are exposed, e.g. 127.0.0.1:1338.
+              grpc_histogram:
+                type: boolean
+                description: Enable gRPC latency histograms in metrics.
+          plugins:
+            type: object
+            description: Per-plugin settings, keyed by containerd plugin ID (free-form).

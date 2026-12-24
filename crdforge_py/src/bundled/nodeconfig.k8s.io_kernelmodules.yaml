@@ -1,0 +1,45 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: kernelmodules.nodeconfig.k8s.io
+spec:
+  group: nodeconfig.k8s.io
+  names:
+    kind: KernelModules
+    plural: kernelmodules
+    singular: kernelmodules
+  scope: Cluster
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: KernelModules lists the kernel modules a Kubernetes node needs (usually /etc/modules-load.d/kubernetes.conf).
+        properties:
+          modules:
+            type: array
+            description: Kernel modules to load at boot on every node.
+            items:
+              type: object
+              description: One kernel module entry.
+              properties:
+                name:
+                  type: string
+                  description: Module name, e.g. overlay, br_netfilter, nf_conntrack, ip_vs.
+                parameters:
+                  type: string
+                  description: Optional module parameters, e.g. nf_conntrack_max=131072.
+                load:
+                  type: boolean
+                  description: Load the module now (modprobe) in addition to writing the file.
+                  default: true
+              required:
+              - name
+          modules_common:
+            type: array
+            description: Recommended base modules for Kubernetes nodes (overlay, br_netfilter, nf_conntrack, ip_vs, ip_vs_rr, ip_vs_wrr, ip_vs_sh).
+            items:
+              type: string
+              description: Recommended module name.

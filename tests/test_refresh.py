@@ -9,7 +9,7 @@ import unittest
 
 import yaml
 
-from crdforge_py import refresh
+from crdforge_py import refresh, schema
 
 from tests.base import BaseCase
 
@@ -38,6 +38,50 @@ class RefreshTests(BaseCase):
         self.assertTrue(os.path.exists(path))
         doc = yaml.safe_load(self.read(path))
         self.assertEqual(doc["spec"], {})
+
+    def test_source_lists_are_unique_and_include_new_ecosystems(self):
+        names = [name for _url, name in refresh.FILES]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(len(names), 201)
+        self.assertEqual(len(refresh.BUNDLES), 3)
+        bundles = "\n".join(refresh.BUNDLES)
+        for needle in ("rook", "traefik", "istio"):
+            self.assertIn(needle, bundles)
+        for filename in (
+            "cilium.io_ciliumpodippools.yaml",
+            "secrets.hashicorp.com_csisecrets.yaml",
+            "gateway.networking.k8s.io_tcproutes.yaml",
+            "config.grafana.com_projectconfigs.yaml",
+            "kafka.strimzi.io_kafkatopics.yaml",
+            "metallb.io_ipaddresspools.yaml",
+            "external-secrets.io_externalsecrets.yaml",
+        ):
+            self.assertIn(filename, set(names))
+
+    def test_every_registry_file_is_downloaded_or_documented_as_manual(self):
+        covered = {name for _url, name in refresh.FILES}
+        manual_prefixes = (
+            "native_",
+            "ceph.rook.io_", "objectbucket.io_", "traefik.io_",
+            "networking.istio.io_", "security.istio.io_",
+            "telemetry.istio.io_", "extensions.istio.io_",
+            "kubevirt.io_", "cdi.kubevirt.io_", "instancetype.kubevirt.io_",
+            "snapshot.kubevirt.io_", "backup.kubevirt.io_",
+            "clone.kubevirt.io_", "export.kubevirt.io_",
+            "migrations.kubevirt.io_", "pool.kubevirt.io_",
+            "kubeadm.k8s.io_", "kubelet.config.k8s.io_",
+            "kubeproxy.config.k8s.io_", "kubescheduler.config.k8s.io_",
+            "kubecontrollermanager.config.k8s.io_",
+            "kind.x-k8s.io_", "containerd.config.k8s.io_",
+            "crio.config.k8s.io_", "cni.config.k8s.io_",
+            "nodeconfig.k8s.io_", "longhorn.io_",
+        )
+        missing = [
+            entry.file for entry in schema.BUNDLED
+            if entry.file not in covered
+            and not entry.file.startswith(manual_prefixes)
+        ]
+        self.assertEqual(missing, [])
 
     def test_inline_refs_and_int_or_string(self):
         defs = {

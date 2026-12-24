@@ -1,0 +1,176 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: upgradeconfigurations.kubeadm.k8s.io
+spec:
+  group: kubeadm.k8s.io
+  names:
+    kind: UpgradeConfiguration
+    plural: upgradeconfigurations
+    singular: upgradeconfiguration
+  scope: Cluster
+  versions:
+  - name: v1beta4
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: UpgradeConfiguration contains options specific to the 'kubeadm upgrade' subcommands.
+        properties:
+          apply:
+            type: object
+            description: Options specific to 'kubeadm upgrade apply'.
+            properties:
+              kubernetesVersion:
+                type: string
+                description: Target Kubernetes version for the control plane.
+              allowExperimentalUpgrades:
+                type: boolean
+                description: Allow upgrading to alpha/beta/release-candidate versions.
+              allowRCUpgrades:
+                type: boolean
+                description: Allow upgrading to release-candidate versions.
+              certificateRenewal:
+                type: boolean
+                description: Renew certificates during upgrade (default true).
+              dryRun:
+                type: boolean
+                description: Only show what would be done without applying changes.
+              etcdUpgrade:
+                type: boolean
+                description: Upgrade etcd during upgrade (default true).
+              forceUpgrade:
+                type: boolean
+                description: Upgrade without prompting for confirmation.
+              ignorePreflightErrors:
+                type: array
+                description: Preflight errors to ignore during upgrade.
+                items:
+                  type: string
+                  description: Preflight check name, or all.
+              patches: &id001
+                type: object
+                description: Options for applying patches to components deployed by kubeadm.
+                properties:
+                  directory:
+                    type: string
+                    description: Directory containing target[suffix][+patchtype].{json,yaml} patch files.
+              printConfig:
+                type: boolean
+                description: Print the configuration used for the upgrade.
+              skipPhases:
+                type: array
+                description: Phases to skip during upgrade.
+                items:
+                  type: string
+                  description: Phase name.
+              imagePullPolicy:
+                type: string
+                description: Image pull policy used during upgrade.
+                enum:
+                - Always
+                - IfNotPresent
+                - Never
+              imagePullSerial:
+                type: boolean
+                description: Pull images serially instead of in parallel (default true).
+          diff:
+            type: object
+            description: Options specific to 'kubeadm upgrade diff'.
+            properties:
+              kubernetesVersion:
+                type: string
+                description: Target Kubernetes version for the control plane.
+              contextLines:
+                type: integer
+                description: Number of context lines shown in the diff.
+          node:
+            type: object
+            description: Options specific to 'kubeadm upgrade node'.
+            properties:
+              certificateRenewal:
+                type: boolean
+                description: Renew certificates during upgrade (default true).
+              dryRun:
+                type: boolean
+                description: Only show what would be done without applying changes.
+              etcdUpgrade:
+                type: boolean
+                description: Upgrade etcd during upgrade (default true).
+              ignorePreflightErrors:
+                type: array
+                description: Preflight errors to ignore during upgrade.
+                items:
+                  type: string
+                  description: Preflight check name, or all.
+              skipPhases:
+                type: array
+                description: Phases to skip during upgrade.
+                items:
+                  type: string
+                  description: Phase name.
+              patches: *id001
+              imagePullPolicy:
+                type: string
+                description: Image pull policy used during upgrade.
+                enum:
+                - Always
+                - IfNotPresent
+                - Never
+              imagePullSerial:
+                type: boolean
+                description: Pull images serially instead of in parallel (default true).
+          plan:
+            type: object
+            description: Options specific to 'kubeadm upgrade plan'.
+            properties:
+              kubernetesVersion:
+                type: string
+                description: Target Kubernetes version for the control plane.
+              allowExperimentalUpgrades:
+                type: boolean
+                description: Allow planning upgrades to alpha/beta/release-candidate versions.
+              allowRCUpgrades:
+                type: boolean
+                description: Allow planning upgrades to release-candidate versions.
+              dryRun:
+                type: boolean
+                description: Only show what would be done without applying changes.
+              etcdUpgrade:
+                type: boolean
+                description: Plan for upgrading etcd during upgrade (default true).
+              ignorePreflightErrors:
+                type: array
+                description: Preflight errors to ignore during upgrade.
+                items:
+                  type: string
+                  description: Preflight check name, or all.
+              printConfig:
+                type: boolean
+                description: Print the configuration used for the upgrade.
+          timeouts:
+            type: object
+            description: Timeouts applied to kubeadm commands and API calls.
+            properties:
+              controlPlaneComponentHealthCheck:
+                type: string
+                description: Wait for a control-plane component to become healthy (default 4m).
+              kubeletHealthCheck:
+                type: string
+                description: Wait for kubelet to become healthy (default 4m).
+              kubernetesAPICall:
+                type: string
+                description: Timeout for a request to the Kubernetes API server (default 1m).
+              etcdAPICall:
+                type: string
+                description: Timeout for a request to the etcd API (default 2m).
+              tlsBootstrap:
+                type: string
+                description: Wait for kubelet TLS bootstrap on a joining node (default 5m).
+              discovery:
+                type: string
+                description: Wait for discovery/API server identity validation (default 5m).
+              upgradeManifests:
+                type: string
+                description: Timeout for upgrading static Pod manifests (default 5m).

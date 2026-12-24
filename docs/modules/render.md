@@ -42,9 +42,18 @@ drawer. It also draws the document picker when `app.docs_sel` is set.
 ### `draw_menu`
 
 Draws the header, search box when active, and the entry list from
-`app.menu_entries()`. Entry types are `kubectl`, `helm`, `section`, and `kind`.
-It shows section colors, selection highlight, and footer hints. The message is
-shown in the footer when present.
+`app.menu_entries()`. The header reflects `app.menu_page`: root title
+`crdforge — CRDs · Helm · CLI Tools`, `CRDs — choose an ecosystem`, the
+selected ecosystem name, or `CLI Tools`. Entry types are `area` (CRDs / CLI
+Tools cards), `helm`, `section`, `kind`, and `tool`. It shows section colors,
+selection highlight, per-page footer hints (including Esc/search behavior), and
+the message when present. Kind rows show their ecosystem tag when searched
+outside a section. In Helm mode the browser header appends ` · HELM` and the
+footer uses `HINT_HELM`, whose `o`/`Esc` actions add the current document as a
+template and return to the chart.
+
+Area cards show counts (356 kinds · 28 ecosystems), the CLI tool list, Helm
+summary, and tool titles/commands/blurbs.
 
 ### `draw_browser`
 
@@ -72,14 +81,20 @@ Footer shows hints including `c` toggle comments.
 
 Shows the written path and exit options.
 
-### Kubectl screens
+### CLI builder screens
 
 - `kubectl_progress(k)` — builds the step progress text from the pipeline.
-- `draw_kubectl` — picks the stage drawer.
+- `draw_kubectl` — picks the stage drawer and shows `k.tool_title()` in the
+  header.
 - `draw_k_action`, `draw_k_kind`, `draw_k_text`, `draw_k_flags`,
-  `draw_k_enum`, `draw_k_jsonpath`, `draw_k_review` — each wizard stage.
+  `draw_k_enum`, `draw_k_jsonpath`, `draw_k_review` — each wizard stage,
+  generalized through `actions()`, `flags_for_action()`, `kinds_for_action()`,
+  `action_word()`, and `binary_for()`.
 - `_block_scroll` — scroll helper for block lists.
-- `draw_k_review` shows the command and warnings, and the context line.
+- `draw_k_review` shows the command and warnings and a binary-aware context
+  line: `kubectl` shows the current kubeconfig context, kubectl-based rollouts
+  and cnpg commands use the kubectl context, and other tools show that they
+  run the local CLI. Missing-binary warnings use the action's binary.
 
 ### `draw_helm`
 

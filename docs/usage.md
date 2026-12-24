@@ -44,7 +44,7 @@ stdout is not a terminal, it prints the selected page as plain text.
 The web page has TUI-style pages, short animated terminal demos, and live
 interactive examples: a mini TUI backed by real schemas and the emitter, a
 config editor, a kubectl command builder, a Helm template playground, and kind
-search. The same page is at `http://127.0.0.1:<web_port>/`.
+search over all 356 bundled kinds. The same page is at `http://127.0.0.1:<web_port>/`.
 
 ## Docker
 
@@ -64,13 +64,16 @@ See [docker.md](docker.md) for ports, environment variables, and volumes.
 
 The app has these screens:
 
-1. **Menu** — sections and resource kinds, plus `kubectl command builder` and
-   `helm chart builder`.
+1. **Menu** — root area selector with **CRDs**, **Helm chart builder**, and
+   **CLI Tools**. CRDs opens the ecosystem list, then resource kinds (including
+   Kubeadm configuration schemas). CLI Tools opens the builders for `kubectl`,
+   `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, and `ctr`.
 2. **Browser** — the field tree for one resource, with a documentation/render
    pane.
 3. **Generate** — shows the final YAML and an editable save path.
 4. **Done** — confirms the written path.
-5. **Kubectl** — step-by-step command wizard.
+5. **CLI builder** — step-by-step command wizard (kubectl, cilium, vault,
+   cnpg, argo, longhornctl, velero, or ctr).
 6. **Helm** — chart file list with a preview pane.
 
 ### Menu keys
@@ -78,11 +81,11 @@ The app has these screens:
 | Key | Action |
 | --- | --- |
 | `↑` / `↓` | Move selection. |
-| `Enter` | Open section, resource kind, kubectl builder, or helm builder. |
-| `/` | Search kinds and tools. |
+| `Enter` | Open an area, ecosystem, kind, tool, or the Helm builder. |
+| `/` | Search kinds, ecosystems, tools, and Helm. Inside an ecosystem, search only that ecosystem. |
 | `s` | Open the queued-document picker. |
 | `f` | Toggle wide and centered layout. |
-| `Esc` | Leave a section or quit at the top level. |
+| `Esc` | Go back one level: ecosystem → CRDs → root, or CLI Tools → root. At the root it quits. |
 | `q` | Quit. |
 
 While searching: type to filter, `Enter` opens the selected match, `Esc`
@@ -117,7 +120,7 @@ In Helm mode, the browser adds:
 | `C` | Edit `Chart.yaml`. |
 | `R` | Edit release values. |
 | `[` / `]` | Cycle chart views. |
-| `Esc` / `b` | Return to the Helm screen. |
+| `Esc` / `b` | Stage the current document and return to the Helm chart. |
 
 ### Value editors
 
@@ -154,24 +157,35 @@ When a file was opened with `crdforge edit`, the same path is used.
 
 `r` returns to the browser, `q` or `Esc` quits.
 
-### Kubectl builder
+### CLI Tools builders
 
-The wizard steps are action, kind, name, flags, extra arguments (or the exec
-command), review, and custom command (when `custom` is chosen). Apply skips
-kind and name and prefills `-f` with the manifest path from the editor.
+Open **CLI Tools** on the root menu, then pick a builder: `kubectl`, `cilium`,
+`vault`, `cnpg`, `argo`, `longhornctl`, `velero`, or `ctr`. All builders share one wizard and return to the
+CLI Tools list when you quit.
+
+The `kubectl` wizard steps are action, kind, name, flags, extra arguments (or
+the exec command), review, and custom command (when `custom` is chosen). Apply
+skips kind and name and prefills `-f` with the manifest path from the editor.
+Other tools use action, flags, extra arguments, review, and a `custom` action
+that accepts a free-form command tail; CNPG commands are emitted as
+`kubectl cnpg …`, Argo CD actions as `argocd …`, and Rollouts actions as
+`kubectl argo rollouts …`.
 
 - Pick with `↑`/`↓` and `Enter`.
-- In the flag list: `Enter`/`e` toggles or edits, `d`/`x` clears a flag, `Tab`
-  moves on, `q` returns to the menu.
+- In the flag list: `Enter`/`e` sets, toggles, or edits, `d`/`x` clears a
+  flag, `Tab` moves on, `q` returns to the CLI Tools list.
 - Output format offers `yaml`, `json`, `wide`, `name`, `jsonpath…`, and
   `custom…`. The JSONPath helper has templates and a cheatsheet; press `t` or
   `Enter` to insert one.
 - Review screen: `c` or `Enter` copies the command to the clipboard, `r` runs
   it in a shell, `e` goes back to flags, `Esc` goes back, `q` returns to the
-  menu.
+  CLI Tools list.
+- Required flags show warnings, for example a missing endpoint ID, Vault path,
+  CNPG backup, or Argo CD application name.
 
-The builder shows the current Kubernetes context and warns if `kubectl` is
-missing or the command needs a name.
+The builder shows the current Kubernetes context for kubectl-based commands
+and warns when the needed binary (`kubectl`, `cilium`, `vault`, or `argocd`)
+is missing or the command has a required-field warning.
 
 ### Helm chart builder
 
@@ -192,7 +206,7 @@ the current values, release values, chart metadata, and `.tpl` definitions.
 | --- | --- |
 | `↑` / `↓` | Select a chart file. |
 | `Enter` | Edit or open the selected item. |
-| `a` | Go to the kind menu to add another CRD template. |
+| `a` | Open the CRDs area to pick a kind and add it as a template. |
 | `n` | Create and open a new `.tpl` file. |
 | `d` | Delete a `.tpl` file or template. |
 | `g` | Ask for the chart directory, then write the chart. |
@@ -218,9 +232,24 @@ Template modals (`values.yaml`, `Chart.yaml`, release, `.tpl`, raw template):
 ### Build a manifest
 
 1. Run `crdforge`.
-2. Select a section, then a kind.
+2. Open **CRDs**, select an ecosystem, then pick a kind.
 3. Press `Enter` on a field to set it. Open objects and arrays with `Enter`.
 4. Press `g`, check the YAML, edit the path if needed, press `Enter`.
+
+### Create a Kubeadm configuration
+
+1. On the root menu, open **CRDs**, then choose **Kubeadm**.
+2. Pick a configuration kind such as `InitConfiguration`, `JoinConfiguration`,
+   `ClusterConfiguration`, `ResetConfiguration`, `UpgradeConfiguration`,
+   `KubeletConfiguration`, `KubeProxyConfiguration`,
+   `KubeSchedulerConfiguration`, or `KubeControllerManagerConfiguration`.
+3. Fill in fields in the tree, then press `g` to review and save the YAML.
+   The output includes `apiVersion` and `kind`, ready to pass with
+   `kubeadm init --config`, `kubeadm join --config`, or
+   `kubeadm config migrate`.
+
+Kubeadm schemas also work in the Helm chart builder like every other bundled
+kind.
 
 ### Edit an existing manifest
 
@@ -250,10 +279,11 @@ the written chart show them, and your `{{ }}` template edits stay in place.
 
 ### Build a Helm chart
 
-1. In the menu, pick `helm chart builder`.
+1. In the root menu, pick `Helm chart builder`.
 2. Press `Enter` on `values.yaml` and set your defaults. Save with `Ctrl+S`.
-3. Press `a` to add one or more CRD templates from the menu; press `o` to
-   return to the chart after staging a document.
+3. Press `a` to open the CRDs browser, choose an ecosystem and kind, then
+   press `o` in the browser to add the document as a template and return to
+   the chart. `Esc` or `b` in the Helm browser also stages and returns.
 4. Optionally press `Enter` on a document and then `t` to edit its raw
    template with `{{ .Values... }}`.
 5. Press `g`, enter the chart directory, and press `Enter` to write the chart.

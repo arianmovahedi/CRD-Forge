@@ -28,14 +28,15 @@ commands and workflows.
 | File | Layer | Covers |
 | --- | --- | --- |
 | `tests/base.py` | helper | Temp config, temp files, App key helpers |
-| `tests/test_schema.py` | unit | Registry, sections, CRD parsing, `FieldKind` |
+| `tests/test_schema.py` | unit | Registry (356 kinds/28 sections), archive match, new ecosystem and Kubeadm schemas, parsing, `FieldKind` |
 | `tests/test_emit.py` | unit | YAML emitter, quoting, wrapping, validation |
 | `tests/test_config.py` | unit | `config.toml` load, clamp, dump, errors |
 | `tests/test_import.py` | unit | Manifest import, multi-document, errors |
 | `tests/test_helm.py` | unit | Chart scaffold/read/write, template renderer, raw merge |
 | `tests/test_editors.py` | unit | Text, enum, list/map modal editors and validation |
 | `tests/test_kubectl.py` | unit | Kubectl state machine, flags, command text, warnings |
-| `tests/test_app.py` | unit | Browser keys, modals, docs, Generate, Helm, autocomplete |
+| `tests/test_clitools.py` | unit | cilium/vault/cnpg/argo/longhorn/velero/ctr specs, commands, required-flag warnings, custom flows |
+| `tests/test_app.py` | unit | Root CRDs/CLI navigation, Kubeadm editing, browser keys, modals, docs, Generate, Helm, autocomplete |
 | `tests/test_docdata.py` | unit | Docs page data, Markdown renderer, search |
 | `tests/test_web.py` | unit | Web endpoint functions |
 | `tests/test_refresh.py` | unit | Offline refresh helpers: bundle split and native extraction |
@@ -57,6 +58,14 @@ Notable regression tests in `tests/test_app.py`:
 - Auto-close of template blocks and removal of orphaned auto-added ends.
 - Editing an existing chart with `edit_chart` and writing it back with the
   original template names.
+- Root navigation through CRDs → ecosystem → kind, CLI Tools → each builder,
+  and `Esc` levels; menu search across kinds, tools, ecosystems, and Helm.
+- Helm `a` flow: picking a kind from the CRDs area, staging with `o`, and
+  returning with `Esc` or browser `Esc`/`b`.
+- Kubeadm schema loading and field editing (`InitConfiguration`,
+  `KubeletConfiguration`, and the rest of the Kubeadm section).
+- Helm `a` -> CRDs -> Kubeadm -> InitConfiguration -> browser -> `o` end-to-end
+  flow, plus per-tool CLI command/warning/custom tests and new render screens.
 
 ## Run only part of the suite
 

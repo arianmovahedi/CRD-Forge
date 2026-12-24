@@ -1,6 +1,8 @@
 """Unit tests for crdforge_py.schema."""
 from __future__ import annotations
 
+import os
+import tarfile
 import unittest
 
 import yaml
@@ -99,14 +101,24 @@ class FieldKindTests(unittest.TestCase):
 
 class RegistryTests(unittest.TestCase):
     def test_registry_has_bundled_entries(self):
-        self.assertGreaterEqual(len(schema.BUNDLED), 100)
+        self.assertEqual(len(schema.BUNDLED), 356)
         keys = [b.key for b in schema.BUNDLED]
         self.assertEqual(len(keys), len(set(keys)))
+        files = [b.file for b in schema.BUNDLED]
+        self.assertEqual(len(files), len(set(files)))
         for b in schema.BUNDLED:
             self.assertTrue(b.key)
             self.assertTrue(b.label)
             self.assertTrue(b.api_version)
+            self.assertTrue(b.blurb)
             self.assertTrue(b.file.endswith(".yaml"))
+
+    def test_registry_files_match_bundled_archive(self):
+        here = os.path.dirname(os.path.abspath(schema.__file__))
+        with tarfile.open(os.path.join(here, "bundled.tar.gz"), "r:gz") as tf:
+            names = {name for name in tf.getnames() if not name.endswith("/")}
+        self.assertEqual(names, {b.file for b in schema.BUNDLED})
+        self.assertEqual(len(names), 356)
 
     def test_sections_cover_every_bundled_kind(self):
         covered = []
@@ -114,15 +126,123 @@ class RegistryTests(unittest.TestCase):
             covered.extend(items)
         self.assertEqual(sorted(covered), list(range(len(schema.BUNDLED))))
 
+    def test_sections_order_and_new_ecosystems(self):
+        names = [name for name, _items in schema.sections()]
+        self.assertEqual(names, [
+            "CloudNativePG", "HashiCorp Vault", "Native Kubernetes",
+            "Gateway API", "Capsule (multi-tenant Kubernetes)",
+            "KEDA (event-driven autoscaler)", "cert-manager", "ArgoCD",
+            "Argo Rollouts", "Kyverno", "Prometheus Operator", "Jaeger",
+            "Velero", "Rook Ceph", "Elastic (ECK)", "Grafana Operator",
+            "Loki Operator", "OpenTelemetry", "Cilium", "Traefik", "Istio",
+            "Strimzi Kafka", "KubeVirt", "MetalLB",
+            "External Secrets Operator", "Kubeadm", "Longhorn",
+            "Node Configurations",
+        ])
+        self.assertEqual(len(names), 28)
+
     def test_section_of_known_api_versions(self):
         self.assertEqual(schema.section("postgresql.cnpg.io/v1"), "CloudNativePG")
         self.assertEqual(schema.section("v1"), "Native Kubernetes")
         self.assertEqual(schema.section("ceph.rook.io/v1"), "Rook Ceph")
         self.assertEqual(schema.section("cilium.io/v2"), "Cilium")
+        self.assertEqual(schema.section("traefik.io/v1alpha1"), "Traefik")
+        self.assertEqual(schema.section("networking.istio.io/v1"), "Istio")
+        self.assertEqual(schema.section("kafka.strimzi.io/v1"), "Strimzi Kafka")
+        self.assertEqual(schema.section("kubevirt.io/v1"), "KubeVirt")
+        self.assertEqual(schema.section("longhorn.io/v1beta2"), "Longhorn")
+        self.assertEqual(schema.section("kind.x-k8s.io/v1alpha4"), "Kubeadm")
+        self.assertEqual(schema.section("containerd.config.k8s.io/v1"), "Node Configurations")
+        self.assertEqual(schema.section("crio.config.k8s.io/v1"), "Node Configurations")
+        self.assertEqual(schema.section("cni.config.k8s.io/v1"), "Node Configurations")
+        self.assertEqual(schema.section("nodeconfig.k8s.io/v1"), "Node Configurations")
+
+    def test_kind_and_containerd_schemas_load(self):
+        kind = schema.load_crd("kindcluster")
+        self.assertEqual(kind.kind, "Cluster")
+        self.assertEqual(kind.api_version, "kind.x-k8s.io/v1alpha4")
+        names = [c.name for c in kind.root.kind.object_children()]
+        self.assertIn("nodes", names)
+        self.assertIn("networking", names)
+        containerd = schema.load_crd("containerdconfiguration")
+        self.assertEqual(containerd.kind, "ContainerdConfiguration")
+        self.assertEqual(containerd.api_version, "containerd.config.k8s.io/v1")
+        names = [c.name for c in containerd.root.kind.object_children()]
+        self.assertIn("sandbox_image", names)
+        self.assertIn("grpc", names)
+        for key, kind in (("crioconfiguration", "CrioConfiguration"),
+                          ("cniconfiguration", "CNIConfiguration"),
+                          ("kernelmodules", "KernelModules"),
+                          ("sysctlparameters", "SysctlParameters")):
+            crd = schema.load_crd(key)
+            self.assertEqual(crd.kind, kind)
+            self.assertTrue(crd.root.kind.object_children())
+        self.assertEqual(schema.section("metallb.io/v1beta1"), "MetalLB")
+        self.assertEqual(schema.section("external-secrets.io/v1"),
+                         "External Secrets Operator")
+        self.assertEqual(schema.section("config.grafana.com/v1"), "Loki Operator")
+        self.assertEqual(schema.section("kubeadm.k8s.io/v1beta4"), "Kubeadm")
+        self.assertEqual(schema.section("kubelet.config.k8s.io/v1beta1"),
+                         "Node Configurations")
 
     def test_section_override_for_argo_rollouts(self):
         b = schema.Bundled("rollout", "Rollout", "argoproj.io/v1alpha1", "", "")
         self.assertEqual(schema.section_of(b), "Argo Rollouts")
+
+    def test_new_ecosystem_schemas_load(self):
+        keys = [
+            "ciliumpodippool", "traefikservice", "wasmplugin", "kafkatopic",
+            "virtualmachine", "ipaddresspool", "externalsecret",
+            "projectconfig",
+        ]
+        by_key = {b.key: b for b in schema.BUNDLED}
+        for key in keys:
+            with self.subTest(key=key):
+                crd = schema.load_crd(key)
+                self.assertEqual(crd.kind, by_key[key].label)
+                self.assertEqual(crd.api_version, by_key[key].api_version)
+                self.assertTrue(crd.root.kind.object_children())
+
+    def test_kubeadm_schemas_load_and_keep_section(self):
+        secs = dict(schema.sections())
+        kubeadm = secs["Kubeadm"]
+        self.assertEqual(len(kubeadm), 9)
+        keys = {schema.BUNDLED[i].key for i in kubeadm}
+        self.assertEqual(keys, {
+            "initconfiguration", "joinconfiguration", "clusterconfiguration",
+            "resetconfiguration", "upgradeconfiguration", "kindcluster",
+            "kubeproxyconfiguration", "kubeschedulerconfiguration",
+            "kubecontrollermanagerconfiguration",
+        })
+        for i in kubeadm:
+            entry = schema.BUNDLED[i]
+            with self.subTest(key=entry.key):
+                crd = schema.load_crd(entry.key)
+                self.assertEqual(crd.kind, entry.label)
+                self.assertEqual(crd.api_version, entry.api_version)
+                self.assertTrue(crd.root.kind.object_children())
+
+    def test_node_configurations_section(self):
+        secs = dict(schema.sections())
+        node = secs["Node Configurations"]
+        keys = {schema.BUNDLED[i].key for i in node}
+        self.assertEqual(keys, {
+            "kubeletconfiguration", "containerdconfiguration",
+            "crioconfiguration", "cniconfiguration", "kernelmodules",
+            "sysctlparameters",
+        })
+        for i in node:
+            entry = schema.BUNDLED[i]
+            with self.subTest(key=entry.key):
+                crd = schema.load_crd(entry.key)
+                self.assertEqual(crd.kind, entry.label)
+                self.assertEqual(crd.api_version, entry.api_version)
+                self.assertTrue(crd.root.kind.object_children())
+
+    def test_alertmanagerconfig_bare_equals_yaml_loads(self):
+        crd = schema.load_crd("alertmanagerconfig")
+        self.assertEqual(crd.kind, "AlertmanagerConfig")
+        self.assertEqual(crd.api_version, "monitoring.coreos.com/v1alpha1")
 
     def test_load_known_crd_and_cache(self):
         crd = schema.load_crd("cluster")

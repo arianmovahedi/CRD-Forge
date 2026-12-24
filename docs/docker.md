@@ -5,7 +5,8 @@ The Docker image runs two web services in one container:
 1. **TUI in a browser terminal** on port `7681`, served by
    [ttyd](https://github.com/tsl0922/ttyd). The terminal starts `crdforge`, so
    you can use the full TUI from a browser: pick a kind, edit fields, press
-   `g` to write manifests, build Helm charts.
+   `g` to write manifests, build Helm charts, and assemble CLI commands
+   (`kubectl`, `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`).
 2. **Interactive docs website** on port `8999`, served by
    `crdforge doc --web`. It is the same page as the local docs website, with
    animated demos and live interactive examples.
@@ -101,7 +102,11 @@ The provided `docker-compose.yml` maps both ports and mounts `./out` at
   add ttyd `-c user:password` basic auth in `docker-entrypoint.sh`.
 - The docs website is read-only (it serves docs pages and JSON APIs). It still
   exposes part of the bundled schemas and the Helm renderer.
-- No data leaves the container. The image does not include `kubectl`.
+- No data leaves the container. The image does not include `kubectl`,
+  `cilium`, `vault`, `argocd`, or the CloudNativePG `kubectl cnpg` plugin. The
+  CLI command builders still assemble and copy commands; `r` (run) only works
+  for tools installed in the container. Build a derived image if you want the
+  binaries available inside it.
 
 ## Without Docker
 

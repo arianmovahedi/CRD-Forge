@@ -12,6 +12,17 @@ from typing import List, Optional
 
 import yaml
 
+
+class _SchemaLoader(yaml.SafeLoader):
+    """SafeLoader that accepts YAML's bare ``=`` value indicator as text."""
+
+
+def _construct_value(loader, node):
+    return loader.construct_scalar(node)
+
+
+_SchemaLoader.add_constructor("tag:yaml.org,2002:value", _construct_value)
+
 # ---- data model -----------------------------------------------------------
 
 
@@ -144,6 +155,30 @@ def section(api_version):
         return "Kyverno"
     if "gateway.networking" in api_version:
         return "Gateway API"
+    if "traefik.io" in api_version:
+        return "Traefik"
+    if "istio.io" in api_version:
+        return "Istio"
+    if "strimzi.io" in api_version:
+        return "Strimzi Kafka"
+    if "kubevirt.io" in api_version:
+        return "KubeVirt"
+    if "metallb.io" in api_version:
+        return "MetalLB"
+    if "external-secrets.io" in api_version:
+        return "External Secrets Operator"
+    if ("kubeadm.k8s.io" in api_version
+            or "kubeproxy.config.k8s.io" in api_version
+            or "kubescheduler.config.k8s.io" in api_version
+            or "kubecontrollermanager.config.k8s.io" in api_version
+            or "kind.x-k8s.io" in api_version):
+        return "Kubeadm"
+    if ("kubelet.config.k8s.io" in api_version
+            or "containerd.config.k8s.io" in api_version
+            or "crio.config.k8s.io" in api_version
+            or "cni.config.k8s.io" in api_version
+            or "nodeconfig.k8s.io" in api_version):
+        return "Node Configurations"
     if "capsule" in api_version:
         return "Capsule (multi-tenant Kubernetes)"
     if "keda" in api_version:
@@ -162,12 +197,14 @@ def section(api_version):
         return "Elastic (ECK)"
     if "grafana.integreatly" in api_version:
         return "Grafana Operator"
-    if "loki.grafana" in api_version:
+    if "loki.grafana" in api_version or "config.grafana.com" in api_version:
         return "Loki Operator"
     if "opentelemetry.io" in api_version:
         return "OpenTelemetry"
     if "cilium.io" in api_version:
         return "Cilium"
+    if "longhorn.io" in api_version:
+        return "Longhorn"
     return "Native Kubernetes"
 
 
@@ -322,7 +359,7 @@ def _metadata_directive():
 
 
 def parse_crd(key, source):
-    doc = yaml.safe_load(source)
+    doc = yaml.load(source, Loader=_SchemaLoader)
     if not isinstance(doc, dict):
         raise ValueError("CRD is not a mapping")
     spec = doc.get("spec") or {}

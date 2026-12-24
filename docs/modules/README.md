@@ -13,7 +13,8 @@ Each file in `crdforge_py/` has a page here.
 | [`emit.py`](emit.md) | Writes YAML manifests and validates values. |
 | [`editors.py`](editors.md) | Text, enum, and list/map modal editors. |
 | [`helm.py`](helm.md) | Helm chart builder helpers and Go-template renderer. |
-| [`kubectl.py`](kubectl.md) | Kubectl command wizard state and command text assembly. |
+| [`kubectl.py`](kubectl.md) | Shared CLI command wizard engine and kubectl action definitions. |
+| [`clitools.py`](clitools.md) | Tool specs and actions for cilium, vault, cnpg, argo, longhornctl, velero, and ctr builders. |
 | [`import.py`](import.md) | Imports existing YAML manifests into editor values. |
 | [`refresh.py`](refresh.md) | Downloads CRD schemas for maintainers. |
 | [`render.py`](render.md) | Draws every screen, modal, and preview. |

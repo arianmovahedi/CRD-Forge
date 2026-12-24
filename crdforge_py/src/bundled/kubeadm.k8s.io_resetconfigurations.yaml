@@ -1,0 +1,78 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: resetconfigurations.kubeadm.k8s.io
+spec:
+  group: kubeadm.k8s.io
+  names:
+    kind: ResetConfiguration
+    plural: resetconfigurations
+    singular: resetconfiguration
+  scope: Cluster
+  versions:
+  - name: v1beta4
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: ResetConfiguration contains the fields specific to 'kubeadm reset' runtime information.
+        properties:
+          cleanupTmpDir:
+            type: boolean
+            description: Clean /etc/kubernetes/tmp during reset.
+          certificatesDir:
+            type: string
+            description: Directory containing certificates to clean during reset.
+          criSocket:
+            type: string
+            description: CRI socket used to remove runtime containers; auto-detected when omitted.
+          dryRun:
+            type: boolean
+            description: Only show what would be done without applying changes.
+          force:
+            type: boolean
+            description: Reset the node without prompting for confirmation.
+          ignorePreflightErrors:
+            type: array
+            description: Preflight errors to ignore during reset.
+            items:
+              type: string
+              description: Preflight check name, or all.
+          skipPhases:
+            type: array
+            description: Phases to skip during reset.
+            items:
+              type: string
+              description: Phase name.
+          unmountFlags:
+            type: array
+            description: Unmount flags used while unmounting directories.
+            items:
+              type: string
+              description: unmount2() flag.
+          timeouts:
+            type: object
+            description: Timeouts applied to kubeadm commands and API calls.
+            properties:
+              controlPlaneComponentHealthCheck:
+                type: string
+                description: Wait for a control-plane component to become healthy (default 4m).
+              kubeletHealthCheck:
+                type: string
+                description: Wait for kubelet to become healthy (default 4m).
+              kubernetesAPICall:
+                type: string
+                description: Timeout for a request to the Kubernetes API server (default 1m).
+              etcdAPICall:
+                type: string
+                description: Timeout for a request to the etcd API (default 2m).
+              tlsBootstrap:
+                type: string
+                description: Wait for kubelet TLS bootstrap on a joining node (default 5m).
+              discovery:
+                type: string
+                description: Wait for discovery/API server identity validation (default 5m).
+              upgradeManifests:
+                type: string
+                description: Timeout for upgrading static Pod manifests (default 5m).

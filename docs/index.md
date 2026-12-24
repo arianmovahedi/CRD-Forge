@@ -29,7 +29,8 @@ self-contained: the package, docs, and Docker files all live at the root.
 | [`emit.py`](modules/emit.md) | YAML manifest emitter and validation |
 | [`editors.py`](modules/editors.md) | Modal editors for field values |
 | [`helm.py`](modules/helm.md) | Helm chart builder and Go-template renderer |
-| [`kubectl.py`](modules/kubectl.md) | kubectl command builder state and assembly |
+| [`kubectl.py`](modules/kubectl.md) | Shared CLI command-builder engine and kubectl actions |
+| [`clitools.py`](modules/clitools.md) | cilium, vault, cnpg, argo, longhornctl, velero, and ctr builder specs |
 | [`import.py`](modules/import.md) | Import existing manifests |
 | [`refresh.py`](modules/refresh.md) | Re-download CRD schemas (maintainer) |
 | [`render.py`](modules/render.md) | Draws every screen and modal |

@@ -18,12 +18,13 @@ the web server read that list, so one entry updates both.
 
 | Category | Pages |
 | --- | --- |
-| Start here | Overview, Installation, Docker, TUI tour, first manifest workflow |
+| Start here | Overview, Installation, Docker, TUI tour, first manifest workflow, Kubeadm configurations |
 | CLI commands | `crdforge`, `edit`, `refresh`, `helm init`, `config`, `config edit`, `doc`, `doc --web`, help/version |
-| TUI screens | Menu, Browser, Generate, Done, Kubectl, Helm |
+| TUI screens | Menu (CRDs/Helm/CLI Tools levels), Browser, Generate, Done, CLI builder, Helm |
 | Browser keys | Movement, Enter/edit, search/next, unset, delete, queue, docs picker, comments, views, layout, generate, quit |
 | Editors | Text editor, enum/boolean picker, list/map editor, CEL snippets |
 | Kubectl builder | Wizard steps, keys and review, output formats and JSONPath |
+| CLI Tools | Shared CLI builder overview, cilium, vault, cnpg, Argo CD/Rollouts builders |
 | Helm builder | Overview, raw template (`t`), files (`H`/`C`/`R`), view cycle (`[`/`]`), add/create/delete, write chart (`g`), autocomplete, auto-close blocks, live render |
 | Configuration | Overview and one page per config key: `indent`, `save_dir`, `helm_dir`, `comments`, `wrap`, `refresh_dir`, `web_port` |
 | Modify crdforge | Architecture, module map, schemas/registry, emitter, Helm engine, screens/keys/render, adding docs pages, running the tests, develop/test/package |

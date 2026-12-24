@@ -1,6 +1,13 @@
 """`crdforge refresh` — re-download the bundled CRD schemas into a directory.
 
 Python port of src/refresh.rs and src/native.rs.
+
+Most third-party CRDs are fetched from their upstream ``config/crd/bases`` paths
+or split from a multi-document bundle.  KubeVirt/CDI CRDs are generated from
+upstream Go API definitions. Longhorn CRDs and Kubernetes configuration schemas
+(Kubeadm, kubelet, kube-proxy, kube-scheduler, controller-manager, Kind and
+containerd) are authored manually, so they are not listed as downloadable YAML
+sources here.
 """
 from __future__ import annotations
 
@@ -167,10 +174,60 @@ FILES = [
     ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2/ciliumclusterwideenvoyconfigs.yaml", "cilium.io_ciliumclusterwideenvoyconfigs.yaml"),
     ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2/ciliumenvoyconfigs.yaml", "cilium.io_ciliumenvoyconfigs.yaml"),
     ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2/ciliumnodeconfigs.yaml", "cilium.io_ciliumnodeconfigs.yaml"),
+    ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2alpha1/ciliumdatapathplugins.yaml", "cilium.io_ciliumdatapathplugins.yaml"),
+    ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2/ciliumendpoints.yaml", "cilium.io_ciliumendpoints.yaml"),
+    ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2alpha1/ciliumendpointslices.yaml", "cilium.io_ciliumendpointslices.yaml"),
+    ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2alpha1/ciliumgatewayclassconfigs.yaml", "cilium.io_ciliumgatewayclassconfigs.yaml"),
+    ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2/ciliumidentities.yaml", "cilium.io_ciliumidentities.yaml"),
+    ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2alpha1/ciliuml2announcementpolicies.yaml", "cilium.io_ciliuml2announcementpolicies.yaml"),
+    ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2alpha1/ciliumnetworkdriverclusterconfigs.yaml", "cilium.io_ciliumnetworkdriverclusterconfigs.yaml"),
+    ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2alpha1/ciliumnetworkdrivernodeconfigs.yaml", "cilium.io_ciliumnetworkdrivernodeconfigs.yaml"),
+    ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2/ciliumnodes.yaml", "cilium.io_ciliumnodes.yaml"),
+    ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2alpha1/ciliumpodippools.yaml", "cilium.io_ciliumpodippools.yaml"),
+    ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2alpha1/ciliumqosclasses.yaml", "cilium.io_ciliumqosclasses.yaml"),
+    ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2alpha1/ciliumqosmechanisms.yaml", "cilium.io_ciliumqosmechanisms.yaml"),
+    ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2alpha1/ciliumqospolicies.yaml", "cilium.io_ciliumqospolicies.yaml"),
+    ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2alpha1/ciliumresourceippools.yaml", "cilium.io_ciliumresourceippools.yaml"),
+    ("https://raw.githubusercontent.com/cilium/cilium/main/pkg/k8s/apis/cilium.io/client/crds/v2alpha1/ciliumresourcenetworkconfigs.yaml", "cilium.io_ciliumresourcenetworkconfigs.yaml"),
+    ("https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/main/config/crd/standard/gateway.networking.k8s.io_backendtlspolicies.yaml", "gateway.networking.k8s.io_backendtlspolicies.yaml"),
+    ("https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/main/config/crd/standard/gateway.networking.k8s.io_listenersets.yaml", "gateway.networking.k8s.io_listenersets.yaml"),
+    ("https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/main/config/crd/standard/gateway.networking.k8s.io_tcproutes.yaml", "gateway.networking.k8s.io_tcproutes.yaml"),
+    ("https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/main/config/crd/standard/gateway.networking.k8s.io_tlsroutes.yaml", "gateway.networking.k8s.io_tlsroutes.yaml"),
+    ("https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/main/config/crd/standard/gateway.networking.k8s.io_udproutes.yaml", "gateway.networking.k8s.io_udproutes.yaml"),
+    ("https://raw.githubusercontent.com/hashicorp/vault-secrets-operator/main/config/crd/bases/secrets.hashicorp.com_csisecrets.yaml", "secrets.hashicorp.com_csisecrets.yaml"),
+    ("https://raw.githubusercontent.com/hashicorp/vault-secrets-operator/main/config/crd/bases/secrets.hashicorp.com_secrettransformations.yaml", "secrets.hashicorp.com_secrettransformations.yaml"),
+    ("https://raw.githubusercontent.com/hashicorp/vault-secrets-operator/main/config/crd/bases/secrets.hashicorp.com_vaultauthglobals.yaml", "secrets.hashicorp.com_vaultauthglobals.yaml"),
+    ("https://raw.githubusercontent.com/open-telemetry/opentelemetry-operator/main/config/crd/bases/opentelemetry.io_clusterobservabilities.yaml", "opentelemetry.io_clusterobservabilities.yaml"),
+    ("https://raw.githubusercontent.com/open-telemetry/opentelemetry-operator/main/config/crd/bases/opentelemetry.io_instrumentations.yaml", "opentelemetry.io_instrumentations.yaml"),
+    ("https://raw.githubusercontent.com/grafana-community/loki-operator/main/config/crd/bases/config.grafana.com_projectconfigs.yaml", "config.grafana.com_projectconfigs.yaml"),
+    ("https://raw.githubusercontent.com/strimzi/strimzi-kafka-operator/main/packaging/install/cluster-operator/042-Crd-strimzipodset.yaml", "core.strimzi.io_strimzipodsets.yaml"),
+    ("https://raw.githubusercontent.com/strimzi/strimzi-kafka-operator/main/packaging/install/cluster-operator/046-Crd-kafkabridge.yaml", "kafka.strimzi.io_kafkabridges.yaml"),
+    ("https://raw.githubusercontent.com/strimzi/strimzi-kafka-operator/main/packaging/install/cluster-operator/047-Crd-kafkaconnector.yaml", "kafka.strimzi.io_kafkaconnectors.yaml"),
+    ("https://raw.githubusercontent.com/strimzi/strimzi-kafka-operator/main/packaging/install/cluster-operator/041-Crd-kafkaconnect.yaml", "kafka.strimzi.io_kafkaconnects.yaml"),
+    ("https://raw.githubusercontent.com/strimzi/strimzi-kafka-operator/main/packaging/install/cluster-operator/048-Crd-kafkamirrormaker2.yaml", "kafka.strimzi.io_kafkamirrormaker2s.yaml"),
+    ("https://raw.githubusercontent.com/strimzi/strimzi-kafka-operator/main/packaging/install/cluster-operator/045-Crd-kafkanodepool.yaml", "kafka.strimzi.io_kafkanodepools.yaml"),
+    ("https://raw.githubusercontent.com/strimzi/strimzi-kafka-operator/main/packaging/install/cluster-operator/049-Crd-kafkarebalance.yaml", "kafka.strimzi.io_kafkarebalances.yaml"),
+    ("https://raw.githubusercontent.com/strimzi/strimzi-kafka-operator/main/packaging/install/cluster-operator/040-Crd-kafka.yaml", "kafka.strimzi.io_kafkas.yaml"),
+    ("https://raw.githubusercontent.com/strimzi/strimzi-kafka-operator/main/packaging/install/cluster-operator/043-Crd-kafkatopic.yaml", "kafka.strimzi.io_kafkatopics.yaml"),
+    ("https://raw.githubusercontent.com/strimzi/strimzi-kafka-operator/main/packaging/install/cluster-operator/044-Crd-kafkauser.yaml", "kafka.strimzi.io_kafkausers.yaml"),
+    ("https://raw.githubusercontent.com/metallb/metallb/main/config/crd/bases/metallb.io_bfdprofiles.yaml", "metallb.io_bfdprofiles.yaml"),
+    ("https://raw.githubusercontent.com/metallb/metallb/main/config/crd/bases/metallb.io_bgpadvertisements.yaml", "metallb.io_bgpadvertisements.yaml"),
+    ("https://raw.githubusercontent.com/metallb/metallb/main/config/crd/bases/metallb.io_bgppeers.yaml", "metallb.io_bgppeers.yaml"),
+    ("https://raw.githubusercontent.com/metallb/metallb/main/config/crd/bases/metallb.io_communities.yaml", "metallb.io_communities.yaml"),
+    ("https://raw.githubusercontent.com/metallb/metallb/main/config/crd/bases/metallb.io_ipaddresspools.yaml", "metallb.io_ipaddresspools.yaml"),
+    ("https://raw.githubusercontent.com/metallb/metallb/main/config/crd/bases/metallb.io_l2advertisements.yaml", "metallb.io_l2advertisements.yaml"),
+    ("https://raw.githubusercontent.com/external-secrets/external-secrets/main/config/crds/bases/external-secrets.io_clusterexternalsecrets.yaml", "external-secrets.io_clusterexternalsecrets.yaml"),
+    ("https://raw.githubusercontent.com/external-secrets/external-secrets/main/config/crds/bases/external-secrets.io_clusterpushsecrets.yaml", "external-secrets.io_clusterpushsecrets.yaml"),
+    ("https://raw.githubusercontent.com/external-secrets/external-secrets/main/config/crds/bases/external-secrets.io_clustersecretstores.yaml", "external-secrets.io_clustersecretstores.yaml"),
+    ("https://raw.githubusercontent.com/external-secrets/external-secrets/main/config/crds/bases/external-secrets.io_externalsecrets.yaml", "external-secrets.io_externalsecrets.yaml"),
+    ("https://raw.githubusercontent.com/external-secrets/external-secrets/main/config/crds/bases/external-secrets.io_pushsecrets.yaml", "external-secrets.io_pushsecrets.yaml"),
+    ("https://raw.githubusercontent.com/external-secrets/external-secrets/main/config/crds/bases/external-secrets.io_secretstores.yaml", "external-secrets.io_secretstores.yaml"),
 ]
 
 BUNDLES = [
     "https://raw.githubusercontent.com/rook/rook/master/deploy/examples/crds.yaml",
+    "https://raw.githubusercontent.com/traefik/traefik/master/docs/content/reference/dynamic-configuration/kubernetes-crd-definition-v1.yml",
+    "https://raw.githubusercontent.com/istio/istio/master/manifests/charts/base/files/crd-all.gen.yaml",
 ]
 
 NATIVE = [

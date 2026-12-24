@@ -1,1514 +1,2494 @@
 [
- {
-  "key": "cluster",
-  "label": "Cluster",
-  "api_version": "postgresql.cnpg.io/v1",
-  "blurb": "Highly available PostgreSQL database cluster",
-  "file": "postgresql.cnpg.io_clusters.yaml"
- },
- {
-  "key": "backup",
-  "label": "Backup",
-  "api_version": "postgresql.cnpg.io/v1",
-  "blurb": "On-demand backup of a Cluster",
-  "file": "postgresql.cnpg.io_backups.yaml"
- },
- {
-  "key": "scheduledbackup",
-  "label": "ScheduledBackup",
-  "api_version": "postgresql.cnpg.io/v1",
-  "blurb": "Scheduled (cron) recurring backups of a Cluster",
-  "file": "postgresql.cnpg.io_scheduledbackups.yaml"
- },
- {
-  "key": "pooler",
-  "label": "Pooler",
-  "api_version": "postgresql.cnpg.io/v1",
-  "blurb": "PgBouncer connection pooler for a Cluster",
-  "file": "postgresql.cnpg.io_poolers.yaml"
- },
- {
-  "key": "imagecatalog",
-  "label": "ImageCatalog",
-  "api_version": "postgresql.cnpg.io/v1",
-  "blurb": "Namespace-scoped catalog of PostgreSQL operand images",
-  "file": "postgresql.cnpg.io_imagecatalogs.yaml"
- },
- {
-  "key": "clusterimagecatalog",
-  "label": "ClusterImageCatalog",
-  "api_version": "postgresql.cnpg.io/v1",
-  "blurb": "Cluster-wide catalog of PostgreSQL operand images",
-  "file": "postgresql.cnpg.io_clusterimagecatalogs.yaml"
- },
- {
-  "key": "database",
-  "label": "Database",
-  "api_version": "postgresql.cnpg.io/v1",
-  "blurb": "PostgreSQL database managed by the Cluster",
-  "file": "postgresql.cnpg.io_databases.yaml"
- },
- {
-  "key": "databaserole",
-  "label": "DatabaseRole",
-  "api_version": "postgresql.cnpg.io/v1",
-  "blurb": "PostgreSQL role managed by the Cluster",
-  "file": "postgresql.cnpg.io_databaseroles.yaml"
- },
- {
-  "key": "failoverquorum",
-  "label": "FailoverQuorum",
-  "api_version": "postgresql.cnpg.io/v1",
-  "blurb": "Configuration for the failover quorum of a Cluster",
-  "file": "postgresql.cnpg.io_failoverquorums.yaml"
- },
- {
-  "key": "publication",
-  "label": "Publication",
-  "api_version": "postgresql.cnpg.io/v1",
-  "blurb": "PostgreSQL publication managed by the Cluster",
-  "file": "postgresql.cnpg.io_publications.yaml"
- },
- {
-  "key": "subscription",
-  "label": "Subscription",
-  "api_version": "postgresql.cnpg.io/v1",
-  "blurb": "PostgreSQL subscription managed by the Cluster",
-  "file": "postgresql.cnpg.io_subscriptions.yaml"
- },
- {
-  "key": "vault",
-  "label": "Vault",
-  "api_version": "vault.banzaicloud.com/v1alpha1",
-  "blurb": "HashiCorp Vault cluster managed by the bank-vaults operator",
-  "file": "vault.banzaicloud.com_vaults.yaml"
- },
- {
-  "key": "vaultconnection",
-  "label": "VaultConnection",
-  "api_version": "secrets.hashicorp.com/v1beta1",
-  "blurb": "Connection details for talking to a Vault server",
-  "file": "secrets.hashicorp.com_vaultconnections.yaml"
- },
- {
-  "key": "vaultauth",
-  "label": "VaultAuth",
-  "api_version": "secrets.hashicorp.com/v1beta1",
-  "blurb": "Authentication method for the Vault Secrets Operator",
-  "file": "secrets.hashicorp.com_vaultauths.yaml"
- },
- {
-  "key": "vaultstaticsecret",
-  "label": "VaultStaticSecret",
-  "api_version": "secrets.hashicorp.com/v1beta1",
-  "blurb": "Syncs a static secret from Vault into a Kubernetes secret",
-  "file": "secrets.hashicorp.com_vaultstaticsecrets.yaml"
- },
- {
-  "key": "vaultdynamicsecret",
-  "label": "VaultDynamicSecret",
-  "api_version": "secrets.hashicorp.com/v1beta1",
-  "blurb": "Syncs a dynamic secret lease from Vault into a Kubernetes secret",
-  "file": "secrets.hashicorp.com_vaultdynamicsecrets.yaml"
- },
- {
-  "key": "vaultpkisecret",
-  "label": "VaultPKISecret",
-  "api_version": "secrets.hashicorp.com/v1beta1",
-  "blurb": "Syncs a PKI certificate from Vault into a Kubernetes secret",
-  "file": "secrets.hashicorp.com_vaultpkisecrets.yaml"
- },
- {
-  "key": "pod",
-  "label": "Pod",
-  "api_version": "v1",
-  "blurb": "Smallest deployable unit: one or more containers sharing storage and network",
-  "file": "native_pod.yaml"
- },
- {
-  "key": "namespace",
-  "label": "Namespace",
-  "api_version": "v1",
-  "blurb": "Virtual cluster boundary scoping names and quotas",
-  "file": "native_namespace.yaml"
- },
- {
-  "key": "deployment",
-  "label": "Deployment",
-  "api_version": "apps/v1",
-  "blurb": "Rolling-managed set of identical pods",
-  "file": "native_deployment.yaml"
- },
- {
-  "key": "job",
-  "label": "Job",
-  "api_version": "batch/v1",
-  "blurb": "Runs pods to completion, retries until successful",
-  "file": "native_job.yaml"
- },
- {
-  "key": "cronjob",
-  "label": "CronJob",
-  "api_version": "batch/v1",
-  "blurb": "Runs Jobs on a cron schedule",
-  "file": "native_cronjob.yaml"
- },
- {
-  "key": "poddisruptionbudget",
-  "label": "PodDisruptionBudget",
-  "api_version": "policy/v1",
-  "blurb": "How many replicas may be down during voluntary disruptions",
-  "file": "native_poddisruptionbudget.yaml"
- },
- {
-  "key": "limitrange",
-  "label": "LimitRange",
-  "api_version": "v1",
-  "blurb": "Default/min/max resource constraints per object in a namespace",
-  "file": "native_limitrange.yaml"
- },
- {
-  "key": "configmap",
-  "label": "ConfigMap",
-  "api_version": "v1",
-  "blurb": "Non-confidential configuration data for pods to consume",
-  "file": "native_configmap.yaml"
- },
- {
-  "key": "secret",
-  "label": "Secret",
-  "api_version": "v1",
-  "blurb": "Sensitive data (base64) consumed by pods",
-  "file": "native_secret.yaml"
- },
- {
-  "key": "serviceaccount",
-  "label": "ServiceAccount",
-  "api_version": "v1",
-  "blurb": "Identity pods use when talking to the API server",
-  "file": "native_serviceaccount.yaml"
- },
- {
-  "key": "persistentvolume",
-  "label": "PersistentVolume",
-  "api_version": "v1",
-  "blurb": "Cluster-wide storage resource provisioned by an admin",
-  "file": "native_persistentvolume.yaml"
- },
- {
-  "key": "persistentvolumeclaim",
-  "label": "PersistentVolumeClaim",
-  "api_version": "v1",
-  "blurb": "A user's request for storage from a PersistentVolume",
-  "file": "native_persistentvolumeclaim.yaml"
- },
- {
-  "key": "role",
-  "label": "Role",
-  "api_version": "rbac.authorization.k8s.io/v1",
-  "blurb": "Namespaced RBAC permission rules",
-  "file": "native_role.yaml"
- },
- {
-  "key": "clusterrole",
-  "label": "ClusterRole",
-  "api_version": "rbac.authorization.k8s.io/v1",
-  "blurb": "Cluster-wide RBAC permission rules",
-  "file": "native_clusterrole.yaml"
- },
- {
-  "key": "rolebinding",
-  "label": "RoleBinding",
-  "api_version": "rbac.authorization.k8s.io/v1",
-  "blurb": "Grants a Role/ClusterRole to subjects in a namespace",
-  "file": "native_rolebinding.yaml"
- },
- {
-  "key": "clusterrolebinding",
-  "label": "ClusterRoleBinding",
-  "api_version": "rbac.authorization.k8s.io/v1",
-  "blurb": "Grants a ClusterRole cluster-wide to subjects",
-  "file": "native_clusterrolebinding.yaml"
- },
- {
-  "key": "ingress",
-  "label": "Ingress",
-  "api_version": "networking.k8s.io/v1",
-  "blurb": "HTTP(S) routing from outside the cluster to services",
-  "file": "native_ingress.yaml"
- },
- {
-  "key": "networkpolicy",
-  "label": "NetworkPolicy",
-  "api_version": "networking.k8s.io/v1",
-  "blurb": "Allowed network traffic flows for pods",
-  "file": "native_networkpolicy.yaml"
- },
- {
-  "key": "storageclass",
-  "label": "StorageClass",
-  "api_version": "storage.k8s.io/v1",
-  "blurb": "Parameters for dynamically provisioned PersistentVolumes",
-  "file": "native_storageclass.yaml"
- },
- {
-  "key": "mutatingwebhookconfiguration",
-  "label": "MutatingWebhookConfiguration",
-  "api_version": "admissionregistration.k8s.io/v1",
-  "blurb": "Registers mutating admission webhooks",
-  "file": "native_mutatingwebhookconfiguration.yaml"
- },
- {
-  "key": "validatingwebhookconfiguration",
-  "label": "ValidatingWebhookConfiguration",
-  "api_version": "admissionregistration.k8s.io/v1",
-  "blurb": "Registers validating admission webhooks",
-  "file": "native_validatingwebhookconfiguration.yaml"
- },
- {
-  "key": "validatingadmissionpolicy",
-  "label": "ValidatingAdmissionPolicy",
-  "api_version": "admissionregistration.k8s.io/v1",
-  "blurb": "Cluster-wide in-tree policy: CEL validations on admission requests",
-  "file": "native_validatingadmissionpolicy.yaml"
- },
- {
-  "key": "gatewayclass",
-  "label": "GatewayClass",
-  "api_version": "gateway.networking.k8s.io/v1",
-  "blurb": "The class of controller implementing a Gateway",
-  "file": "gateway.networking.k8s.io_gatewayclasses.yaml"
- },
- {
-  "key": "gateway",
-  "label": "Gateway",
-  "api_version": "gateway.networking.k8s.io/v1",
-  "blurb": "An instance of a traffic-routing infrastructure",
-  "file": "gateway.networking.k8s.io_gateways.yaml"
- },
- {
-  "key": "httproute",
-  "label": "HTTPRoute",
-  "api_version": "gateway.networking.k8s.io/v1",
-  "blurb": "HTTP request routing rules for a Gateway",
-  "file": "gateway.networking.k8s.io_httproutes.yaml"
- },
- {
-  "key": "grpcroute",
-  "label": "GRPCRoute",
-  "api_version": "gateway.networking.k8s.io/v1",
-  "blurb": "gRPC request routing rules for a Gateway",
-  "file": "gateway.networking.k8s.io_grpcroutes.yaml"
- },
- {
-  "key": "referencegrant",
-  "label": "ReferenceGrant",
-  "api_version": "gateway.networking.k8s.io/v1beta1",
-  "blurb": "Allows cross-namespace references between Gateway API resources",
-  "file": "gateway.networking.k8s.io_referencegrants.yaml"
- },
- {
-  "key": "tenant",
-  "label": "Tenant",
-  "api_version": "capsule.clastix.io/v1beta2",
-  "blurb": "An isolated tenant: namespaces, quotas, RBAC and policies",
-  "file": "capsule.clastix.io_tenants.yaml"
- },
- {
-  "key": "capsuleconfiguration",
-  "label": "CapsuleConfiguration",
-  "api_version": "capsule.clastix.io/v1beta2",
-  "blurb": "Global operator configuration for Capsule",
-  "file": "capsule.clastix.io_capsuleconfigurations.yaml"
- },
- {
-  "key": "tenantresource",
-  "label": "TenantResource",
-  "api_version": "capsule.clastix.io/v1beta2",
-  "blurb": "Propagates a resource into every namespace of a Tenant",
-  "file": "capsule.clastix.io_tenantresources.yaml"
- },
- {
-  "key": "globaltenantresource",
-  "label": "GlobalTenantResource",
-  "api_version": "capsule.clastix.io/v1beta2",
-  "blurb": "Propagates a resource into all Tenants cluster-wide",
-  "file": "capsule.clastix.io_globaltenantresources.yaml"
- },
- {
-  "key": "customquota",
-  "label": "CustomQuota",
-  "api_version": "capsule.clastix.io/v1beta2",
-  "blurb": "Extends Tenant quotas with operator-specific limits",
-  "file": "capsule.clastix.io_customquotas.yaml"
- },
- {
-  "key": "globalcustomquota",
-  "label": "GlobalCustomQuota",
-  "api_version": "capsule.clastix.io/v1beta2",
-  "blurb": "Cluster-wide defaults for operator-specific Tenant limits",
-  "file": "capsule.clastix.io_globalcustomquotas.yaml"
- },
- {
-  "key": "resourcepool",
-  "label": "ResourcePool",
-  "api_version": "capsule.clastix.io/v1beta2",
-  "blurb": "Shared pool of resources allocated across Tenants",
-  "file": "capsule.clastix.io_resourcepools.yaml"
- },
- {
-  "key": "resourcepoolclaim",
-  "label": "ResourcePoolClaim",
-  "api_version": "capsule.clastix.io/v1beta2",
-  "blurb": "A Tenant's claim on a ResourcePool",
-  "file": "capsule.clastix.io_resourcepoolclaims.yaml"
- },
- {
-  "key": "quantityledger",
-  "label": "QuantityLedger",
-  "api_version": "capsule.clastix.io/v1beta2",
-  "blurb": "Bookkeeping of resource usage against ResourcePools",
-  "file": "capsule.clastix.io_quantityledgers.yaml"
- },
- {
-  "key": "globalresourcequota",
-  "label": "GlobalResourceQuota",
-  "api_version": "capsule.clastix.io/v1beta2",
-  "blurb": "Cluster-wide defaults for Tenant resource quotas",
-  "file": "capsule.clastix.io_globalresourcequotas.yaml"
- },
- {
-  "key": "tenantowner",
-  "label": "TenantOwner",
-  "api_version": "capsule.clastix.io/v1beta2",
-  "blurb": "Marks a user or group as owner of a Tenant",
-  "file": "capsule.clastix.io_tenantowners.yaml"
- },
- {
-  "key": "rulestatuses",
-  "label": "RuleStatus",
-  "api_version": "capsule.clastix.io/v1beta2",
-  "blurb": "Status of enforced rules, for auditing tenant compliance",
-  "file": "capsule.clastix.io_rulestatuses.yaml"
- },
- {
-  "key": "scaledobject",
-  "label": "ScaledObject",
-  "api_version": "keda.sh/v1alpha1",
-  "blurb": "Auto-scaling rules for a Deployment or StatefulSet driven by event sources",
-  "file": "keda.sh_scaledobjects.yaml"
- },
- {
-  "key": "scaledjob",
-  "label": "ScaledJob",
-  "api_version": "keda.sh/v1alpha1",
-  "blurb": "Runs Jobs driven by event sources (queue-based batch workloads)",
-  "file": "keda.sh_scaledjobs.yaml"
- },
- {
-  "key": "triggerauthentication",
-  "label": "TriggerAuthentication",
-  "api_version": "keda.sh/v1alpha1",
-  "blurb": "Credentials and secrets for a scaler's event source (namespace-scoped)",
-  "file": "keda.sh_triggerauthentications.yaml"
- },
- {
-  "key": "clustertriggerauthentication",
-  "label": "ClusterTriggerAuthentication",
-  "api_version": "keda.sh/v1alpha1",
-  "blurb": "Cluster-wide credentials for a scaler's event source",
-  "file": "keda.sh_clustertriggerauthentications.yaml"
- },
- {
-  "key": "cloudeventsource",
-  "label": "CloudEventSource",
-  "api_version": "eventing.keda.sh/v1alpha1",
-  "blurb": "Publishes KEDA scaling events as CloudEvents to a destination",
-  "file": "eventing.keda.sh_cloudeventsources.yaml"
- },
- {
-  "key": "clustercloudeventsource",
-  "label": "ClusterCloudEventSource",
-  "api_version": "eventing.keda.sh/v1alpha1",
-  "blurb": "Cluster-wide CloudEvents destination for KEDA scaling events",
-  "file": "eventing.keda.sh_clustercloudeventsources.yaml"
- },
- {
-  "key": "certificate",
-  "label": "Certificate",
-  "api_version": "cert-manager.io/v1",
-  "blurb": "Requests and renews an X.509 certificate from an Issuer",
-  "file": "cert-manager.io_certificates.yaml"
- },
- {
-  "key": "issuer",
-  "label": "Issuer",
-  "api_version": "cert-manager.io/v1",
-  "blurb": "A namespace-scoped X.509 issuer (CA, ACME, self-signed, \u2026)",
-  "file": "cert-manager.io_issuers.yaml"
- },
- {
-  "key": "clusterissuer",
-  "label": "ClusterIssuer",
-  "api_version": "cert-manager.io/v1",
-  "blurb": "A cluster-wide X.509 issuer (CA, ACME, self-signed, \u2026)",
-  "file": "cert-manager.io_clusterissuers.yaml"
- },
- {
-  "key": "certificaterequest",
-  "label": "CertificateRequest",
-  "api_version": "cert-manager.io/v1",
-  "blurb": "The resource sent to an Issuer to obtain a signed certificate",
-  "file": "cert-manager.io_certificaterequests.yaml"
- },
- {
-  "key": "challenge",
-  "label": "Challenge",
-  "api_version": "acme.cert-manager.io/v1",
-  "blurb": "Resolves an ACME challenge authorization for a domain",
-  "file": "acme.cert-manager.io_challenges.yaml"
- },
- {
-  "key": "order",
-  "label": "Order",
-  "api_version": "acme.cert-manager.io/v1",
-  "blurb": "Tracks an ACME order and its challenges for a certificate",
-  "file": "acme.cert-manager.io_orders.yaml"
- },
- {
-  "key": "application",
-  "label": "Application",
-  "api_version": "argoproj.io/v1alpha1",
-  "blurb": "GitOps deployment of an app from a source repo into a destination",
-  "file": "argoproj.io_applications.yaml"
- },
- {
-  "key": "applicationset",
-  "label": "ApplicationSet",
-  "api_version": "argoproj.io/v1alpha1",
-  "blurb": "Template generating Applications across a matrix of parameters",
-  "file": "argoproj.io_applicationsets.yaml"
- },
- {
-  "key": "appproject",
-  "label": "AppProject",
-  "api_version": "argoproj.io/v1alpha1",
-  "blurb": "Logical grouping of Applications: repos, clusters and RBAC",
-  "file": "argoproj.io_appprojects.yaml"
- },
- {
-  "key": "argocd",
-  "label": "ArgoCD",
-  "api_version": "argoproj.io/v1beta1",
-  "blurb": "Argo CD server installation managed by the argocd-operator",
-  "file": "argoproj.io_argocds.yaml"
- },
- {
-  "key": "argocdexport",
-  "label": "ArgoCDExport",
-  "api_version": "argoproj.io/v1alpha1",
-  "blurb": "Backup export of an ArgoCD custom resource",
-  "file": "argoproj.io_argocdexports.yaml"
- },
- {
-  "key": "namespacemanagement",
-  "label": "NamespaceManagement",
-  "api_version": "argoproj.io/v1beta1",
-  "blurb": "Operator-managed namespace for an Application destination",
-  "file": "argoproj.io_namespacemanagements.yaml"
- },
- {
-  "key": "argocdnotification",
-  "label": "NotificationsConfiguration",
-  "api_version": "argoproj.io/v1alpha1",
-  "blurb": "Notification templates and triggers for the notifications controller",
-  "file": "argoproj.io_notificationsconfigurations.yaml"
- },
- {
-  "key": "argocdimageupdater",
-  "label": "ImageUpdater",
-  "api_version": "argocd-image-updater.argoproj.io/v1alpha1",
-  "blurb": "Argo CD image-updater controller configuration",
-  "file": "argocd-image-updater.argoproj.io_imageupdaters.yaml"
- },
- {
-  "key": "rollout",
-  "label": "Rollout",
-  "api_version": "argoproj.io/v1alpha1",
-  "blurb": "Progressive delivery: canary or blue-green replacement for a Deployment",
-  "file": "argoproj.io_rollouts.yaml"
- },
- {
-  "key": "analysisrun",
-  "label": "AnalysisRun",
-  "api_version": "argoproj.io/v1alpha1",
-  "blurb": "One execution of an AnalysisTemplate's metric queries",
-  "file": "argoproj.io_analysisruns.yaml"
- },
- {
-  "key": "analysistemplate",
-  "label": "AnalysisTemplate",
-  "api_version": "argoproj.io/v1alpha1",
-  "blurb": "Reusable metric queries that gate a rollout",
-  "file": "argoproj.io_analysistemplates.yaml"
- },
- {
-  "key": "clusteranalysistemplate",
-  "label": "ClusterAnalysisTemplate",
-  "api_version": "argoproj.io/v1alpha1",
-  "blurb": "Cluster-wide reusable metric queries for rollouts",
-  "file": "argoproj.io_clusteranalysistemplates.yaml"
- },
- {
-  "key": "experiment",
-  "label": "Experiment",
-  "api_version": "argoproj.io/v1alpha1",
-  "blurb": "Runs template replicas for a limited time (A/B testing steps)",
-  "file": "argoproj.io_experiments.yaml"
- },
- {
-  "key": "rolloutplugin",
-  "label": "RolloutPlugin",
-  "api_version": "argoproj.io/v1alpha1",
-  "blurb": "Traffic-routing plugin script referenced by a Rollout",
-  "file": "argoproj.io_rolloutplugins.yaml"
- },
- {
-  "key": "clusterpolicy",
-  "label": "ClusterPolicy",
-  "api_version": "kyverno.io/v1",
-  "blurb": "Cluster-wide validating/mutating/generating policy rule set",
-  "file": "kyverno.io_clusterpolicies.yaml"
- },
- {
-  "key": "policy",
-  "label": "Policy",
-  "api_version": "kyverno.io/v1",
-  "blurb": "Namespaced validating/mutating/generating policy rule set",
-  "file": "kyverno.io_policies.yaml"
- },
- {
-  "key": "cleanuppolicy",
-  "label": "CleanupPolicy",
-  "api_version": "kyverno.io/v2",
-  "blurb": "Namespaced scheduled deletion of matching resources",
-  "file": "kyverno.io_cleanuppolicies.yaml"
- },
- {
-  "key": "clustercleanuppolicy",
-  "label": "ClusterCleanupPolicy",
-  "api_version": "kyverno.io/v2",
-  "blurb": "Cluster-wide scheduled deletion of matching resources",
-  "file": "kyverno.io_clustercleanuppolicies.yaml"
- },
- {
-  "key": "policyexception",
-  "label": "PolicyException",
-  "api_version": "kyverno.io/v2",
-  "blurb": "Exempts matching resources from named policies",
-  "file": "kyverno.io_policyexceptions.yaml"
- },
- {
-  "key": "globalcontextentry",
-  "label": "GlobalContextEntry",
-  "api_version": "kyverno.io/v2beta1",
-  "blurb": "Cluster-wide external data (API call or image registry) for rules",
-  "file": "kyverno.io_globalcontextentries.yaml"
- },
- {
-  "key": "updaterequest",
-  "label": "UpdateRequest",
-  "api_version": "kyverno.io/v2",
-  "blurb": "Internal object tracking generate/mutate rule application",
-  "file": "kyverno.io_updaterequests.yaml"
- },
- {
-  "key": "validatingpolicy",
-  "label": "ValidatingPolicy",
-  "api_version": "policies.kyverno.io/v1beta1",
-  "blurb": "CEL validating admission rule (declarative policy API)",
-  "file": "policies.kyverno.io_validatingpolicies.yaml"
- },
- {
-  "key": "namespacedvalidatingpolicy",
-  "label": "NamespacedValidatingPolicy",
-  "api_version": "policies.kyverno.io/v1beta1",
-  "blurb": "Namespaced CEL validating admission rule",
-  "file": "policies.kyverno.io_namespacedvalidatingpolicies.yaml"
- },
- {
-  "key": "mutatingpolicy",
-  "label": "MutatingPolicy",
-  "api_version": "policies.kyverno.io/v1beta1",
-  "blurb": "CEL mutating admission rule (declarative policy API)",
-  "file": "policies.kyverno.io_mutatingpolicies.yaml"
- },
- {
-  "key": "namespacedmutatingpolicy",
-  "label": "NamespacedMutatingPolicy",
-  "api_version": "policies.kyverno.io/v1beta1",
-  "blurb": "Namespaced CEL mutating admission rule",
-  "file": "policies.kyverno.io_namespacedmutatingpolicies.yaml"
- },
- {
-  "key": "generatingpolicy",
-  "label": "GeneratingPolicy",
-  "api_version": "policies.kyverno.io/v1beta1",
-  "blurb": "CEL rule that generates companion resources",
-  "file": "policies.kyverno.io_generatingpolicies.yaml"
- },
- {
-  "key": "namespacedgeneratingpolicy",
-  "label": "NamespacedGeneratingPolicy",
-  "api_version": "policies.kyverno.io/v1beta1",
-  "blurb": "Namespaced CEL rule that generates companion resources",
-  "file": "policies.kyverno.io_namespacedgeneratingpolicies.yaml"
- },
- {
-  "key": "deletingpolicy",
-  "label": "DeletingPolicy",
-  "api_version": "policies.kyverno.io/v1beta1",
-  "blurb": "CEL rule that deletes matching resources",
-  "file": "policies.kyverno.io_deletingpolicies.yaml"
- },
- {
-  "key": "namespaceddeletingpolicy",
-  "label": "NamespacedDeletingPolicy",
-  "api_version": "policies.kyverno.io/v1beta1",
-  "blurb": "Namespaced CEL rule that deletes matching resources",
-  "file": "policies.kyverno.io_namespaceddeletingpolicies.yaml"
- },
- {
-  "key": "imagevalidatingpolicy",
-  "label": "ImageValidatingPolicy",
-  "api_version": "policies.kyverno.io/v1beta1",
-  "blurb": "CEL rule verifying container images (attestations, signatures)",
-  "file": "policies.kyverno.io_imagevalidatingpolicies.yaml"
- },
- {
-  "key": "namespacedimagevalidatingpolicy",
-  "label": "NamespacedImageValidatingPolicy",
-  "api_version": "policies.kyverno.io/v1beta1",
-  "blurb": "Namespaced CEL rule verifying container images",
-  "file": "policies.kyverno.io_namespacedimagevalidatingpolicies.yaml"
- },
- {
-  "key": "policyexceptionbeta",
-  "label": "PolicyException",
-  "api_version": "policies.kyverno.io/v1beta1",
-  "blurb": "Exempts resources from policies (declarative policy API)",
-  "file": "policies.kyverno.io_policyexceptions.yaml"
- },
- {
-  "key": "policyreport",
-  "label": "PolicyReport",
-  "api_version": "wgpolicyk8s.io/v1alpha2",
-  "blurb": "Per-namespace policy compliance results (wgpolicyk8s.io)",
-  "file": "wgpolicyk8s.io_policyreports.yaml"
- },
- {
-  "key": "clusterpolicyreport",
-  "label": "ClusterPolicyReport",
-  "api_version": "wgpolicyk8s.io/v1alpha2",
-  "blurb": "Cluster-wide policy compliance results (wgpolicyk8s.io)",
-  "file": "wgpolicyk8s.io_clusterpolicyreports.yaml"
- },
- {
-  "key": "ephemeralreport",
-  "label": "EphemeralReport",
-  "api_version": "reports.kyverno.io/v1",
-  "blurb": "Short-lived results of one policy evaluation",
-  "file": "reports.kyverno.io_ephemeralreports.yaml"
- },
- {
-  "key": "clusterephemeralreport",
-  "label": "ClusterEphemeralReport",
-  "api_version": "reports.kyverno.io/v1",
-  "blurb": "Cluster-wide short-lived results of one policy evaluation",
-  "file": "reports.kyverno.io_clusterephemeralreports.yaml"
- },
- {
-  "key": "resourcequota",
-  "label": "ResourceQuota",
-  "api_version": "v1",
-  "blurb": "Hard limits on aggregate resource consumption per namespace",
-  "file": "native_resourcequota.yaml"
- },
- {
-  "key": "priorityclass",
-  "label": "PriorityClass",
-  "api_version": "scheduling.k8s.io/v1",
-  "blurb": "Maps a priority value to a class name for pod scheduling",
-  "file": "native_priorityclass.yaml"
- },
- {
-  "key": "ingressclass",
-  "label": "IngressClass",
-  "api_version": "networking.k8s.io/v1",
-  "blurb": "The class of controller implementing an Ingress",
-  "file": "native_ingressclass.yaml"
- },
- {
-  "key": "runtimeclass",
-  "label": "RuntimeClass",
-  "api_version": "node.k8s.io/v1",
-  "blurb": "Selects the container runtime configuration for a pod",
-  "file": "native_runtimeclass.yaml"
- },
- {
-  "key": "service",
-  "label": "Service",
-  "api_version": "v1",
-  "blurb": "Stable virtual IP/DNS exposing a set of pods",
-  "file": "native_service.yaml"
- },
- {
-  "key": "endpoints",
-  "label": "Endpoints",
-  "api_version": "v1",
-  "blurb": "Legacy addresses backing a Service (superseded by EndpointSlice)",
-  "file": "native_endpoints.yaml"
- },
- {
-  "key": "endpointslice",
-  "label": "EndpointSlice",
-  "api_version": "discovery.k8s.io/v1",
-  "blurb": "Scalable list of network endpoints backing a Service",
-  "file": "native_endpointslice.yaml"
- },
- {
-  "key": "lease",
-  "label": "Lease",
-  "api_version": "coordination.k8s.io/v1",
-  "blurb": "Heartbeat/lock object for leader election and node lifecycle",
-  "file": "native_lease.yaml"
- },
- {
-  "key": "apiservice",
-  "label": "APIService",
-  "api_version": "apiregistration.k8s.io/v1",
-  "blurb": "Registers an aggregated API server under a group/version",
-  "file": "native_apiservice.yaml"
- },
- {
-  "key": "csidriver",
-  "label": "CSIDriver",
-  "api_version": "storage.k8s.io/v1",
-  "blurb": "Cluster-wide registration of a CSI driver and its capabilities",
-  "file": "native_csidriver.yaml"
- },
- {
-  "key": "csinode",
-  "label": "CSINode",
-  "api_version": "storage.k8s.io/v1",
-  "blurb": "Per-node CSI driver topology information",
-  "file": "native_csinode.yaml"
- },
- {
-  "key": "volumeattachment",
-  "label": "VolumeAttachment",
-  "api_version": "storage.k8s.io/v1",
-  "blurb": "Attaches a volume to a node via a CSI driver",
-  "file": "native_volumeattachment.yaml"
- },
- {
-  "key": "horizontalpodautoscaler",
-  "label": "HorizontalPodAutoscaler",
-  "api_version": "autoscaling/v2",
-  "blurb": "Automatically scales a workload from observed metrics",
-  "file": "native_horizontalpodautoscaler.yaml"
- },
- {
-  "key": "resourceclaim",
-  "label": "ResourceClaim",
-  "api_version": "resource.k8s.io/v1beta1",
-  "blurb": "A workload's request for devices from a driver-allocated pool (DRA)",
-  "file": "native_resourceclaim.yaml"
- },
- {
-  "key": "resourceclaimtemplate",
-  "label": "ResourceClaimTemplate",
-  "api_version": "resource.k8s.io/v1beta1",
-  "blurb": "Template for creating ResourceClaims alongside pods (DRA)",
-  "file": "native_resourceclaimtemplate.yaml"
- },
- {
-  "key": "resourceslice",
-  "label": "ResourceSlice",
-  "api_version": "resource.k8s.io/v1beta1",
-  "blurb": "A driver's published inventory of allocatable devices (DRA)",
-  "file": "native_resourceslice.yaml"
- },
- {
-  "key": "deviceclass",
-  "label": "DeviceClass",
-  "api_version": "resource.k8s.io/v1beta1",
-  "blurb": "Vendor-specific selectors and config for a class of devices (DRA)",
-  "file": "native_deviceclass.yaml"
- },
- {
-  "key": "storageversionmigration",
-  "label": "StorageVersionMigration",
-  "api_version": "storagemigration.k8s.io/v1alpha1",
-  "blurb": "Requests migration of stored objects to the latest storage version",
-  "file": "native_storageversionmigration.yaml"
- },
- {
-  "key": "mutatingadmissionpolicy",
-  "label": "MutatingAdmissionPolicy",
-  "api_version": "admissionregistration.k8s.io/v1alpha1",
-  "blurb": "Cluster-wide in-tree policy: CEL mutations on admission requests",
-  "file": "native_mutatingadmissionpolicy.yaml"
- },
- {
-  "key": "mutatingadmissionpolicybinding",
-  "label": "MutatingAdmissionPolicyBinding",
-  "api_version": "admissionregistration.k8s.io/v1alpha1",
-  "blurb": "Binds a MutatingAdmissionPolicy to matched resources with params",
-  "file": "native_mutatingadmissionpolicybinding.yaml"
- },
- {
-  "key": "prometheus",
-  "label": "Prometheus",
-  "api_version": "monitoring.coreos.com/v1",
-  "blurb": "Runs a highly available Prometheus server with its scrapes",
-  "file": "monitoring.coreos.com_prometheuses.yaml"
- },
- {
-  "key": "alertmanager",
-  "label": "Alertmanager",
-  "api_version": "monitoring.coreos.com/v1",
-  "blurb": "Runs a highly available Alertmanager cluster for alert routing",
-  "file": "monitoring.coreos.com_alertmanagers.yaml"
- },
- {
-  "key": "prometheusrule",
-  "label": "PrometheusRule",
-  "api_version": "monitoring.coreos.com/v1",
-  "blurb": "Alerting and recording rules for Prometheus",
-  "file": "monitoring.coreos.com_prometheusrules.yaml"
- },
- {
-  "key": "servicemonitor",
-  "label": "ServiceMonitor",
-  "api_version": "monitoring.coreos.com/v1",
-  "blurb": "Scrapes Services matching label selectors for Prometheus",
-  "file": "monitoring.coreos.com_servicemonitors.yaml"
- },
- {
-  "key": "podmonitor",
-  "label": "PodMonitor",
-  "api_version": "monitoring.coreos.com/v1",
-  "blurb": "Scrapes pods matching label selectors for Prometheus",
-  "file": "monitoring.coreos.com_podmonitors.yaml"
- },
- {
-  "key": "probe",
-  "label": "Probe",
-  "api_version": "monitoring.coreos.com/v1",
-  "blurb": "Blackbox probes of static targets through the exporter",
-  "file": "monitoring.coreos.com_probes.yaml"
- },
- {
-  "key": "thanosruler",
-  "label": "ThanosRuler",
-  "api_version": "monitoring.coreos.com/v1",
-  "blurb": "Runs a Thanos Ruler evaluating recording and alerting rules",
-  "file": "monitoring.coreos.com_thanosrulers.yaml"
- },
- {
-  "key": "scrapeconfig",
-  "label": "ScrapeConfig",
-  "api_version": "monitoring.coreos.com/v1alpha1",
-  "blurb": "Extra scrape_config entries for a Prometheus",
-  "file": "monitoring.coreos.com_scrapeconfigs.yaml"
- },
- {
-  "key": "prometheusagent",
-  "label": "PrometheusAgent",
-  "api_version": "monitoring.coreos.com/v1alpha1",
-  "blurb": "Agent-mode Prometheus: remote-write only, no local storage",
-  "file": "monitoring.coreos.com_prometheusagents.yaml"
- },
- {
-  "key": "alertmanagerconfig",
-  "label": "AlertmanagerConfig",
-  "api_version": "monitoring.coreos.com/v1alpha1",
-  "blurb": "Namespaced alert routing rules merged into an Alertmanager",
-  "file": "monitoring.coreos.com_alertmanagerconfigs.yaml"
- },
- {
-  "key": "jaeger",
-  "label": "Jaeger",
-  "api_version": "jaegertracing.io/v1",
-  "blurb": "Jaeger tracing deployment (allInOne, production or sidecar)",
-  "file": "jaegertracing.io_jaegers.yaml"
- },
- {
-  "key": "velerobackup",
-  "label": "Backup",
-  "api_version": "velero.io/v1",
-  "blurb": "Point-in-time backup of the selected Kubernetes resources",
-  "file": "velero.io_backups.yaml"
- },
- {
-  "key": "restore",
-  "label": "Restore",
-  "api_version": "velero.io/v1",
-  "blurb": "Restores backed-up resources into the cluster",
-  "file": "velero.io_restores.yaml"
- },
- {
-  "key": "schedule",
-  "label": "Schedule",
-  "api_version": "velero.io/v1",
-  "blurb": "Cron schedule creating recurring Backups",
-  "file": "velero.io_schedules.yaml"
- },
- {
-  "key": "backupstoragelocation",
-  "label": "BackupStorageLocation",
-  "api_version": "velero.io/v1",
-  "blurb": "Where backups and snapshots are persisted (S3, Azure, GCP\u2026)",
-  "file": "velero.io_backupstoragelocations.yaml"
- },
- {
-  "key": "volumesnapshotlocation",
-  "label": "VolumeSnapshotLocation",
-  "api_version": "velero.io/v1",
-  "blurb": "Where volume snapshots are created",
-  "file": "velero.io_volumesnapshotlocations.yaml"
- },
- {
-  "key": "backuprepository",
-  "label": "BackupRepository",
-  "api_version": "velero.io/v1",
-  "blurb": "Storage repository for pod volume backups",
-  "file": "velero.io_backuprepositories.yaml"
- },
- {
-  "key": "deletebackuprequest",
-  "label": "DeleteBackupRequest",
-  "api_version": "velero.io/v1",
-  "blurb": "Requests deletion of a backup and its snapshots",
-  "file": "velero.io_deletebackuprequests.yaml"
- },
- {
-  "key": "downloadrequest",
-  "label": "DownloadRequest",
-  "api_version": "velero.io/v1",
-  "blurb": "Requests a downloadable backup artifact URL",
-  "file": "velero.io_downloadrequests.yaml"
- },
- {
-  "key": "podvolumebackup",
-  "label": "PodVolumeBackup",
-  "api_version": "velero.io/v1",
-  "blurb": "Backs up a pod volume into the backup repository",
-  "file": "velero.io_podvolumebackups.yaml"
- },
- {
-  "key": "podvolumerestore",
-  "label": "PodVolumeRestore",
-  "api_version": "velero.io/v1",
-  "blurb": "Restores a pod volume from the backup repository",
-  "file": "velero.io_podvolumerestores.yaml"
- },
- {
-  "key": "serverstatusrequest",
-  "label": "ServerStatusRequest",
-  "api_version": "velero.io/v1",
-  "blurb": "Probes the Velero server for its plugin status",
-  "file": "velero.io_serverstatusrequests.yaml"
- },
- {
-  "key": "dataupload",
-  "label": "DataUpload",
-  "api_version": "velero.io/v2alpha1",
-  "blurb": "Internal request moving backup data to a repository",
-  "file": "velero.io_datauploads.yaml"
- },
- {
-  "key": "datadownload",
-  "label": "DataDownload",
-  "api_version": "velero.io/v2alpha1",
-  "blurb": "Internal request moving restore data from a repository",
-  "file": "velero.io_datadownloads.yaml"
- },
- {
-  "key": "cephcluster",
-  "label": "CephCluster",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "A Ceph cluster: mons, mgrs, OSDs and its storage",
-  "file": "ceph.rook.io_cephclusters.yaml"
- },
- {
-  "key": "cephblockpool",
-  "label": "CephBlockPool",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "Replicated or erasure-coded Ceph RBD pool",
-  "file": "ceph.rook.io_cephblockpools.yaml"
- },
- {
-  "key": "cephblockpoolradosnamespace",
-  "label": "CephBlockPoolRadosNamespace",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "Rados namespace slice of a CephBlockPool",
-  "file": "ceph.rook.io_cephblockpoolradosnamespaces.yaml"
- },
- {
-  "key": "cephfilesystem",
-  "label": "CephFilesystem",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "CephFS file system with its data and metadata pools",
-  "file": "ceph.rook.io_cephfilesystems.yaml"
- },
- {
-  "key": "cephfilesystemmirror",
-  "label": "CephFilesystemMirror",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "Mirrors a CephFS to a remote Ceph cluster",
-  "file": "ceph.rook.io_cephfilesystemmirrors.yaml"
- },
- {
-  "key": "cephfilesystemsubvolumegroup",
-  "label": "CephFilesystemSubVolumeGroup",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "SubVolume group of a CephFS file system",
-  "file": "ceph.rook.io_cephfilesystemsubvolumegroups.yaml"
- },
- {
-  "key": "cephnfs",
-  "label": "CephNFS",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "NFS-Ganesha server exporting CephFS volumes",
-  "file": "ceph.rook.io_cephnfses.yaml"
- },
- {
-  "key": "cephnvmeofgateway",
-  "label": "CephNVMeOFGateway",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "NVMe-oF gateway onto a Ceph RBD pool",
-  "file": "ceph.rook.io_cephnvmeofgateways.yaml"
- },
- {
-  "key": "cephobjectstore",
-  "label": "CephObjectStore",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "Ceph RGW object store with its pools",
-  "file": "ceph.rook.io_cephobjectstores.yaml"
- },
- {
-  "key": "cephobjectstoreuser",
-  "label": "CephObjectStoreUser",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "RGW user credentials for a CephObjectStore",
-  "file": "ceph.rook.io_cephobjectstoreusers.yaml"
- },
- {
-  "key": "cephobjectstoreaccount",
-  "label": "CephObjectStoreAccount",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "RGW account bound to a CephObjectStore user",
-  "file": "ceph.rook.io_cephobjectstoreaccounts.yaml"
- },
- {
-  "key": "cephobjectzone",
-  "label": "CephObjectZone",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "Zone of a multisite Ceph object store",
-  "file": "ceph.rook.io_cephobjectzones.yaml"
- },
- {
-  "key": "cephobjectzonegroup",
-  "label": "CephObjectZoneGroup",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "Zone group of a multisite Ceph object store",
-  "file": "ceph.rook.io_cephobjectzonegroups.yaml"
- },
- {
-  "key": "cephobjectrealm",
-  "label": "CephObjectRealm",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "Realm of a multisite Ceph object store",
-  "file": "ceph.rook.io_cephobjectrealms.yaml"
- },
- {
-  "key": "cephrbdmirror",
-  "label": "CephRBDMirror",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "Mirrors RBD images to a remote Ceph cluster",
-  "file": "ceph.rook.io_cephrbdmirrors.yaml"
- },
- {
-  "key": "cephclient",
-  "label": "CephClient",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "Ceph credentials for a user or service account",
-  "file": "ceph.rook.io_cephclients.yaml"
- },
- {
-  "key": "cephbucketnotification",
-  "label": "CephBucketNotification",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "S3-style notification when a bucket object changes",
-  "file": "ceph.rook.io_cephbucketnotifications.yaml"
- },
- {
-  "key": "cephbuckettopic",
-  "label": "CephBucketTopic",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "Topic endpoint delivering CephBucketNotifications",
-  "file": "ceph.rook.io_cephbuckettopics.yaml"
- },
- {
-  "key": "cephcosidriver",
-  "label": "CephCOSIDriver",
-  "api_version": "ceph.rook.io/v1",
-  "blurb": "COSI driver sidecar serving object bucket claims",
-  "file": "ceph.rook.io_cephcosidrivers.yaml"
- },
- {
-  "key": "objectbucketclaim",
-  "label": "ObjectBucketClaim",
-  "api_version": "objectbucket.io/v1alpha1",
-  "blurb": "Provisions and claims an object bucket (S3-style)",
-  "file": "objectbucket.io_objectbucketclaims.yaml"
- },
- {
-  "key": "objectbucket",
-  "label": "ObjectBucket",
-  "api_version": "objectbucket.io/v1alpha1",
-  "blurb": "Provisioned object bucket bound to a claim",
-  "file": "objectbucket.io_objectbuckets.yaml"
- },
- {
-  "key": "elasticsearch",
-  "label": "Elasticsearch",
-  "api_version": "elasticsearch.k8s.elastic.co/v1",
-  "blurb": "Elasticsearch cluster with its node sets and storage",
-  "file": "elasticsearch.k8s.elastic.co_elasticsearches.yaml"
- },
- {
-  "key": "kibana",
-  "label": "Kibana",
-  "api_version": "kibana.k8s.elastic.co/v1",
-  "blurb": "Kibana instance connected to an Elasticsearch",
-  "file": "kibana.k8s.elastic.co_kibanas.yaml"
- },
- {
-  "key": "agent",
-  "label": "Agent",
-  "api_version": "agent.k8s.elastic.co/v1alpha1",
-  "blurb": "Elastic Agent fleet shipping data to the stack",
-  "file": "agent.k8s.elastic.co_agents.yaml"
- },
- {
-  "key": "apmserver",
-  "label": "ApmServer",
-  "api_version": "apm.k8s.elastic.co/v1",
-  "blurb": "APM server receiving traces from instrumented apps",
-  "file": "apm.k8s.elastic.co_apmservers.yaml"
- },
- {
-  "key": "beat",
-  "label": "Beat",
-  "api_version": "beat.k8s.elastic.co/v1beta1",
-  "blurb": "Beat shipper (Filebeat, Metricbeat\u2026) harvesting data",
-  "file": "beat.k8s.elastic.co_beats.yaml"
- },
- {
-  "key": "logstash",
-  "label": "Logstash",
-  "api_version": "logstash.k8s.elastic.co/v1alpha1",
-  "blurb": "Logstash pipeline ingesting and transforming data",
-  "file": "logstash.k8s.elastic.co_logstashes.yaml"
- },
- {
-  "key": "enterprisesearch",
-  "label": "EnterpriseSearch",
-  "api_version": "enterprisesearch.k8s.elastic.co/v1",
-  "blurb": "Elastic Enterprise Search (end-of-life 2024, listed for reference)",
-  "file": "enterprisesearch.k8s.elastic.co_enterprisesearches.yaml"
- },
- {
-  "key": "elasticmapsserver",
-  "label": "ElasticMapsServer",
-  "api_version": "maps.k8s.elastic.co/v1alpha1",
-  "blurb": "Elastic Maps Server rendering map layers",
-  "file": "maps.k8s.elastic.co_elasticmapsservers.yaml"
- },
- {
-  "key": "elasticsearchautoscaler",
-  "label": "ElasticsearchAutoscaler",
-  "api_version": "autoscaling.k8s.elastic.co/v1alpha1",
-  "blurb": "Autoscaling policy for an Elasticsearch node set",
-  "file": "autoscaling.k8s.elastic.co_elasticsearchautoscalers.yaml"
- },
- {
-  "key": "stackconfigpolicy",
-  "label": "StackConfigPolicy",
-  "api_version": "stackconfigpolicy.k8s.elastic.co/v1alpha1",
-  "blurb": "Secure default settings applied across the stack",
-  "file": "stackconfigpolicy.k8s.elastic.co_stackconfigpolicies.yaml"
- },
- {
-  "key": "packageregistry",
-  "label": "PackageRegistry",
-  "api_version": "packageregistry.k8s.elastic.co/v1alpha1",
-  "blurb": "Elastic Package Registry serving integration packages",
-  "file": "packageregistry.k8s.elastic.co_packageregistries.yaml"
- },
- {
-  "key": "autoopsagentpolicy",
-  "label": "AutoOpsAgentPolicy",
-  "api_version": "autoops.k8s.elastic.co/v1alpha1",
-  "blurb": "AutoOps policy enforced through an Elastic Agent",
-  "file": "autoops.k8s.elastic.co_autoopsagentpolicies.yaml"
- },
- {
-  "key": "grafana",
-  "label": "Grafana",
-  "api_version": "grafana.integreatly.org/v1beta1",
-  "blurb": "Grafana instance deployed and managed by the operator",
-  "file": "grafana.integreatly.org_grafanas.yaml"
- },
- {
-  "key": "grafanadashboard",
-  "label": "GrafanaDashboard",
-  "api_version": "grafana.integreatly.org/v1beta1",
-  "blurb": "Dashboard JSON imported into a Grafana",
-  "file": "grafana.integreatly.org_grafanadashboards.yaml"
- },
- {
-  "key": "grafanadatasource",
-  "label": "GrafanaDatasource",
-  "api_version": "grafana.integreatly.org/v1beta1",
-  "blurb": "Data source (Prometheus, Loki\u2026) imported into Grafana",
-  "file": "grafana.integreatly.org_grafanadatasources.yaml"
- },
- {
-  "key": "grafanaalertrulegroup",
-  "label": "GrafanaAlertRuleGroup",
-  "api_version": "grafana.integreatly.org/v1beta1",
-  "blurb": "Alert rule group with its evaluated expressions",
-  "file": "grafana.integreatly.org_grafanaalertrulegroups.yaml"
- },
- {
-  "key": "grafanacontactpoint",
-  "label": "GrafanaContactPoint",
-  "api_version": "grafana.integreatly.org/v1beta1",
-  "blurb": "Notification receiver for fired alerts",
-  "file": "grafana.integreatly.org_grafanacontactpoints.yaml"
- },
- {
-  "key": "grafanafolder",
-  "label": "GrafanaFolder",
-  "api_version": "grafana.integreatly.org/v1beta1",
-  "blurb": "Dashboard folder created in a Grafana",
-  "file": "grafana.integreatly.org_grafanafolders.yaml"
- },
- {
-  "key": "grafanalibrarypanel",
-  "label": "GrafanaLibraryPanel",
-  "api_version": "grafana.integreatly.org/v1beta1",
-  "blurb": "Reusable panel imported into Grafana",
-  "file": "grafana.integreatly.org_grafanalibrarypanels.yaml"
- },
- {
-  "key": "grafanamanifest",
-  "label": "GrafanaManifest",
-  "api_version": "grafana.integreatly.org/v1beta1",
-  "blurb": "Raw Grafana resource applied through the operator",
-  "file": "grafana.integreatly.org_grafanamanifests.yaml"
- },
- {
-  "key": "grafanamutetiming",
-  "label": "GrafanaMuteTiming",
-  "api_version": "grafana.integreatly.org/v1beta1",
-  "blurb": "Interval during which notifications are muted",
-  "file": "grafana.integreatly.org_grafanamutetimings.yaml"
- },
- {
-  "key": "grafananotificationpolicy",
-  "label": "GrafanaNotificationPolicy",
-  "api_version": "grafana.integreatly.org/v1beta1",
-  "blurb": "Root notification routing policy",
-  "file": "grafana.integreatly.org_grafananotificationpolicies.yaml"
- },
- {
-  "key": "grafananotificationpolicyroute",
-  "label": "GrafanaNotificationPolicyRoute",
-  "api_version": "grafana.integreatly.org/v1beta1",
-  "blurb": "Nested route in the notification policy tree",
-  "file": "grafana.integreatly.org_grafananotificationpolicyroutes.yaml"
- },
- {
-  "key": "grafananotificationtemplate",
-  "label": "GrafanaNotificationTemplate",
-  "api_version": "grafana.integreatly.org/v1beta1",
-  "blurb": "Go template for notification message content",
-  "file": "grafana.integreatly.org_grafananotificationtemplates.yaml"
- },
- {
-  "key": "grafanaserviceaccount",
-  "label": "GrafanaServiceAccount",
-  "api_version": "grafana.integreatly.org/v1beta1",
-  "blurb": "Grafana service account with its tokens",
-  "file": "grafana.integreatly.org_grafanaserviceaccounts.yaml"
- },
- {
-  "key": "grafanasilence",
-  "label": "GrafanaSilence",
-  "api_version": "grafana.integreatly.org/v1beta1",
-  "blurb": "Silences alerts matching labels for a period",
-  "file": "grafana.integreatly.org_grafanasilences.yaml"
- },
- {
-  "key": "lokistack",
-  "label": "LokiStack",
-  "api_version": "loki.grafana.com/v1",
-  "blurb": "Scalable Loki log aggregation with storage and ruler",
-  "file": "loki.grafana.com_lokistacks.yaml"
- },
- {
-  "key": "alertingrule",
-  "label": "AlertingRule",
-  "api_version": "loki.grafana.com/v1",
-  "blurb": "Alerting rules evaluated by the Loki ruler",
-  "file": "loki.grafana.com_alertingrules.yaml"
- },
- {
-  "key": "recordingrule",
-  "label": "RecordingRule",
-  "api_version": "loki.grafana.com/v1",
-  "blurb": "Recording rules producing new Loki metrics",
-  "file": "loki.grafana.com_recordingrules.yaml"
- },
- {
-  "key": "rulerconfig",
-  "label": "RulerConfig",
-  "api_version": "loki.grafana.com/v1",
-  "blurb": "External URL and tenant limits for rule evaluation",
-  "file": "loki.grafana.com_rulerconfigs.yaml"
- },
- {
-  "key": "opentelemetrycollector",
-  "label": "OpenTelemetryCollector",
-  "api_version": "opentelemetry.io/v1beta1",
-  "blurb": "OTel collector pipeline: receivers, processors, exporters",
-  "file": "opentelemetry.io_opentelemetrycollectors.yaml"
- },
- {
-  "key": "targetallocator",
-  "label": "TargetAllocator",
-  "api_version": "opentelemetry.io/v1alpha1",
-  "blurb": "Distributes scrape targets across collector shards",
-  "file": "opentelemetry.io_targetallocators.yaml"
- },
- {
-  "key": "opampbridge",
-  "label": "OpAMPBridge",
-  "api_version": "opentelemetry.io/v1alpha1",
-  "blurb": "OpAMP bridge managing collectors remotely",
-  "file": "opentelemetry.io_opampbridges.yaml"
- },
- {
-  "key": "ciliumnetworkpolicy",
-  "label": "CiliumNetworkPolicy",
-  "api_version": "cilium.io/v2",
-  "blurb": "L3/L4/L7 policy with identity-based rules",
-  "file": "cilium.io_ciliumnetworkpolicies.yaml"
- },
- {
-  "key": "ciliumclusterwidenetworkpolicy",
-  "label": "CiliumClusterwideNetworkPolicy",
-  "api_version": "cilium.io/v2",
-  "blurb": "Cluster-wide identity-based network policy",
-  "file": "cilium.io_ciliumclusterwidenetworkpolicies.yaml"
- },
- {
-  "key": "ciliumcidrgroup",
-  "label": "CiliumCIDRGroup",
-  "api_version": "cilium.io/v2",
-  "blurb": "Named CIDR set referenced by policies",
-  "file": "cilium.io_ciliumcidrgroups.yaml"
- },
- {
-  "key": "ciliumlocalredirectpolicy",
-  "label": "CiliumLocalRedirectPolicy",
-  "api_version": "cilium.io/v2",
-  "blurb": "Redirects local traffic to a frontend/backend",
-  "file": "cilium.io_ciliumlocalredirectpolicies.yaml"
- },
- {
-  "key": "ciliumegressgatewaypolicy",
-  "label": "CiliumEgressGatewayPolicy",
-  "api_version": "cilium.io/v2",
-  "blurb": "Routes egress traffic through a gateway node",
-  "file": "cilium.io_ciliumegressgatewaypolicies.yaml"
- },
- {
-  "key": "ciliumloadbalancerippool",
-  "label": "CiliumLoadBalancerIPPool",
-  "api_version": "cilium.io/v2",
-  "blurb": "IP pool Service load balancers allocate from",
-  "file": "cilium.io_ciliumloadbalancerippools.yaml"
- },
- {
-  "key": "ciliumbgpadvertisement",
-  "label": "CiliumBGPAdvertisement",
-  "api_version": "cilium.io/v2",
-  "blurb": "BGP prefixes advertised by a peering policy",
-  "file": "cilium.io_ciliumbgpadvertisements.yaml"
- },
- {
-  "key": "ciliumbgpclusterconfig",
-  "label": "CiliumBGPClusterConfig",
-  "api_version": "cilium.io/v2",
-  "blurb": "BGP peers and protocol options for the cluster",
-  "file": "cilium.io_ciliumbgpclusterconfigs.yaml"
- },
- {
-  "key": "ciliumbgppeerconfig",
-  "label": "CiliumBGPPeerConfig",
-  "api_version": "cilium.io/v2",
-  "blurb": "Per-peer BGP options (timers, auth, families)",
-  "file": "cilium.io_ciliumbgppeerconfigs.yaml"
- },
- {
-  "key": "ciliumbgpnodeconfig",
-  "label": "CiliumBGPNodeConfig",
-  "api_version": "cilium.io/v2",
-  "blurb": "Per-node BGP configuration (operator-managed)",
-  "file": "cilium.io_ciliumbgpnodeconfigs.yaml"
- },
- {
-  "key": "ciliumbgpnodeconfigoverride",
-  "label": "CiliumBGPNodeConfigOverride",
-  "api_version": "cilium.io/v2",
-  "blurb": "Node-specific overrides of the BGP configuration",
-  "file": "cilium.io_ciliumbgpnodeconfigoverrides.yaml"
- },
- {
-  "key": "ciliumclusterwideenvoyconfig",
-  "label": "CiliumClusterwideEnvoyConfig",
-  "api_version": "cilium.io/v2",
-  "blurb": "Cluster-wide Envoy listeners and routes",
-  "file": "cilium.io_ciliumclusterwideenvoyconfigs.yaml"
- },
- {
-  "key": "ciliumenvoyconfig",
-  "label": "CiliumEnvoyConfig",
-  "api_version": "cilium.io/v2",
-  "blurb": "Namespaced Envoy listeners, routes and clusters",
-  "file": "cilium.io_ciliumenvoyconfigs.yaml"
- },
- {
-  "key": "ciliumnodeconfig",
-  "label": "CiliumNodeConfig",
-  "api_version": "cilium.io/v2",
-  "blurb": "Per-node Cilium configuration overrides",
-  "file": "cilium.io_ciliumnodeconfigs.yaml"
- }
+  {
+    "key": "cluster",
+    "label": "Cluster",
+    "api_version": "postgresql.cnpg.io/v1",
+    "blurb": "Highly available PostgreSQL database cluster",
+    "file": "postgresql.cnpg.io_clusters.yaml"
+  },
+  {
+    "key": "backup",
+    "label": "Backup",
+    "api_version": "postgresql.cnpg.io/v1",
+    "blurb": "On-demand backup of a Cluster",
+    "file": "postgresql.cnpg.io_backups.yaml"
+  },
+  {
+    "key": "scheduledbackup",
+    "label": "ScheduledBackup",
+    "api_version": "postgresql.cnpg.io/v1",
+    "blurb": "Scheduled (cron) recurring backups of a Cluster",
+    "file": "postgresql.cnpg.io_scheduledbackups.yaml"
+  },
+  {
+    "key": "pooler",
+    "label": "Pooler",
+    "api_version": "postgresql.cnpg.io/v1",
+    "blurb": "PgBouncer connection pooler for a Cluster",
+    "file": "postgresql.cnpg.io_poolers.yaml"
+  },
+  {
+    "key": "imagecatalog",
+    "label": "ImageCatalog",
+    "api_version": "postgresql.cnpg.io/v1",
+    "blurb": "Namespace-scoped catalog of PostgreSQL operand images",
+    "file": "postgresql.cnpg.io_imagecatalogs.yaml"
+  },
+  {
+    "key": "clusterimagecatalog",
+    "label": "ClusterImageCatalog",
+    "api_version": "postgresql.cnpg.io/v1",
+    "blurb": "Cluster-wide catalog of PostgreSQL operand images",
+    "file": "postgresql.cnpg.io_clusterimagecatalogs.yaml"
+  },
+  {
+    "key": "database",
+    "label": "Database",
+    "api_version": "postgresql.cnpg.io/v1",
+    "blurb": "PostgreSQL database managed by the Cluster",
+    "file": "postgresql.cnpg.io_databases.yaml"
+  },
+  {
+    "key": "databaserole",
+    "label": "DatabaseRole",
+    "api_version": "postgresql.cnpg.io/v1",
+    "blurb": "PostgreSQL role managed by the Cluster",
+    "file": "postgresql.cnpg.io_databaseroles.yaml"
+  },
+  {
+    "key": "failoverquorum",
+    "label": "FailoverQuorum",
+    "api_version": "postgresql.cnpg.io/v1",
+    "blurb": "Configuration for the failover quorum of a Cluster",
+    "file": "postgresql.cnpg.io_failoverquorums.yaml"
+  },
+  {
+    "key": "publication",
+    "label": "Publication",
+    "api_version": "postgresql.cnpg.io/v1",
+    "blurb": "PostgreSQL publication managed by the Cluster",
+    "file": "postgresql.cnpg.io_publications.yaml"
+  },
+  {
+    "key": "subscription",
+    "label": "Subscription",
+    "api_version": "postgresql.cnpg.io/v1",
+    "blurb": "PostgreSQL subscription managed by the Cluster",
+    "file": "postgresql.cnpg.io_subscriptions.yaml"
+  },
+  {
+    "key": "vault",
+    "label": "Vault",
+    "api_version": "vault.banzaicloud.com/v1alpha1",
+    "blurb": "HashiCorp Vault cluster managed by the bank-vaults operator",
+    "file": "vault.banzaicloud.com_vaults.yaml"
+  },
+  {
+    "key": "vaultconnection",
+    "label": "VaultConnection",
+    "api_version": "secrets.hashicorp.com/v1beta1",
+    "blurb": "Connection details for talking to a Vault server",
+    "file": "secrets.hashicorp.com_vaultconnections.yaml"
+  },
+  {
+    "key": "vaultauth",
+    "label": "VaultAuth",
+    "api_version": "secrets.hashicorp.com/v1beta1",
+    "blurb": "Authentication method for the Vault Secrets Operator",
+    "file": "secrets.hashicorp.com_vaultauths.yaml"
+  },
+  {
+    "key": "vaultstaticsecret",
+    "label": "VaultStaticSecret",
+    "api_version": "secrets.hashicorp.com/v1beta1",
+    "blurb": "Syncs a static secret from Vault into a Kubernetes secret",
+    "file": "secrets.hashicorp.com_vaultstaticsecrets.yaml"
+  },
+  {
+    "key": "vaultdynamicsecret",
+    "label": "VaultDynamicSecret",
+    "api_version": "secrets.hashicorp.com/v1beta1",
+    "blurb": "Syncs a dynamic secret lease from Vault into a Kubernetes secret",
+    "file": "secrets.hashicorp.com_vaultdynamicsecrets.yaml"
+  },
+  {
+    "key": "vaultpkisecret",
+    "label": "VaultPKISecret",
+    "api_version": "secrets.hashicorp.com/v1beta1",
+    "blurb": "Syncs a PKI certificate from Vault into a Kubernetes secret",
+    "file": "secrets.hashicorp.com_vaultpkisecrets.yaml"
+  },
+  {
+    "key": "pod",
+    "label": "Pod",
+    "api_version": "v1",
+    "blurb": "Smallest deployable unit: one or more containers sharing storage and network",
+    "file": "native_pod.yaml"
+  },
+  {
+    "key": "namespace",
+    "label": "Namespace",
+    "api_version": "v1",
+    "blurb": "Virtual cluster boundary scoping names and quotas",
+    "file": "native_namespace.yaml"
+  },
+  {
+    "key": "deployment",
+    "label": "Deployment",
+    "api_version": "apps/v1",
+    "blurb": "Rolling-managed set of identical pods",
+    "file": "native_deployment.yaml"
+  },
+  {
+    "key": "job",
+    "label": "Job",
+    "api_version": "batch/v1",
+    "blurb": "Runs pods to completion, retries until successful",
+    "file": "native_job.yaml"
+  },
+  {
+    "key": "cronjob",
+    "label": "CronJob",
+    "api_version": "batch/v1",
+    "blurb": "Runs Jobs on a cron schedule",
+    "file": "native_cronjob.yaml"
+  },
+  {
+    "key": "poddisruptionbudget",
+    "label": "PodDisruptionBudget",
+    "api_version": "policy/v1",
+    "blurb": "How many replicas may be down during voluntary disruptions",
+    "file": "native_poddisruptionbudget.yaml"
+  },
+  {
+    "key": "limitrange",
+    "label": "LimitRange",
+    "api_version": "v1",
+    "blurb": "Default/min/max resource constraints per object in a namespace",
+    "file": "native_limitrange.yaml"
+  },
+  {
+    "key": "configmap",
+    "label": "ConfigMap",
+    "api_version": "v1",
+    "blurb": "Non-confidential configuration data for pods to consume",
+    "file": "native_configmap.yaml"
+  },
+  {
+    "key": "secret",
+    "label": "Secret",
+    "api_version": "v1",
+    "blurb": "Sensitive data (base64) consumed by pods",
+    "file": "native_secret.yaml"
+  },
+  {
+    "key": "serviceaccount",
+    "label": "ServiceAccount",
+    "api_version": "v1",
+    "blurb": "Identity pods use when talking to the API server",
+    "file": "native_serviceaccount.yaml"
+  },
+  {
+    "key": "persistentvolume",
+    "label": "PersistentVolume",
+    "api_version": "v1",
+    "blurb": "Cluster-wide storage resource provisioned by an admin",
+    "file": "native_persistentvolume.yaml"
+  },
+  {
+    "key": "persistentvolumeclaim",
+    "label": "PersistentVolumeClaim",
+    "api_version": "v1",
+    "blurb": "A user's request for storage from a PersistentVolume",
+    "file": "native_persistentvolumeclaim.yaml"
+  },
+  {
+    "key": "role",
+    "label": "Role",
+    "api_version": "rbac.authorization.k8s.io/v1",
+    "blurb": "Namespaced RBAC permission rules",
+    "file": "native_role.yaml"
+  },
+  {
+    "key": "clusterrole",
+    "label": "ClusterRole",
+    "api_version": "rbac.authorization.k8s.io/v1",
+    "blurb": "Cluster-wide RBAC permission rules",
+    "file": "native_clusterrole.yaml"
+  },
+  {
+    "key": "rolebinding",
+    "label": "RoleBinding",
+    "api_version": "rbac.authorization.k8s.io/v1",
+    "blurb": "Grants a Role/ClusterRole to subjects in a namespace",
+    "file": "native_rolebinding.yaml"
+  },
+  {
+    "key": "clusterrolebinding",
+    "label": "ClusterRoleBinding",
+    "api_version": "rbac.authorization.k8s.io/v1",
+    "blurb": "Grants a ClusterRole cluster-wide to subjects",
+    "file": "native_clusterrolebinding.yaml"
+  },
+  {
+    "key": "ingress",
+    "label": "Ingress",
+    "api_version": "networking.k8s.io/v1",
+    "blurb": "HTTP(S) routing from outside the cluster to services",
+    "file": "native_ingress.yaml"
+  },
+  {
+    "key": "networkpolicy",
+    "label": "NetworkPolicy",
+    "api_version": "networking.k8s.io/v1",
+    "blurb": "Allowed network traffic flows for pods",
+    "file": "native_networkpolicy.yaml"
+  },
+  {
+    "key": "storageclass",
+    "label": "StorageClass",
+    "api_version": "storage.k8s.io/v1",
+    "blurb": "Parameters for dynamically provisioned PersistentVolumes",
+    "file": "native_storageclass.yaml"
+  },
+  {
+    "key": "mutatingwebhookconfiguration",
+    "label": "MutatingWebhookConfiguration",
+    "api_version": "admissionregistration.k8s.io/v1",
+    "blurb": "Registers mutating admission webhooks",
+    "file": "native_mutatingwebhookconfiguration.yaml"
+  },
+  {
+    "key": "validatingwebhookconfiguration",
+    "label": "ValidatingWebhookConfiguration",
+    "api_version": "admissionregistration.k8s.io/v1",
+    "blurb": "Registers validating admission webhooks",
+    "file": "native_validatingwebhookconfiguration.yaml"
+  },
+  {
+    "key": "validatingadmissionpolicy",
+    "label": "ValidatingAdmissionPolicy",
+    "api_version": "admissionregistration.k8s.io/v1",
+    "blurb": "Cluster-wide in-tree policy: CEL validations on admission requests",
+    "file": "native_validatingadmissionpolicy.yaml"
+  },
+  {
+    "key": "gatewayclass",
+    "label": "GatewayClass",
+    "api_version": "gateway.networking.k8s.io/v1",
+    "blurb": "The class of controller implementing a Gateway",
+    "file": "gateway.networking.k8s.io_gatewayclasses.yaml"
+  },
+  {
+    "key": "gateway",
+    "label": "Gateway",
+    "api_version": "gateway.networking.k8s.io/v1",
+    "blurb": "An instance of a traffic-routing infrastructure",
+    "file": "gateway.networking.k8s.io_gateways.yaml"
+  },
+  {
+    "key": "httproute",
+    "label": "HTTPRoute",
+    "api_version": "gateway.networking.k8s.io/v1",
+    "blurb": "HTTP request routing rules for a Gateway",
+    "file": "gateway.networking.k8s.io_httproutes.yaml"
+  },
+  {
+    "key": "grpcroute",
+    "label": "GRPCRoute",
+    "api_version": "gateway.networking.k8s.io/v1",
+    "blurb": "gRPC request routing rules for a Gateway",
+    "file": "gateway.networking.k8s.io_grpcroutes.yaml"
+  },
+  {
+    "key": "referencegrant",
+    "label": "ReferenceGrant",
+    "api_version": "gateway.networking.k8s.io/v1beta1",
+    "blurb": "Allows cross-namespace references between Gateway API resources",
+    "file": "gateway.networking.k8s.io_referencegrants.yaml"
+  },
+  {
+    "key": "tenant",
+    "label": "Tenant",
+    "api_version": "capsule.clastix.io/v1beta2",
+    "blurb": "An isolated tenant: namespaces, quotas, RBAC and policies",
+    "file": "capsule.clastix.io_tenants.yaml"
+  },
+  {
+    "key": "capsuleconfiguration",
+    "label": "CapsuleConfiguration",
+    "api_version": "capsule.clastix.io/v1beta2",
+    "blurb": "Global operator configuration for Capsule",
+    "file": "capsule.clastix.io_capsuleconfigurations.yaml"
+  },
+  {
+    "key": "tenantresource",
+    "label": "TenantResource",
+    "api_version": "capsule.clastix.io/v1beta2",
+    "blurb": "Propagates a resource into every namespace of a Tenant",
+    "file": "capsule.clastix.io_tenantresources.yaml"
+  },
+  {
+    "key": "globaltenantresource",
+    "label": "GlobalTenantResource",
+    "api_version": "capsule.clastix.io/v1beta2",
+    "blurb": "Propagates a resource into all Tenants cluster-wide",
+    "file": "capsule.clastix.io_globaltenantresources.yaml"
+  },
+  {
+    "key": "customquota",
+    "label": "CustomQuota",
+    "api_version": "capsule.clastix.io/v1beta2",
+    "blurb": "Extends Tenant quotas with operator-specific limits",
+    "file": "capsule.clastix.io_customquotas.yaml"
+  },
+  {
+    "key": "globalcustomquota",
+    "label": "GlobalCustomQuota",
+    "api_version": "capsule.clastix.io/v1beta2",
+    "blurb": "Cluster-wide defaults for operator-specific Tenant limits",
+    "file": "capsule.clastix.io_globalcustomquotas.yaml"
+  },
+  {
+    "key": "resourcepool",
+    "label": "ResourcePool",
+    "api_version": "capsule.clastix.io/v1beta2",
+    "blurb": "Shared pool of resources allocated across Tenants",
+    "file": "capsule.clastix.io_resourcepools.yaml"
+  },
+  {
+    "key": "resourcepoolclaim",
+    "label": "ResourcePoolClaim",
+    "api_version": "capsule.clastix.io/v1beta2",
+    "blurb": "A Tenant's claim on a ResourcePool",
+    "file": "capsule.clastix.io_resourcepoolclaims.yaml"
+  },
+  {
+    "key": "quantityledger",
+    "label": "QuantityLedger",
+    "api_version": "capsule.clastix.io/v1beta2",
+    "blurb": "Bookkeeping of resource usage against ResourcePools",
+    "file": "capsule.clastix.io_quantityledgers.yaml"
+  },
+  {
+    "key": "globalresourcequota",
+    "label": "GlobalResourceQuota",
+    "api_version": "capsule.clastix.io/v1beta2",
+    "blurb": "Cluster-wide defaults for Tenant resource quotas",
+    "file": "capsule.clastix.io_globalresourcequotas.yaml"
+  },
+  {
+    "key": "tenantowner",
+    "label": "TenantOwner",
+    "api_version": "capsule.clastix.io/v1beta2",
+    "blurb": "Marks a user or group as owner of a Tenant",
+    "file": "capsule.clastix.io_tenantowners.yaml"
+  },
+  {
+    "key": "rulestatuses",
+    "label": "RuleStatus",
+    "api_version": "capsule.clastix.io/v1beta2",
+    "blurb": "Status of enforced rules, for auditing tenant compliance",
+    "file": "capsule.clastix.io_rulestatuses.yaml"
+  },
+  {
+    "key": "scaledobject",
+    "label": "ScaledObject",
+    "api_version": "keda.sh/v1alpha1",
+    "blurb": "Auto-scaling rules for a Deployment or StatefulSet driven by event sources",
+    "file": "keda.sh_scaledobjects.yaml"
+  },
+  {
+    "key": "scaledjob",
+    "label": "ScaledJob",
+    "api_version": "keda.sh/v1alpha1",
+    "blurb": "Runs Jobs driven by event sources (queue-based batch workloads)",
+    "file": "keda.sh_scaledjobs.yaml"
+  },
+  {
+    "key": "triggerauthentication",
+    "label": "TriggerAuthentication",
+    "api_version": "keda.sh/v1alpha1",
+    "blurb": "Credentials and secrets for a scaler's event source (namespace-scoped)",
+    "file": "keda.sh_triggerauthentications.yaml"
+  },
+  {
+    "key": "clustertriggerauthentication",
+    "label": "ClusterTriggerAuthentication",
+    "api_version": "keda.sh/v1alpha1",
+    "blurb": "Cluster-wide credentials for a scaler's event source",
+    "file": "keda.sh_clustertriggerauthentications.yaml"
+  },
+  {
+    "key": "cloudeventsource",
+    "label": "CloudEventSource",
+    "api_version": "eventing.keda.sh/v1alpha1",
+    "blurb": "Publishes KEDA scaling events as CloudEvents to a destination",
+    "file": "eventing.keda.sh_cloudeventsources.yaml"
+  },
+  {
+    "key": "clustercloudeventsource",
+    "label": "ClusterCloudEventSource",
+    "api_version": "eventing.keda.sh/v1alpha1",
+    "blurb": "Cluster-wide CloudEvents destination for KEDA scaling events",
+    "file": "eventing.keda.sh_clustercloudeventsources.yaml"
+  },
+  {
+    "key": "certificate",
+    "label": "Certificate",
+    "api_version": "cert-manager.io/v1",
+    "blurb": "Requests and renews an X.509 certificate from an Issuer",
+    "file": "cert-manager.io_certificates.yaml"
+  },
+  {
+    "key": "issuer",
+    "label": "Issuer",
+    "api_version": "cert-manager.io/v1",
+    "blurb": "A namespace-scoped X.509 issuer (CA, ACME, self-signed, \u2026)",
+    "file": "cert-manager.io_issuers.yaml"
+  },
+  {
+    "key": "clusterissuer",
+    "label": "ClusterIssuer",
+    "api_version": "cert-manager.io/v1",
+    "blurb": "A cluster-wide X.509 issuer (CA, ACME, self-signed, \u2026)",
+    "file": "cert-manager.io_clusterissuers.yaml"
+  },
+  {
+    "key": "certificaterequest",
+    "label": "CertificateRequest",
+    "api_version": "cert-manager.io/v1",
+    "blurb": "The resource sent to an Issuer to obtain a signed certificate",
+    "file": "cert-manager.io_certificaterequests.yaml"
+  },
+  {
+    "key": "challenge",
+    "label": "Challenge",
+    "api_version": "acme.cert-manager.io/v1",
+    "blurb": "Resolves an ACME challenge authorization for a domain",
+    "file": "acme.cert-manager.io_challenges.yaml"
+  },
+  {
+    "key": "order",
+    "label": "Order",
+    "api_version": "acme.cert-manager.io/v1",
+    "blurb": "Tracks an ACME order and its challenges for a certificate",
+    "file": "acme.cert-manager.io_orders.yaml"
+  },
+  {
+    "key": "application",
+    "label": "Application",
+    "api_version": "argoproj.io/v1alpha1",
+    "blurb": "GitOps deployment of an app from a source repo into a destination",
+    "file": "argoproj.io_applications.yaml"
+  },
+  {
+    "key": "applicationset",
+    "label": "ApplicationSet",
+    "api_version": "argoproj.io/v1alpha1",
+    "blurb": "Template generating Applications across a matrix of parameters",
+    "file": "argoproj.io_applicationsets.yaml"
+  },
+  {
+    "key": "appproject",
+    "label": "AppProject",
+    "api_version": "argoproj.io/v1alpha1",
+    "blurb": "Logical grouping of Applications: repos, clusters and RBAC",
+    "file": "argoproj.io_appprojects.yaml"
+  },
+  {
+    "key": "argocd",
+    "label": "ArgoCD",
+    "api_version": "argoproj.io/v1beta1",
+    "blurb": "Argo CD server installation managed by the argocd-operator",
+    "file": "argoproj.io_argocds.yaml"
+  },
+  {
+    "key": "argocdexport",
+    "label": "ArgoCDExport",
+    "api_version": "argoproj.io/v1alpha1",
+    "blurb": "Backup export of an ArgoCD custom resource",
+    "file": "argoproj.io_argocdexports.yaml"
+  },
+  {
+    "key": "namespacemanagement",
+    "label": "NamespaceManagement",
+    "api_version": "argoproj.io/v1beta1",
+    "blurb": "Operator-managed namespace for an Application destination",
+    "file": "argoproj.io_namespacemanagements.yaml"
+  },
+  {
+    "key": "argocdnotification",
+    "label": "NotificationsConfiguration",
+    "api_version": "argoproj.io/v1alpha1",
+    "blurb": "Notification templates and triggers for the notifications controller",
+    "file": "argoproj.io_notificationsconfigurations.yaml"
+  },
+  {
+    "key": "argocdimageupdater",
+    "label": "ImageUpdater",
+    "api_version": "argocd-image-updater.argoproj.io/v1alpha1",
+    "blurb": "Argo CD image-updater controller configuration",
+    "file": "argocd-image-updater.argoproj.io_imageupdaters.yaml"
+  },
+  {
+    "key": "rollout",
+    "label": "Rollout",
+    "api_version": "argoproj.io/v1alpha1",
+    "blurb": "Progressive delivery: canary or blue-green replacement for a Deployment",
+    "file": "argoproj.io_rollouts.yaml"
+  },
+  {
+    "key": "analysisrun",
+    "label": "AnalysisRun",
+    "api_version": "argoproj.io/v1alpha1",
+    "blurb": "One execution of an AnalysisTemplate's metric queries",
+    "file": "argoproj.io_analysisruns.yaml"
+  },
+  {
+    "key": "analysistemplate",
+    "label": "AnalysisTemplate",
+    "api_version": "argoproj.io/v1alpha1",
+    "blurb": "Reusable metric queries that gate a rollout",
+    "file": "argoproj.io_analysistemplates.yaml"
+  },
+  {
+    "key": "clusteranalysistemplate",
+    "label": "ClusterAnalysisTemplate",
+    "api_version": "argoproj.io/v1alpha1",
+    "blurb": "Cluster-wide reusable metric queries for rollouts",
+    "file": "argoproj.io_clusteranalysistemplates.yaml"
+  },
+  {
+    "key": "experiment",
+    "label": "Experiment",
+    "api_version": "argoproj.io/v1alpha1",
+    "blurb": "Runs template replicas for a limited time (A/B testing steps)",
+    "file": "argoproj.io_experiments.yaml"
+  },
+  {
+    "key": "rolloutplugin",
+    "label": "RolloutPlugin",
+    "api_version": "argoproj.io/v1alpha1",
+    "blurb": "Traffic-routing plugin script referenced by a Rollout",
+    "file": "argoproj.io_rolloutplugins.yaml"
+  },
+  {
+    "key": "clusterpolicy",
+    "label": "ClusterPolicy",
+    "api_version": "kyverno.io/v1",
+    "blurb": "Cluster-wide validating/mutating/generating policy rule set",
+    "file": "kyverno.io_clusterpolicies.yaml"
+  },
+  {
+    "key": "policy",
+    "label": "Policy",
+    "api_version": "kyverno.io/v1",
+    "blurb": "Namespaced validating/mutating/generating policy rule set",
+    "file": "kyverno.io_policies.yaml"
+  },
+  {
+    "key": "cleanuppolicy",
+    "label": "CleanupPolicy",
+    "api_version": "kyverno.io/v2",
+    "blurb": "Namespaced scheduled deletion of matching resources",
+    "file": "kyverno.io_cleanuppolicies.yaml"
+  },
+  {
+    "key": "clustercleanuppolicy",
+    "label": "ClusterCleanupPolicy",
+    "api_version": "kyverno.io/v2",
+    "blurb": "Cluster-wide scheduled deletion of matching resources",
+    "file": "kyverno.io_clustercleanuppolicies.yaml"
+  },
+  {
+    "key": "policyexception",
+    "label": "PolicyException",
+    "api_version": "kyverno.io/v2",
+    "blurb": "Exempts matching resources from named policies",
+    "file": "kyverno.io_policyexceptions.yaml"
+  },
+  {
+    "key": "globalcontextentry",
+    "label": "GlobalContextEntry",
+    "api_version": "kyverno.io/v2beta1",
+    "blurb": "Cluster-wide external data (API call or image registry) for rules",
+    "file": "kyverno.io_globalcontextentries.yaml"
+  },
+  {
+    "key": "updaterequest",
+    "label": "UpdateRequest",
+    "api_version": "kyverno.io/v2",
+    "blurb": "Internal object tracking generate/mutate rule application",
+    "file": "kyverno.io_updaterequests.yaml"
+  },
+  {
+    "key": "validatingpolicy",
+    "label": "ValidatingPolicy",
+    "api_version": "policies.kyverno.io/v1beta1",
+    "blurb": "CEL validating admission rule (declarative policy API)",
+    "file": "policies.kyverno.io_validatingpolicies.yaml"
+  },
+  {
+    "key": "namespacedvalidatingpolicy",
+    "label": "NamespacedValidatingPolicy",
+    "api_version": "policies.kyverno.io/v1beta1",
+    "blurb": "Namespaced CEL validating admission rule",
+    "file": "policies.kyverno.io_namespacedvalidatingpolicies.yaml"
+  },
+  {
+    "key": "mutatingpolicy",
+    "label": "MutatingPolicy",
+    "api_version": "policies.kyverno.io/v1beta1",
+    "blurb": "CEL mutating admission rule (declarative policy API)",
+    "file": "policies.kyverno.io_mutatingpolicies.yaml"
+  },
+  {
+    "key": "namespacedmutatingpolicy",
+    "label": "NamespacedMutatingPolicy",
+    "api_version": "policies.kyverno.io/v1beta1",
+    "blurb": "Namespaced CEL mutating admission rule",
+    "file": "policies.kyverno.io_namespacedmutatingpolicies.yaml"
+  },
+  {
+    "key": "generatingpolicy",
+    "label": "GeneratingPolicy",
+    "api_version": "policies.kyverno.io/v1beta1",
+    "blurb": "CEL rule that generates companion resources",
+    "file": "policies.kyverno.io_generatingpolicies.yaml"
+  },
+  {
+    "key": "namespacedgeneratingpolicy",
+    "label": "NamespacedGeneratingPolicy",
+    "api_version": "policies.kyverno.io/v1beta1",
+    "blurb": "Namespaced CEL rule that generates companion resources",
+    "file": "policies.kyverno.io_namespacedgeneratingpolicies.yaml"
+  },
+  {
+    "key": "deletingpolicy",
+    "label": "DeletingPolicy",
+    "api_version": "policies.kyverno.io/v1beta1",
+    "blurb": "CEL rule that deletes matching resources",
+    "file": "policies.kyverno.io_deletingpolicies.yaml"
+  },
+  {
+    "key": "namespaceddeletingpolicy",
+    "label": "NamespacedDeletingPolicy",
+    "api_version": "policies.kyverno.io/v1beta1",
+    "blurb": "Namespaced CEL rule that deletes matching resources",
+    "file": "policies.kyverno.io_namespaceddeletingpolicies.yaml"
+  },
+  {
+    "key": "imagevalidatingpolicy",
+    "label": "ImageValidatingPolicy",
+    "api_version": "policies.kyverno.io/v1beta1",
+    "blurb": "CEL rule verifying container images (attestations, signatures)",
+    "file": "policies.kyverno.io_imagevalidatingpolicies.yaml"
+  },
+  {
+    "key": "namespacedimagevalidatingpolicy",
+    "label": "NamespacedImageValidatingPolicy",
+    "api_version": "policies.kyverno.io/v1beta1",
+    "blurb": "Namespaced CEL rule verifying container images",
+    "file": "policies.kyverno.io_namespacedimagevalidatingpolicies.yaml"
+  },
+  {
+    "key": "policyexceptionbeta",
+    "label": "PolicyException",
+    "api_version": "policies.kyverno.io/v1beta1",
+    "blurb": "Exempts resources from policies (declarative policy API)",
+    "file": "policies.kyverno.io_policyexceptions.yaml"
+  },
+  {
+    "key": "policyreport",
+    "label": "PolicyReport",
+    "api_version": "wgpolicyk8s.io/v1alpha2",
+    "blurb": "Per-namespace policy compliance results (wgpolicyk8s.io)",
+    "file": "wgpolicyk8s.io_policyreports.yaml"
+  },
+  {
+    "key": "clusterpolicyreport",
+    "label": "ClusterPolicyReport",
+    "api_version": "wgpolicyk8s.io/v1alpha2",
+    "blurb": "Cluster-wide policy compliance results (wgpolicyk8s.io)",
+    "file": "wgpolicyk8s.io_clusterpolicyreports.yaml"
+  },
+  {
+    "key": "ephemeralreport",
+    "label": "EphemeralReport",
+    "api_version": "reports.kyverno.io/v1",
+    "blurb": "Short-lived results of one policy evaluation",
+    "file": "reports.kyverno.io_ephemeralreports.yaml"
+  },
+  {
+    "key": "clusterephemeralreport",
+    "label": "ClusterEphemeralReport",
+    "api_version": "reports.kyverno.io/v1",
+    "blurb": "Cluster-wide short-lived results of one policy evaluation",
+    "file": "reports.kyverno.io_clusterephemeralreports.yaml"
+  },
+  {
+    "key": "resourcequota",
+    "label": "ResourceQuota",
+    "api_version": "v1",
+    "blurb": "Hard limits on aggregate resource consumption per namespace",
+    "file": "native_resourcequota.yaml"
+  },
+  {
+    "key": "priorityclass",
+    "label": "PriorityClass",
+    "api_version": "scheduling.k8s.io/v1",
+    "blurb": "Maps a priority value to a class name for pod scheduling",
+    "file": "native_priorityclass.yaml"
+  },
+  {
+    "key": "ingressclass",
+    "label": "IngressClass",
+    "api_version": "networking.k8s.io/v1",
+    "blurb": "The class of controller implementing an Ingress",
+    "file": "native_ingressclass.yaml"
+  },
+  {
+    "key": "runtimeclass",
+    "label": "RuntimeClass",
+    "api_version": "node.k8s.io/v1",
+    "blurb": "Selects the container runtime configuration for a pod",
+    "file": "native_runtimeclass.yaml"
+  },
+  {
+    "key": "service",
+    "label": "Service",
+    "api_version": "v1",
+    "blurb": "Stable virtual IP/DNS exposing a set of pods",
+    "file": "native_service.yaml"
+  },
+  {
+    "key": "endpoints",
+    "label": "Endpoints",
+    "api_version": "v1",
+    "blurb": "Legacy addresses backing a Service (superseded by EndpointSlice)",
+    "file": "native_endpoints.yaml"
+  },
+  {
+    "key": "endpointslice",
+    "label": "EndpointSlice",
+    "api_version": "discovery.k8s.io/v1",
+    "blurb": "Scalable list of network endpoints backing a Service",
+    "file": "native_endpointslice.yaml"
+  },
+  {
+    "key": "lease",
+    "label": "Lease",
+    "api_version": "coordination.k8s.io/v1",
+    "blurb": "Heartbeat/lock object for leader election and node lifecycle",
+    "file": "native_lease.yaml"
+  },
+  {
+    "key": "apiservice",
+    "label": "APIService",
+    "api_version": "apiregistration.k8s.io/v1",
+    "blurb": "Registers an aggregated API server under a group/version",
+    "file": "native_apiservice.yaml"
+  },
+  {
+    "key": "csidriver",
+    "label": "CSIDriver",
+    "api_version": "storage.k8s.io/v1",
+    "blurb": "Cluster-wide registration of a CSI driver and its capabilities",
+    "file": "native_csidriver.yaml"
+  },
+  {
+    "key": "csinode",
+    "label": "CSINode",
+    "api_version": "storage.k8s.io/v1",
+    "blurb": "Per-node CSI driver topology information",
+    "file": "native_csinode.yaml"
+  },
+  {
+    "key": "volumeattachment",
+    "label": "VolumeAttachment",
+    "api_version": "storage.k8s.io/v1",
+    "blurb": "Attaches a volume to a node via a CSI driver",
+    "file": "native_volumeattachment.yaml"
+  },
+  {
+    "key": "horizontalpodautoscaler",
+    "label": "HorizontalPodAutoscaler",
+    "api_version": "autoscaling/v2",
+    "blurb": "Automatically scales a workload from observed metrics",
+    "file": "native_horizontalpodautoscaler.yaml"
+  },
+  {
+    "key": "resourceclaim",
+    "label": "ResourceClaim",
+    "api_version": "resource.k8s.io/v1beta1",
+    "blurb": "A workload's request for devices from a driver-allocated pool (DRA)",
+    "file": "native_resourceclaim.yaml"
+  },
+  {
+    "key": "resourceclaimtemplate",
+    "label": "ResourceClaimTemplate",
+    "api_version": "resource.k8s.io/v1beta1",
+    "blurb": "Template for creating ResourceClaims alongside pods (DRA)",
+    "file": "native_resourceclaimtemplate.yaml"
+  },
+  {
+    "key": "resourceslice",
+    "label": "ResourceSlice",
+    "api_version": "resource.k8s.io/v1beta1",
+    "blurb": "A driver's published inventory of allocatable devices (DRA)",
+    "file": "native_resourceslice.yaml"
+  },
+  {
+    "key": "deviceclass",
+    "label": "DeviceClass",
+    "api_version": "resource.k8s.io/v1beta1",
+    "blurb": "Vendor-specific selectors and config for a class of devices (DRA)",
+    "file": "native_deviceclass.yaml"
+  },
+  {
+    "key": "storageversionmigration",
+    "label": "StorageVersionMigration",
+    "api_version": "storagemigration.k8s.io/v1alpha1",
+    "blurb": "Requests migration of stored objects to the latest storage version",
+    "file": "native_storageversionmigration.yaml"
+  },
+  {
+    "key": "mutatingadmissionpolicy",
+    "label": "MutatingAdmissionPolicy",
+    "api_version": "admissionregistration.k8s.io/v1alpha1",
+    "blurb": "Cluster-wide in-tree policy: CEL mutations on admission requests",
+    "file": "native_mutatingadmissionpolicy.yaml"
+  },
+  {
+    "key": "mutatingadmissionpolicybinding",
+    "label": "MutatingAdmissionPolicyBinding",
+    "api_version": "admissionregistration.k8s.io/v1alpha1",
+    "blurb": "Binds a MutatingAdmissionPolicy to matched resources with params",
+    "file": "native_mutatingadmissionpolicybinding.yaml"
+  },
+  {
+    "key": "prometheus",
+    "label": "Prometheus",
+    "api_version": "monitoring.coreos.com/v1",
+    "blurb": "Runs a highly available Prometheus server with its scrapes",
+    "file": "monitoring.coreos.com_prometheuses.yaml"
+  },
+  {
+    "key": "alertmanager",
+    "label": "Alertmanager",
+    "api_version": "monitoring.coreos.com/v1",
+    "blurb": "Runs a highly available Alertmanager cluster for alert routing",
+    "file": "monitoring.coreos.com_alertmanagers.yaml"
+  },
+  {
+    "key": "prometheusrule",
+    "label": "PrometheusRule",
+    "api_version": "monitoring.coreos.com/v1",
+    "blurb": "Alerting and recording rules for Prometheus",
+    "file": "monitoring.coreos.com_prometheusrules.yaml"
+  },
+  {
+    "key": "servicemonitor",
+    "label": "ServiceMonitor",
+    "api_version": "monitoring.coreos.com/v1",
+    "blurb": "Scrapes Services matching label selectors for Prometheus",
+    "file": "monitoring.coreos.com_servicemonitors.yaml"
+  },
+  {
+    "key": "podmonitor",
+    "label": "PodMonitor",
+    "api_version": "monitoring.coreos.com/v1",
+    "blurb": "Scrapes pods matching label selectors for Prometheus",
+    "file": "monitoring.coreos.com_podmonitors.yaml"
+  },
+  {
+    "key": "probe",
+    "label": "Probe",
+    "api_version": "monitoring.coreos.com/v1",
+    "blurb": "Blackbox probes of static targets through the exporter",
+    "file": "monitoring.coreos.com_probes.yaml"
+  },
+  {
+    "key": "thanosruler",
+    "label": "ThanosRuler",
+    "api_version": "monitoring.coreos.com/v1",
+    "blurb": "Runs a Thanos Ruler evaluating recording and alerting rules",
+    "file": "monitoring.coreos.com_thanosrulers.yaml"
+  },
+  {
+    "key": "scrapeconfig",
+    "label": "ScrapeConfig",
+    "api_version": "monitoring.coreos.com/v1alpha1",
+    "blurb": "Extra scrape_config entries for a Prometheus",
+    "file": "monitoring.coreos.com_scrapeconfigs.yaml"
+  },
+  {
+    "key": "prometheusagent",
+    "label": "PrometheusAgent",
+    "api_version": "monitoring.coreos.com/v1alpha1",
+    "blurb": "Agent-mode Prometheus: remote-write only, no local storage",
+    "file": "monitoring.coreos.com_prometheusagents.yaml"
+  },
+  {
+    "key": "alertmanagerconfig",
+    "label": "AlertmanagerConfig",
+    "api_version": "monitoring.coreos.com/v1alpha1",
+    "blurb": "Namespaced alert routing rules merged into an Alertmanager",
+    "file": "monitoring.coreos.com_alertmanagerconfigs.yaml"
+  },
+  {
+    "key": "jaeger",
+    "label": "Jaeger",
+    "api_version": "jaegertracing.io/v1",
+    "blurb": "Jaeger tracing deployment (allInOne, production or sidecar)",
+    "file": "jaegertracing.io_jaegers.yaml"
+  },
+  {
+    "key": "velerobackup",
+    "label": "Backup",
+    "api_version": "velero.io/v1",
+    "blurb": "Point-in-time backup of the selected Kubernetes resources",
+    "file": "velero.io_backups.yaml"
+  },
+  {
+    "key": "restore",
+    "label": "Restore",
+    "api_version": "velero.io/v1",
+    "blurb": "Restores backed-up resources into the cluster",
+    "file": "velero.io_restores.yaml"
+  },
+  {
+    "key": "schedule",
+    "label": "Schedule",
+    "api_version": "velero.io/v1",
+    "blurb": "Cron schedule creating recurring Backups",
+    "file": "velero.io_schedules.yaml"
+  },
+  {
+    "key": "backupstoragelocation",
+    "label": "BackupStorageLocation",
+    "api_version": "velero.io/v1",
+    "blurb": "Where backups and snapshots are persisted (S3, Azure, GCP\u2026)",
+    "file": "velero.io_backupstoragelocations.yaml"
+  },
+  {
+    "key": "volumesnapshotlocation",
+    "label": "VolumeSnapshotLocation",
+    "api_version": "velero.io/v1",
+    "blurb": "Where volume snapshots are created",
+    "file": "velero.io_volumesnapshotlocations.yaml"
+  },
+  {
+    "key": "backuprepository",
+    "label": "BackupRepository",
+    "api_version": "velero.io/v1",
+    "blurb": "Storage repository for pod volume backups",
+    "file": "velero.io_backuprepositories.yaml"
+  },
+  {
+    "key": "deletebackuprequest",
+    "label": "DeleteBackupRequest",
+    "api_version": "velero.io/v1",
+    "blurb": "Requests deletion of a backup and its snapshots",
+    "file": "velero.io_deletebackuprequests.yaml"
+  },
+  {
+    "key": "downloadrequest",
+    "label": "DownloadRequest",
+    "api_version": "velero.io/v1",
+    "blurb": "Requests a downloadable backup artifact URL",
+    "file": "velero.io_downloadrequests.yaml"
+  },
+  {
+    "key": "podvolumebackup",
+    "label": "PodVolumeBackup",
+    "api_version": "velero.io/v1",
+    "blurb": "Backs up a pod volume into the backup repository",
+    "file": "velero.io_podvolumebackups.yaml"
+  },
+  {
+    "key": "podvolumerestore",
+    "label": "PodVolumeRestore",
+    "api_version": "velero.io/v1",
+    "blurb": "Restores a pod volume from the backup repository",
+    "file": "velero.io_podvolumerestores.yaml"
+  },
+  {
+    "key": "serverstatusrequest",
+    "label": "ServerStatusRequest",
+    "api_version": "velero.io/v1",
+    "blurb": "Probes the Velero server for its plugin status",
+    "file": "velero.io_serverstatusrequests.yaml"
+  },
+  {
+    "key": "dataupload",
+    "label": "DataUpload",
+    "api_version": "velero.io/v2alpha1",
+    "blurb": "Internal request moving backup data to a repository",
+    "file": "velero.io_datauploads.yaml"
+  },
+  {
+    "key": "datadownload",
+    "label": "DataDownload",
+    "api_version": "velero.io/v2alpha1",
+    "blurb": "Internal request moving restore data from a repository",
+    "file": "velero.io_datadownloads.yaml"
+  },
+  {
+    "key": "cephcluster",
+    "label": "CephCluster",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "A Ceph cluster: mons, mgrs, OSDs and its storage",
+    "file": "ceph.rook.io_cephclusters.yaml"
+  },
+  {
+    "key": "cephblockpool",
+    "label": "CephBlockPool",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "Replicated or erasure-coded Ceph RBD pool",
+    "file": "ceph.rook.io_cephblockpools.yaml"
+  },
+  {
+    "key": "cephblockpoolradosnamespace",
+    "label": "CephBlockPoolRadosNamespace",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "Rados namespace slice of a CephBlockPool",
+    "file": "ceph.rook.io_cephblockpoolradosnamespaces.yaml"
+  },
+  {
+    "key": "cephfilesystem",
+    "label": "CephFilesystem",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "CephFS file system with its data and metadata pools",
+    "file": "ceph.rook.io_cephfilesystems.yaml"
+  },
+  {
+    "key": "cephfilesystemmirror",
+    "label": "CephFilesystemMirror",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "Mirrors a CephFS to a remote Ceph cluster",
+    "file": "ceph.rook.io_cephfilesystemmirrors.yaml"
+  },
+  {
+    "key": "cephfilesystemsubvolumegroup",
+    "label": "CephFilesystemSubVolumeGroup",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "SubVolume group of a CephFS file system",
+    "file": "ceph.rook.io_cephfilesystemsubvolumegroups.yaml"
+  },
+  {
+    "key": "cephnfs",
+    "label": "CephNFS",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "NFS-Ganesha server exporting CephFS volumes",
+    "file": "ceph.rook.io_cephnfses.yaml"
+  },
+  {
+    "key": "cephnvmeofgateway",
+    "label": "CephNVMeOFGateway",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "NVMe-oF gateway onto a Ceph RBD pool",
+    "file": "ceph.rook.io_cephnvmeofgateways.yaml"
+  },
+  {
+    "key": "cephobjectstore",
+    "label": "CephObjectStore",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "Ceph RGW object store with its pools",
+    "file": "ceph.rook.io_cephobjectstores.yaml"
+  },
+  {
+    "key": "cephobjectstoreuser",
+    "label": "CephObjectStoreUser",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "RGW user credentials for a CephObjectStore",
+    "file": "ceph.rook.io_cephobjectstoreusers.yaml"
+  },
+  {
+    "key": "cephobjectstoreaccount",
+    "label": "CephObjectStoreAccount",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "RGW account bound to a CephObjectStore user",
+    "file": "ceph.rook.io_cephobjectstoreaccounts.yaml"
+  },
+  {
+    "key": "cephobjectzone",
+    "label": "CephObjectZone",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "Zone of a multisite Ceph object store",
+    "file": "ceph.rook.io_cephobjectzones.yaml"
+  },
+  {
+    "key": "cephobjectzonegroup",
+    "label": "CephObjectZoneGroup",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "Zone group of a multisite Ceph object store",
+    "file": "ceph.rook.io_cephobjectzonegroups.yaml"
+  },
+  {
+    "key": "cephobjectrealm",
+    "label": "CephObjectRealm",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "Realm of a multisite Ceph object store",
+    "file": "ceph.rook.io_cephobjectrealms.yaml"
+  },
+  {
+    "key": "cephrbdmirror",
+    "label": "CephRBDMirror",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "Mirrors RBD images to a remote Ceph cluster",
+    "file": "ceph.rook.io_cephrbdmirrors.yaml"
+  },
+  {
+    "key": "cephclient",
+    "label": "CephClient",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "Ceph credentials for a user or service account",
+    "file": "ceph.rook.io_cephclients.yaml"
+  },
+  {
+    "key": "cephbucketnotification",
+    "label": "CephBucketNotification",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "S3-style notification when a bucket object changes",
+    "file": "ceph.rook.io_cephbucketnotifications.yaml"
+  },
+  {
+    "key": "cephbuckettopic",
+    "label": "CephBucketTopic",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "Topic endpoint delivering CephBucketNotifications",
+    "file": "ceph.rook.io_cephbuckettopics.yaml"
+  },
+  {
+    "key": "cephcosidriver",
+    "label": "CephCOSIDriver",
+    "api_version": "ceph.rook.io/v1",
+    "blurb": "COSI driver sidecar serving object bucket claims",
+    "file": "ceph.rook.io_cephcosidrivers.yaml"
+  },
+  {
+    "key": "objectbucketclaim",
+    "label": "ObjectBucketClaim",
+    "api_version": "objectbucket.io/v1alpha1",
+    "blurb": "Provisions and claims an object bucket (S3-style)",
+    "file": "objectbucket.io_objectbucketclaims.yaml"
+  },
+  {
+    "key": "objectbucket",
+    "label": "ObjectBucket",
+    "api_version": "objectbucket.io/v1alpha1",
+    "blurb": "Provisioned object bucket bound to a claim",
+    "file": "objectbucket.io_objectbuckets.yaml"
+  },
+  {
+    "key": "elasticsearch",
+    "label": "Elasticsearch",
+    "api_version": "elasticsearch.k8s.elastic.co/v1",
+    "blurb": "Elasticsearch cluster with its node sets and storage",
+    "file": "elasticsearch.k8s.elastic.co_elasticsearches.yaml"
+  },
+  {
+    "key": "kibana",
+    "label": "Kibana",
+    "api_version": "kibana.k8s.elastic.co/v1",
+    "blurb": "Kibana instance connected to an Elasticsearch",
+    "file": "kibana.k8s.elastic.co_kibanas.yaml"
+  },
+  {
+    "key": "agent",
+    "label": "Agent",
+    "api_version": "agent.k8s.elastic.co/v1alpha1",
+    "blurb": "Elastic Agent fleet shipping data to the stack",
+    "file": "agent.k8s.elastic.co_agents.yaml"
+  },
+  {
+    "key": "apmserver",
+    "label": "ApmServer",
+    "api_version": "apm.k8s.elastic.co/v1",
+    "blurb": "APM server receiving traces from instrumented apps",
+    "file": "apm.k8s.elastic.co_apmservers.yaml"
+  },
+  {
+    "key": "beat",
+    "label": "Beat",
+    "api_version": "beat.k8s.elastic.co/v1beta1",
+    "blurb": "Beat shipper (Filebeat, Metricbeat\u2026) harvesting data",
+    "file": "beat.k8s.elastic.co_beats.yaml"
+  },
+  {
+    "key": "logstash",
+    "label": "Logstash",
+    "api_version": "logstash.k8s.elastic.co/v1alpha1",
+    "blurb": "Logstash pipeline ingesting and transforming data",
+    "file": "logstash.k8s.elastic.co_logstashes.yaml"
+  },
+  {
+    "key": "enterprisesearch",
+    "label": "EnterpriseSearch",
+    "api_version": "enterprisesearch.k8s.elastic.co/v1",
+    "blurb": "Elastic Enterprise Search (end-of-life 2024, listed for reference)",
+    "file": "enterprisesearch.k8s.elastic.co_enterprisesearches.yaml"
+  },
+  {
+    "key": "elasticmapsserver",
+    "label": "ElasticMapsServer",
+    "api_version": "maps.k8s.elastic.co/v1alpha1",
+    "blurb": "Elastic Maps Server rendering map layers",
+    "file": "maps.k8s.elastic.co_elasticmapsservers.yaml"
+  },
+  {
+    "key": "elasticsearchautoscaler",
+    "label": "ElasticsearchAutoscaler",
+    "api_version": "autoscaling.k8s.elastic.co/v1alpha1",
+    "blurb": "Autoscaling policy for an Elasticsearch node set",
+    "file": "autoscaling.k8s.elastic.co_elasticsearchautoscalers.yaml"
+  },
+  {
+    "key": "stackconfigpolicy",
+    "label": "StackConfigPolicy",
+    "api_version": "stackconfigpolicy.k8s.elastic.co/v1alpha1",
+    "blurb": "Secure default settings applied across the stack",
+    "file": "stackconfigpolicy.k8s.elastic.co_stackconfigpolicies.yaml"
+  },
+  {
+    "key": "packageregistry",
+    "label": "PackageRegistry",
+    "api_version": "packageregistry.k8s.elastic.co/v1alpha1",
+    "blurb": "Elastic Package Registry serving integration packages",
+    "file": "packageregistry.k8s.elastic.co_packageregistries.yaml"
+  },
+  {
+    "key": "autoopsagentpolicy",
+    "label": "AutoOpsAgentPolicy",
+    "api_version": "autoops.k8s.elastic.co/v1alpha1",
+    "blurb": "AutoOps policy enforced through an Elastic Agent",
+    "file": "autoops.k8s.elastic.co_autoopsagentpolicies.yaml"
+  },
+  {
+    "key": "grafana",
+    "label": "Grafana",
+    "api_version": "grafana.integreatly.org/v1beta1",
+    "blurb": "Grafana instance deployed and managed by the operator",
+    "file": "grafana.integreatly.org_grafanas.yaml"
+  },
+  {
+    "key": "grafanadashboard",
+    "label": "GrafanaDashboard",
+    "api_version": "grafana.integreatly.org/v1beta1",
+    "blurb": "Dashboard JSON imported into a Grafana",
+    "file": "grafana.integreatly.org_grafanadashboards.yaml"
+  },
+  {
+    "key": "grafanadatasource",
+    "label": "GrafanaDatasource",
+    "api_version": "grafana.integreatly.org/v1beta1",
+    "blurb": "Data source (Prometheus, Loki\u2026) imported into Grafana",
+    "file": "grafana.integreatly.org_grafanadatasources.yaml"
+  },
+  {
+    "key": "grafanaalertrulegroup",
+    "label": "GrafanaAlertRuleGroup",
+    "api_version": "grafana.integreatly.org/v1beta1",
+    "blurb": "Alert rule group with its evaluated expressions",
+    "file": "grafana.integreatly.org_grafanaalertrulegroups.yaml"
+  },
+  {
+    "key": "grafanacontactpoint",
+    "label": "GrafanaContactPoint",
+    "api_version": "grafana.integreatly.org/v1beta1",
+    "blurb": "Notification receiver for fired alerts",
+    "file": "grafana.integreatly.org_grafanacontactpoints.yaml"
+  },
+  {
+    "key": "grafanafolder",
+    "label": "GrafanaFolder",
+    "api_version": "grafana.integreatly.org/v1beta1",
+    "blurb": "Dashboard folder created in a Grafana",
+    "file": "grafana.integreatly.org_grafanafolders.yaml"
+  },
+  {
+    "key": "grafanalibrarypanel",
+    "label": "GrafanaLibraryPanel",
+    "api_version": "grafana.integreatly.org/v1beta1",
+    "blurb": "Reusable panel imported into Grafana",
+    "file": "grafana.integreatly.org_grafanalibrarypanels.yaml"
+  },
+  {
+    "key": "grafanamanifest",
+    "label": "GrafanaManifest",
+    "api_version": "grafana.integreatly.org/v1beta1",
+    "blurb": "Raw Grafana resource applied through the operator",
+    "file": "grafana.integreatly.org_grafanamanifests.yaml"
+  },
+  {
+    "key": "grafanamutetiming",
+    "label": "GrafanaMuteTiming",
+    "api_version": "grafana.integreatly.org/v1beta1",
+    "blurb": "Interval during which notifications are muted",
+    "file": "grafana.integreatly.org_grafanamutetimings.yaml"
+  },
+  {
+    "key": "grafananotificationpolicy",
+    "label": "GrafanaNotificationPolicy",
+    "api_version": "grafana.integreatly.org/v1beta1",
+    "blurb": "Root notification routing policy",
+    "file": "grafana.integreatly.org_grafananotificationpolicies.yaml"
+  },
+  {
+    "key": "grafananotificationpolicyroute",
+    "label": "GrafanaNotificationPolicyRoute",
+    "api_version": "grafana.integreatly.org/v1beta1",
+    "blurb": "Nested route in the notification policy tree",
+    "file": "grafana.integreatly.org_grafananotificationpolicyroutes.yaml"
+  },
+  {
+    "key": "grafananotificationtemplate",
+    "label": "GrafanaNotificationTemplate",
+    "api_version": "grafana.integreatly.org/v1beta1",
+    "blurb": "Go template for notification message content",
+    "file": "grafana.integreatly.org_grafananotificationtemplates.yaml"
+  },
+  {
+    "key": "grafanaserviceaccount",
+    "label": "GrafanaServiceAccount",
+    "api_version": "grafana.integreatly.org/v1beta1",
+    "blurb": "Grafana service account with its tokens",
+    "file": "grafana.integreatly.org_grafanaserviceaccounts.yaml"
+  },
+  {
+    "key": "grafanasilence",
+    "label": "GrafanaSilence",
+    "api_version": "grafana.integreatly.org/v1beta1",
+    "blurb": "Silences alerts matching labels for a period",
+    "file": "grafana.integreatly.org_grafanasilences.yaml"
+  },
+  {
+    "key": "lokistack",
+    "label": "LokiStack",
+    "api_version": "loki.grafana.com/v1",
+    "blurb": "Scalable Loki log aggregation with storage and ruler",
+    "file": "loki.grafana.com_lokistacks.yaml"
+  },
+  {
+    "key": "alertingrule",
+    "label": "AlertingRule",
+    "api_version": "loki.grafana.com/v1",
+    "blurb": "Alerting rules evaluated by the Loki ruler",
+    "file": "loki.grafana.com_alertingrules.yaml"
+  },
+  {
+    "key": "recordingrule",
+    "label": "RecordingRule",
+    "api_version": "loki.grafana.com/v1",
+    "blurb": "Recording rules producing new Loki metrics",
+    "file": "loki.grafana.com_recordingrules.yaml"
+  },
+  {
+    "key": "rulerconfig",
+    "label": "RulerConfig",
+    "api_version": "loki.grafana.com/v1",
+    "blurb": "External URL and tenant limits for rule evaluation",
+    "file": "loki.grafana.com_rulerconfigs.yaml"
+  },
+  {
+    "key": "opentelemetrycollector",
+    "label": "OpenTelemetryCollector",
+    "api_version": "opentelemetry.io/v1beta1",
+    "blurb": "OTel collector pipeline: receivers, processors, exporters",
+    "file": "opentelemetry.io_opentelemetrycollectors.yaml"
+  },
+  {
+    "key": "targetallocator",
+    "label": "TargetAllocator",
+    "api_version": "opentelemetry.io/v1alpha1",
+    "blurb": "Distributes scrape targets across collector shards",
+    "file": "opentelemetry.io_targetallocators.yaml"
+  },
+  {
+    "key": "opampbridge",
+    "label": "OpAMPBridge",
+    "api_version": "opentelemetry.io/v1alpha1",
+    "blurb": "OpAMP bridge managing collectors remotely",
+    "file": "opentelemetry.io_opampbridges.yaml"
+  },
+  {
+    "key": "ciliumnetworkpolicy",
+    "label": "CiliumNetworkPolicy",
+    "api_version": "cilium.io/v2",
+    "blurb": "L3/L4/L7 policy with identity-based rules",
+    "file": "cilium.io_ciliumnetworkpolicies.yaml"
+  },
+  {
+    "key": "ciliumclusterwidenetworkpolicy",
+    "label": "CiliumClusterwideNetworkPolicy",
+    "api_version": "cilium.io/v2",
+    "blurb": "Cluster-wide identity-based network policy",
+    "file": "cilium.io_ciliumclusterwidenetworkpolicies.yaml"
+  },
+  {
+    "key": "ciliumcidrgroup",
+    "label": "CiliumCIDRGroup",
+    "api_version": "cilium.io/v2",
+    "blurb": "Named CIDR set referenced by policies",
+    "file": "cilium.io_ciliumcidrgroups.yaml"
+  },
+  {
+    "key": "ciliumlocalredirectpolicy",
+    "label": "CiliumLocalRedirectPolicy",
+    "api_version": "cilium.io/v2",
+    "blurb": "Redirects local traffic to a frontend/backend",
+    "file": "cilium.io_ciliumlocalredirectpolicies.yaml"
+  },
+  {
+    "key": "ciliumegressgatewaypolicy",
+    "label": "CiliumEgressGatewayPolicy",
+    "api_version": "cilium.io/v2",
+    "blurb": "Routes egress traffic through a gateway node",
+    "file": "cilium.io_ciliumegressgatewaypolicies.yaml"
+  },
+  {
+    "key": "ciliumloadbalancerippool",
+    "label": "CiliumLoadBalancerIPPool",
+    "api_version": "cilium.io/v2",
+    "blurb": "IP pool Service load balancers allocate from",
+    "file": "cilium.io_ciliumloadbalancerippools.yaml"
+  },
+  {
+    "key": "ciliumbgpadvertisement",
+    "label": "CiliumBGPAdvertisement",
+    "api_version": "cilium.io/v2",
+    "blurb": "BGP prefixes advertised by a peering policy",
+    "file": "cilium.io_ciliumbgpadvertisements.yaml"
+  },
+  {
+    "key": "ciliumbgpclusterconfig",
+    "label": "CiliumBGPClusterConfig",
+    "api_version": "cilium.io/v2",
+    "blurb": "BGP peers and protocol options for the cluster",
+    "file": "cilium.io_ciliumbgpclusterconfigs.yaml"
+  },
+  {
+    "key": "ciliumbgppeerconfig",
+    "label": "CiliumBGPPeerConfig",
+    "api_version": "cilium.io/v2",
+    "blurb": "Per-peer BGP options (timers, auth, families)",
+    "file": "cilium.io_ciliumbgppeerconfigs.yaml"
+  },
+  {
+    "key": "ciliumbgpnodeconfig",
+    "label": "CiliumBGPNodeConfig",
+    "api_version": "cilium.io/v2",
+    "blurb": "Per-node BGP configuration (operator-managed)",
+    "file": "cilium.io_ciliumbgpnodeconfigs.yaml"
+  },
+  {
+    "key": "ciliumbgpnodeconfigoverride",
+    "label": "CiliumBGPNodeConfigOverride",
+    "api_version": "cilium.io/v2",
+    "blurb": "Node-specific overrides of the BGP configuration",
+    "file": "cilium.io_ciliumbgpnodeconfigoverrides.yaml"
+  },
+  {
+    "key": "ciliumclusterwideenvoyconfig",
+    "label": "CiliumClusterwideEnvoyConfig",
+    "api_version": "cilium.io/v2",
+    "blurb": "Cluster-wide Envoy listeners and routes",
+    "file": "cilium.io_ciliumclusterwideenvoyconfigs.yaml"
+  },
+  {
+    "key": "ciliumenvoyconfig",
+    "label": "CiliumEnvoyConfig",
+    "api_version": "cilium.io/v2",
+    "blurb": "Namespaced Envoy listeners, routes and clusters",
+    "file": "cilium.io_ciliumenvoyconfigs.yaml"
+  },
+  {
+    "key": "ciliumnodeconfig",
+    "label": "CiliumNodeConfig",
+    "api_version": "cilium.io/v2",
+    "blurb": "Per-node Cilium configuration overrides",
+    "file": "cilium.io_ciliumnodeconfigs.yaml"
+  },
+  {
+    "key": "csisecrets",
+    "label": "CSISecrets",
+    "api_version": "secrets.hashicorp.com/v1beta1",
+    "blurb": "Vault-backed CSI volume secret provider",
+    "file": "secrets.hashicorp.com_csisecrets.yaml"
+  },
+  {
+    "key": "secrettransformation",
+    "label": "SecretTransformation",
+    "api_version": "secrets.hashicorp.com/v1beta1",
+    "blurb": "Template transformation for synced Vault secrets",
+    "file": "secrets.hashicorp.com_secrettransformations.yaml"
+  },
+  {
+    "key": "vaultauthglobal",
+    "label": "VaultAuthGlobal",
+    "api_version": "secrets.hashicorp.com/v1beta1",
+    "blurb": "Reusable authentication defaults for VaultAuth",
+    "file": "secrets.hashicorp.com_vaultauthglobals.yaml"
+  },
+  {
+    "key": "backendtlspolicy",
+    "label": "BackendTLSPolicy",
+    "api_version": "gateway.networking.k8s.io/v1",
+    "blurb": "TLS validation policy for traffic to a backend Service",
+    "file": "gateway.networking.k8s.io_backendtlspolicies.yaml"
+  },
+  {
+    "key": "listenerset",
+    "label": "ListenerSet",
+    "api_version": "gateway.networking.k8s.io/v1",
+    "blurb": "Attachable set of listeners for a Gateway",
+    "file": "gateway.networking.k8s.io_listenersets.yaml"
+  },
+  {
+    "key": "tcproute",
+    "label": "TCPRoute",
+    "api_version": "gateway.networking.k8s.io/v1",
+    "blurb": "TCP traffic routing rules for Gateways",
+    "file": "gateway.networking.k8s.io_tcproutes.yaml"
+  },
+  {
+    "key": "tlsroute",
+    "label": "TLSRoute",
+    "api_version": "gateway.networking.k8s.io/v1",
+    "blurb": "TLS passthrough routing rules for Gateways",
+    "file": "gateway.networking.k8s.io_tlsroutes.yaml"
+  },
+  {
+    "key": "udproute",
+    "label": "UDPRoute",
+    "api_version": "gateway.networking.k8s.io/v1",
+    "blurb": "UDP traffic routing rules for Gateways",
+    "file": "gateway.networking.k8s.io_udproutes.yaml"
+  },
+  {
+    "key": "projectconfig",
+    "label": "ProjectConfig",
+    "api_version": "config.grafana.com/v1",
+    "blurb": "Shared Grafana project configuration (Loki operator)",
+    "file": "config.grafana.com_projectconfigs.yaml"
+  },
+  {
+    "key": "clusterobservability",
+    "label": "ClusterObservability",
+    "api_version": "opentelemetry.io/v1alpha1",
+    "blurb": "Cluster-wide observability stack configuration",
+    "file": "opentelemetry.io_clusterobservabilities.yaml"
+  },
+  {
+    "key": "instrumentation",
+    "label": "Instrumentation",
+    "api_version": "opentelemetry.io/v1alpha1",
+    "blurb": "Automatic workload instrumentation settings",
+    "file": "opentelemetry.io_instrumentations.yaml"
+  },
+  {
+    "key": "ciliumpodippool",
+    "label": "CiliumPodIPPool",
+    "api_version": "cilium.io/v2",
+    "blurb": "Pod IP allocation pools with per-pool CIDRs and masks",
+    "file": "cilium.io_ciliumpodippools.yaml"
+  },
+  {
+    "key": "ciliuml2announcementpolicy",
+    "label": "CiliumL2AnnouncementPolicy",
+    "api_version": "cilium.io/v2alpha1",
+    "blurb": "L2 neighbor discovery and ARP/NDP announcement policy",
+    "file": "cilium.io_ciliuml2announcementpolicies.yaml"
+  },
+  {
+    "key": "ciliumendpointslice",
+    "label": "CiliumEndpointSlice",
+    "api_version": "cilium.io/v2alpha1",
+    "blurb": "Scalable batched Cilium endpoint status records",
+    "file": "cilium.io_ciliumendpointslices.yaml"
+  },
+  {
+    "key": "ciliumdatapathplugin",
+    "label": "CiliumDatapathPlugin",
+    "api_version": "cilium.io/v2alpha1",
+    "blurb": "Cluster-wide eBPF datapath plugin definitions",
+    "file": "cilium.io_ciliumdatapathplugins.yaml"
+  },
+  {
+    "key": "ciliumgatewayclassconfig",
+    "label": "CiliumGatewayClassConfig",
+    "api_version": "cilium.io/v2alpha1",
+    "blurb": "GatewayClass parameters for Cilium Gateway API",
+    "file": "cilium.io_ciliumgatewayclassconfigs.yaml"
+  },
+  {
+    "key": "ciliumnetworkdriverclusterconfig",
+    "label": "CiliumNetworkDriverClusterConfig",
+    "api_version": "cilium.io/v2alpha1",
+    "blurb": "Cluster-level Cilium network driver settings",
+    "file": "cilium.io_ciliumnetworkdriverclusterconfigs.yaml"
+  },
+  {
+    "key": "ciliumnetworkdrivernodeconfig",
+    "label": "CiliumNetworkDriverNodeConfig",
+    "api_version": "cilium.io/v2alpha1",
+    "blurb": "Per-node Cilium network driver settings",
+    "file": "cilium.io_ciliumnetworkdrivernodeconfigs.yaml"
+  },
+  {
+    "key": "ciliumqosclass",
+    "label": "CiliumQoSClass",
+    "api_version": "cilium.io/v2alpha1",
+    "blurb": "Quality-of-service class definitions for Cilium",
+    "file": "cilium.io_ciliumqosclasses.yaml"
+  },
+  {
+    "key": "ciliumqosmechanism",
+    "label": "CiliumQoSMechanism",
+    "api_version": "cilium.io/v2alpha1",
+    "blurb": "Quality-of-service enforcement mechanisms",
+    "file": "cilium.io_ciliumqosmechanisms.yaml"
+  },
+  {
+    "key": "ciliumqospolicy",
+    "label": "CiliumQoSPolicy",
+    "api_version": "cilium.io/v2alpha1",
+    "blurb": "Quality-of-service policies for selected traffic",
+    "file": "cilium.io_ciliumqospolicies.yaml"
+  },
+  {
+    "key": "ciliumresourceippool",
+    "label": "CiliumResourceIPPool",
+    "api_version": "cilium.io/v2alpha1",
+    "blurb": "IP pools advertised through Cilium resources",
+    "file": "cilium.io_ciliumresourceippools.yaml"
+  },
+  {
+    "key": "ciliumresourcenetworkconfig",
+    "label": "CiliumResourceNetworkConfig",
+    "api_version": "cilium.io/v2alpha1",
+    "blurb": "Network configuration for Cilium resource pools",
+    "file": "cilium.io_ciliumresourcenetworkconfigs.yaml"
+  },
+  {
+    "key": "ciliumendpoint",
+    "label": "CiliumEndpoint",
+    "api_version": "cilium.io/v2",
+    "blurb": "Status of a single Cilium-managed pod endpoint",
+    "file": "cilium.io_ciliumendpoints.yaml"
+  },
+  {
+    "key": "ciliumidentity",
+    "label": "CiliumIdentity",
+    "api_version": "cilium.io/v2",
+    "blurb": "Security identity shared by Cilium endpoints",
+    "file": "cilium.io_ciliumidentities.yaml"
+  },
+  {
+    "key": "ciliumnode",
+    "label": "CiliumNode",
+    "api_version": "cilium.io/v2",
+    "blurb": "Cilium node state and address allocation",
+    "file": "cilium.io_ciliumnodes.yaml"
+  },
+  {
+    "key": "ingressroute",
+    "label": "IngressRoute",
+    "api_version": "traefik.io/v1alpha1",
+    "blurb": "HTTP/HTTPS routing rules for Traefik",
+    "file": "traefik.io_ingressroutes.yaml"
+  },
+  {
+    "key": "ingressroutetcp",
+    "label": "IngressRouteTCP",
+    "api_version": "traefik.io/v1alpha1",
+    "blurb": "TCP routing rules for Traefik",
+    "file": "traefik.io_ingressroutetcps.yaml"
+  },
+  {
+    "key": "ingressrouteudp",
+    "label": "IngressRouteUDP",
+    "api_version": "traefik.io/v1alpha1",
+    "blurb": "UDP routing rules for Traefik",
+    "file": "traefik.io_ingressrouteudps.yaml"
+  },
+  {
+    "key": "middleware",
+    "label": "Middleware",
+    "api_version": "traefik.io/v1alpha1",
+    "blurb": "HTTP middleware chain definitions for Traefik",
+    "file": "traefik.io_middlewares.yaml"
+  },
+  {
+    "key": "middlewaretcp",
+    "label": "MiddlewareTCP",
+    "api_version": "traefik.io/v1alpha1",
+    "blurb": "TCP middleware definitions for Traefik",
+    "file": "traefik.io_middlewaretcps.yaml"
+  },
+  {
+    "key": "serverstransport",
+    "label": "ServersTransport",
+    "api_version": "traefik.io/v1alpha1",
+    "blurb": "HTTP backend transport settings for Traefik",
+    "file": "traefik.io_serverstransports.yaml"
+  },
+  {
+    "key": "serverstransporttcp",
+    "label": "ServersTransportTCP",
+    "api_version": "traefik.io/v1alpha1",
+    "blurb": "TCP backend transport settings for Traefik",
+    "file": "traefik.io_serverstransporttcps.yaml"
+  },
+  {
+    "key": "tlsoption",
+    "label": "TLSOption",
+    "api_version": "traefik.io/v1alpha1",
+    "blurb": "Reusable TLS options for Traefik routers",
+    "file": "traefik.io_tlsoptions.yaml"
+  },
+  {
+    "key": "tlsstore",
+    "label": "TLSStore",
+    "api_version": "traefik.io/v1alpha1",
+    "blurb": "TLS certificate stores for Traefik",
+    "file": "traefik.io_tlsstores.yaml"
+  },
+  {
+    "key": "traefikservice",
+    "label": "TraefikService",
+    "api_version": "traefik.io/v1alpha1",
+    "blurb": "Weighted and mirroring service definitions for Traefik",
+    "file": "traefik.io_traefikservices.yaml"
+  },
+  {
+    "key": "istiogateway",
+    "label": "Gateway",
+    "api_version": "networking.istio.io/v1",
+    "blurb": "Istio ingress/egress gateway and server configuration",
+    "file": "networking.istio.io_gateways.yaml"
+  },
+  {
+    "key": "virtualservice",
+    "label": "VirtualService",
+    "api_version": "networking.istio.io/v1",
+    "blurb": "Istio HTTP/TCP/TLS traffic routing rules",
+    "file": "networking.istio.io_virtualservices.yaml"
+  },
+  {
+    "key": "destinationrule",
+    "label": "DestinationRule",
+    "api_version": "networking.istio.io/v1",
+    "blurb": "Istio load balancing, TLS, and circuit-breaker policy",
+    "file": "networking.istio.io_destinationrules.yaml"
+  },
+  {
+    "key": "serviceentry",
+    "label": "ServiceEntry",
+    "api_version": "networking.istio.io/v1",
+    "blurb": "Register external services with the Istio mesh",
+    "file": "networking.istio.io_serviceentries.yaml"
+  },
+  {
+    "key": "sidecar",
+    "label": "Sidecar",
+    "api_version": "networking.istio.io/v1",
+    "blurb": "Sidecar proxy scope and listener configuration",
+    "file": "networking.istio.io_sidecars.yaml"
+  },
+  {
+    "key": "workloadentry",
+    "label": "WorkloadEntry",
+    "api_version": "networking.istio.io/v1",
+    "blurb": "Virtual machine or non-pod workload in the mesh",
+    "file": "networking.istio.io_workloadentries.yaml"
+  },
+  {
+    "key": "workloadgroup",
+    "label": "WorkloadGroup",
+    "api_version": "networking.istio.io/v1",
+    "blurb": "Group of WorkloadEntries with shared metadata",
+    "file": "networking.istio.io_workloadgroups.yaml"
+  },
+  {
+    "key": "envoyfilter",
+    "label": "EnvoyFilter",
+    "api_version": "networking.istio.io/v1alpha3",
+    "blurb": "Low-level Envoy proxy filter patches",
+    "file": "networking.istio.io_envoyfilters.yaml"
+  },
+  {
+    "key": "proxyconfig",
+    "label": "ProxyConfig",
+    "api_version": "networking.istio.io/v1beta1",
+    "blurb": "Proxy configuration for selected workloads",
+    "file": "networking.istio.io_proxyconfigs.yaml"
+  },
+  {
+    "key": "inboundtrafficpolicy",
+    "label": "InboundTrafficPolicy",
+    "api_version": "networking.istio.io/v1alpha1",
+    "blurb": "Inbound traffic capture and routing policy",
+    "file": "networking.istio.io_inboundtrafficpolicies.yaml"
+  },
+  {
+    "key": "authorizationpolicy",
+    "label": "AuthorizationPolicy",
+    "api_version": "security.istio.io/v1",
+    "blurb": "Istio allow/deny access policies for workloads",
+    "file": "security.istio.io_authorizationpolicies.yaml"
+  },
+  {
+    "key": "peerauthentication",
+    "label": "PeerAuthentication",
+    "api_version": "security.istio.io/v1",
+    "blurb": "Mutual TLS and peer authentication policy",
+    "file": "security.istio.io_peerauthentications.yaml"
+  },
+  {
+    "key": "requestauthentication",
+    "label": "RequestAuthentication",
+    "api_version": "security.istio.io/v1",
+    "blurb": "Request JWT authentication policy",
+    "file": "security.istio.io_requestauthentications.yaml"
+  },
+  {
+    "key": "telemetry",
+    "label": "Telemetry",
+    "api_version": "telemetry.istio.io/v1alpha1",
+    "blurb": "Istio mesh telemetry and metrics configuration",
+    "file": "telemetry.istio.io_telemetries.yaml"
+  },
+  {
+    "key": "wasmplugin",
+    "label": "WasmPlugin",
+    "api_version": "extensions.istio.io/v1alpha1",
+    "blurb": "WebAssembly plugin configuration for Istio proxies",
+    "file": "extensions.istio.io_wasmplugins.yaml"
+  },
+  {
+    "key": "trafficextension",
+    "label": "TrafficExtension",
+    "api_version": "extensions.istio.io/v1alpha1",
+    "blurb": "Traffic extension filters for Istio proxies",
+    "file": "extensions.istio.io_trafficextensions.yaml"
+  },
+  {
+    "key": "kafka",
+    "label": "Kafka",
+    "api_version": "kafka.strimzi.io/v1",
+    "blurb": "Apache Kafka cluster managed by Strimzi",
+    "file": "kafka.strimzi.io_kafkas.yaml"
+  },
+  {
+    "key": "kafkanodepool",
+    "label": "KafkaNodePool",
+    "api_version": "kafka.strimzi.io/v1",
+    "blurb": "Kafka node role and storage pool definition",
+    "file": "kafka.strimzi.io_kafkanodepools.yaml"
+  },
+  {
+    "key": "kafkatopic",
+    "label": "KafkaTopic",
+    "api_version": "kafka.strimzi.io/v1",
+    "blurb": "Kafka topic with partitions and replication settings",
+    "file": "kafka.strimzi.io_kafkatopics.yaml"
+  },
+  {
+    "key": "kafkauser",
+    "label": "KafkaUser",
+    "api_version": "kafka.strimzi.io/v1",
+    "blurb": "Kafka user, ACLs, and authentication credentials",
+    "file": "kafka.strimzi.io_kafkausers.yaml"
+  },
+  {
+    "key": "kafkaconnect",
+    "label": "KafkaConnect",
+    "api_version": "kafka.strimzi.io/v1",
+    "blurb": "Kafka Connect distributed worker cluster",
+    "file": "kafka.strimzi.io_kafkaconnects.yaml"
+  },
+  {
+    "key": "kafkaconnector",
+    "label": "KafkaConnector",
+    "api_version": "kafka.strimzi.io/v1",
+    "blurb": "Connector managed by a Kafka Connect cluster",
+    "file": "kafka.strimzi.io_kafkaconnectors.yaml"
+  },
+  {
+    "key": "kafkabridge",
+    "label": "KafkaBridge",
+    "api_version": "kafka.strimzi.io/v1",
+    "blurb": "HTTP bridge for producing and consuming Kafka messages",
+    "file": "kafka.strimzi.io_kafkabridges.yaml"
+  },
+  {
+    "key": "kafkamirrormaker2",
+    "label": "KafkaMirrorMaker2",
+    "api_version": "kafka.strimzi.io/v1",
+    "blurb": "Kafka MirrorMaker 2 replication cluster",
+    "file": "kafka.strimzi.io_kafkamirrormaker2s.yaml"
+  },
+  {
+    "key": "kafkarebalance",
+    "label": "KafkaRebalance",
+    "api_version": "kafka.strimzi.io/v1",
+    "blurb": "Partition rebalance operation for a Kafka cluster",
+    "file": "kafka.strimzi.io_kafkarebalances.yaml"
+  },
+  {
+    "key": "strimzipodset",
+    "label": "StrimziPodSet",
+    "api_version": "core.strimzi.io/v1",
+    "blurb": "Strimzi-managed pod set for Kafka and related components",
+    "file": "core.strimzi.io_strimzipodsets.yaml"
+  },
+  {
+    "key": "kubevirt",
+    "label": "KubeVirt",
+    "api_version": "kubevirt.io/v1",
+    "blurb": "KubeVirt operator deployment and feature configuration",
+    "file": "kubevirt.io_kubevirts.yaml"
+  },
+  {
+    "key": "virtualmachine",
+    "label": "VirtualMachine",
+    "api_version": "kubevirt.io/v1",
+    "blurb": "Virtual machine definition and lifecycle settings",
+    "file": "kubevirt.io_virtualmachines.yaml"
+  },
+  {
+    "key": "virtualmachineinstance",
+    "label": "VirtualMachineInstance",
+    "api_version": "kubevirt.io/v1",
+    "blurb": "Running virtual machine instance specification",
+    "file": "kubevirt.io_virtualmachineinstances.yaml"
+  },
+  {
+    "key": "virtualmachineinstancemigration",
+    "label": "VirtualMachineInstanceMigration",
+    "api_version": "kubevirt.io/v1",
+    "blurb": "Request to live-migrate a VM instance",
+    "file": "kubevirt.io_virtualmachineinstancemigrations.yaml"
+  },
+  {
+    "key": "virtualmachineinstancereplicaset",
+    "label": "VirtualMachineInstanceReplicaSet",
+    "api_version": "kubevirt.io/v1",
+    "blurb": "Replica set of identical VM instances",
+    "file": "kubevirt.io_virtualmachineinstancereplicasets.yaml"
+  },
+  {
+    "key": "virtualmachinepool",
+    "label": "VirtualMachinePool",
+    "api_version": "pool.kubevirt.io/v1beta1",
+    "blurb": "Autoscaling pool of stateless virtual machines",
+    "file": "pool.kubevirt.io_virtualmachinepools.yaml"
+  },
+  {
+    "key": "cdi",
+    "label": "CDI",
+    "api_version": "cdi.kubevirt.io/v1beta1",
+    "blurb": "Containerized Data Importer deployment and configuration",
+    "file": "cdi.kubevirt.io_cdis.yaml"
+  },
+  {
+    "key": "datavolume",
+    "label": "DataVolume",
+    "api_version": "cdi.kubevirt.io/v1beta1",
+    "blurb": "Virtual machine disk imported from a source",
+    "file": "cdi.kubevirt.io_datavolumes.yaml"
+  },
+  {
+    "key": "dataimportcron",
+    "label": "DataImportCron",
+    "api_version": "cdi.kubevirt.io/v1beta1",
+    "blurb": "Scheduled recurring DataVolume imports",
+    "file": "cdi.kubevirt.io_dataimportcrons.yaml"
+  },
+  {
+    "key": "datasource",
+    "label": "DataSource",
+    "api_version": "cdi.kubevirt.io/v1beta1",
+    "blurb": "Reusable virtual disk source definition",
+    "file": "cdi.kubevirt.io_datasources.yaml"
+  },
+  {
+    "key": "storageprofile",
+    "label": "StorageProfile",
+    "api_version": "cdi.kubevirt.io/v1beta1",
+    "blurb": "Storage class behavior for CDI data volumes",
+    "file": "cdi.kubevirt.io_storageprofiles.yaml"
+  },
+  {
+    "key": "virtualmachineinstancetype",
+    "label": "VirtualMachineInstancetype",
+    "api_version": "instancetype.kubevirt.io/v1beta1",
+    "blurb": "Namespaced VM CPU and memory instance type",
+    "file": "instancetype.kubevirt.io_virtualmachineinstancetypes.yaml"
+  },
+  {
+    "key": "virtualmachineclusterinstancetype",
+    "label": "VirtualMachineClusterInstancetype",
+    "api_version": "instancetype.kubevirt.io/v1beta1",
+    "blurb": "Cluster-wide VM CPU and memory instance type",
+    "file": "instancetype.kubevirt.io_virtualmachineclusterinstancetypes.yaml"
+  },
+  {
+    "key": "virtualmachinepreference",
+    "label": "VirtualMachinePreference",
+    "api_version": "instancetype.kubevirt.io/v1beta1",
+    "blurb": "Namespaced VM device and feature preferences",
+    "file": "instancetype.kubevirt.io_virtualmachinepreferences.yaml"
+  },
+  {
+    "key": "virtualmachineclusterpreference",
+    "label": "VirtualMachineClusterPreference",
+    "api_version": "instancetype.kubevirt.io/v1beta1",
+    "blurb": "Cluster-wide VM device and feature preferences",
+    "file": "instancetype.kubevirt.io_virtualmachineclusterpreferences.yaml"
+  },
+  {
+    "key": "virtualmachinesnapshot",
+    "label": "VirtualMachineSnapshot",
+    "api_version": "snapshot.kubevirt.io/v1beta1",
+    "blurb": "Point-in-time snapshot of a virtual machine",
+    "file": "snapshot.kubevirt.io_virtualmachinesnapshots.yaml"
+  },
+  {
+    "key": "virtualmachinesnapshotcontent",
+    "label": "VirtualMachineSnapshotContent",
+    "api_version": "snapshot.kubevirt.io/v1beta1",
+    "blurb": "Snapshot content and volume backup references",
+    "file": "snapshot.kubevirt.io_virtualmachinesnapshotcontents.yaml"
+  },
+  {
+    "key": "virtualmachinerestore",
+    "label": "VirtualMachineRestore",
+    "api_version": "snapshot.kubevirt.io/v1beta1",
+    "blurb": "Restore a virtual machine from a snapshot",
+    "file": "snapshot.kubevirt.io_virtualmachinerestores.yaml"
+  },
+  {
+    "key": "virtualmachineexport",
+    "label": "VirtualMachineExport",
+    "api_version": "export.kubevirt.io/v1",
+    "blurb": "Export virtual machine disks and manifests",
+    "file": "export.kubevirt.io_virtualmachineexports.yaml"
+  },
+  {
+    "key": "virtualmachineclone",
+    "label": "VirtualMachineClone",
+    "api_version": "clone.kubevirt.io/v1beta1",
+    "blurb": "Clone a virtual machine from a source object",
+    "file": "clone.kubevirt.io_virtualmachineclones.yaml"
+  },
+  {
+    "key": "migrationpolicy",
+    "label": "MigrationPolicy",
+    "api_version": "migrations.kubevirt.io/v1alpha1",
+    "blurb": "Cluster-wide VM live-migration policy",
+    "file": "migrations.kubevirt.io_migrationpolicies.yaml"
+  },
+  {
+    "key": "virtualmachinebackup",
+    "label": "VirtualMachineBackup",
+    "api_version": "backup.kubevirt.io/v1beta1",
+    "blurb": "Backup virtual machine disks and metadata",
+    "file": "backup.kubevirt.io_virtualmachinebackups.yaml"
+  },
+  {
+    "key": "ipaddresspool",
+    "label": "IPAddressPool",
+    "api_version": "metallb.io/v1beta1",
+    "blurb": "IP address pool for MetalLB LoadBalancer Services",
+    "file": "metallb.io_ipaddresspools.yaml"
+  },
+  {
+    "key": "l2advertisement",
+    "label": "L2Advertisement",
+    "api_version": "metallb.io/v1beta1",
+    "blurb": "Layer 2 neighbor advertisement configuration for MetalLB",
+    "file": "metallb.io_l2advertisements.yaml"
+  },
+  {
+    "key": "bgpadvertisement",
+    "label": "BGPAdvertisement",
+    "api_version": "metallb.io/v1beta1",
+    "blurb": "BGP route advertisement configuration for MetalLB",
+    "file": "metallb.io_bgpadvertisements.yaml"
+  },
+  {
+    "key": "bgppeer",
+    "label": "BGPPeer",
+    "api_version": "metallb.io/v1beta2",
+    "blurb": "BGP peer session configuration for MetalLB",
+    "file": "metallb.io_bgppeers.yaml"
+  },
+  {
+    "key": "community",
+    "label": "Community",
+    "api_version": "metallb.io/v1beta1",
+    "blurb": "BGP community definitions for MetalLB advertisements",
+    "file": "metallb.io_communities.yaml"
+  },
+  {
+    "key": "bfdprofile",
+    "label": "BFDProfile",
+    "api_version": "metallb.io/v1beta1",
+    "blurb": "BFD liveness detection profile for MetalLB BGP",
+    "file": "metallb.io_bfdprofiles.yaml"
+  },
+  {
+    "key": "externalsecret",
+    "label": "ExternalSecret",
+    "api_version": "external-secrets.io/v1",
+    "blurb": "Sync secrets from an external provider into Kubernetes",
+    "file": "external-secrets.io_externalsecrets.yaml"
+  },
+  {
+    "key": "secretstore",
+    "label": "SecretStore",
+    "api_version": "external-secrets.io/v1",
+    "blurb": "Namespaced connection to an external secret provider",
+    "file": "external-secrets.io_secretstores.yaml"
+  },
+  {
+    "key": "clusterexternalsecret",
+    "label": "ClusterExternalSecret",
+    "api_version": "external-secrets.io/v1",
+    "blurb": "Cluster-wide ExternalSecret definition",
+    "file": "external-secrets.io_clusterexternalsecrets.yaml"
+  },
+  {
+    "key": "clustersecretstore",
+    "label": "ClusterSecretStore",
+    "api_version": "external-secrets.io/v1",
+    "blurb": "Cluster-wide external secret provider connection",
+    "file": "external-secrets.io_clustersecretstores.yaml"
+  },
+  {
+    "key": "pushsecret",
+    "label": "PushSecret",
+    "api_version": "external-secrets.io/v1alpha1",
+    "blurb": "Push Kubernetes secret material to an external provider",
+    "file": "external-secrets.io_pushsecrets.yaml"
+  },
+  {
+    "key": "clusterpushsecret",
+    "label": "ClusterPushSecret",
+    "api_version": "external-secrets.io/v1alpha1",
+    "blurb": "Cluster-wide PushSecret definition",
+    "file": "external-secrets.io_clusterpushsecrets.yaml"
+  },
+  {
+    "key": "initconfiguration",
+    "label": "InitConfiguration",
+    "api_version": "kubeadm.k8s.io/v1beta4",
+    "blurb": "Configuration for kubeadm init nodes",
+    "file": "kubeadm.k8s.io_initconfigurations.yaml"
+  },
+  {
+    "key": "joinconfiguration",
+    "label": "JoinConfiguration",
+    "api_version": "kubeadm.k8s.io/v1beta4",
+    "blurb": "Configuration for kubeadm join nodes",
+    "file": "kubeadm.k8s.io_joinconfigurations.yaml"
+  },
+  {
+    "key": "clusterconfiguration",
+    "label": "ClusterConfiguration",
+    "api_version": "kubeadm.k8s.io/v1beta4",
+    "blurb": "Cluster-wide kubeadm configuration",
+    "file": "kubeadm.k8s.io_clusterconfigurations.yaml"
+  },
+  {
+    "key": "resetconfiguration",
+    "label": "ResetConfiguration",
+    "api_version": "kubeadm.k8s.io/v1beta4",
+    "blurb": "Configuration for kubeadm reset",
+    "file": "kubeadm.k8s.io_resetconfigurations.yaml"
+  },
+  {
+    "key": "upgradeconfiguration",
+    "label": "UpgradeConfiguration",
+    "api_version": "kubeadm.k8s.io/v1beta4",
+    "blurb": "Configuration for kubeadm upgrade subcommands",
+    "file": "kubeadm.k8s.io_upgradeconfigurations.yaml"
+  },
+  {
+    "key": "kindcluster",
+    "label": "Cluster",
+    "api_version": "kind.x-k8s.io/v1alpha4",
+    "blurb": "kind cluster definition for Kubernetes in Docker (nodes, networking, patches)",
+    "file": "kind.x-k8s.io_clusters.yaml"
+  },
+  {
+    "key": "kubeproxyconfiguration",
+    "label": "KubeProxyConfiguration",
+    "api_version": "kubeproxy.config.k8s.io/v1alpha1",
+    "blurb": "Configuration for kube-proxy",
+    "file": "kubeproxy.config.k8s.io_kubeproxyconfigurations.yaml"
+  },
+  {
+    "key": "kubeschedulerconfiguration",
+    "label": "KubeSchedulerConfiguration",
+    "api_version": "kubescheduler.config.k8s.io/v1",
+    "blurb": "Configuration for kube-scheduler",
+    "file": "kubescheduler.config.k8s.io_kubeschedulerconfigurations.yaml"
+  },
+  {
+    "key": "kubecontrollermanagerconfiguration",
+    "label": "KubeControllerManagerConfiguration",
+    "api_version": "kubecontrollermanager.config.k8s.io/v1alpha1",
+    "blurb": "Configuration for kube-controller-manager",
+    "file": "kubecontrollermanager.config.k8s.io_kubecontrollermanagerconfigurations.yaml"
+  },
+  {
+    "key": "longhorn_backingimagedatasource",
+    "label": "BackingImageDataSource",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "BackingImageDataSource custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_backingimagedatasources.yaml"
+  },
+  {
+    "key": "longhorn_backingimagemanager",
+    "label": "BackingImageManager",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "BackingImageManager custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_backingimagemanagers.yaml"
+  },
+  {
+    "key": "longhorn_backingimage",
+    "label": "BackingImage",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "BackingImage custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_backingimages.yaml"
+  },
+  {
+    "key": "longhorn_backupbackingimage",
+    "label": "BackupBackingImage",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "BackupBackingImage custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_backupbackingimages.yaml"
+  },
+  {
+    "key": "longhorn_backup",
+    "label": "Backup",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "Backup custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_backups.yaml"
+  },
+  {
+    "key": "longhorn_backuptarget",
+    "label": "BackupTarget",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "BackupTarget custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_backuptargets.yaml"
+  },
+  {
+    "key": "longhorn_backupvolume",
+    "label": "BackupVolume",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "BackupVolume custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_backupvolumes.yaml"
+  },
+  {
+    "key": "longhorn_enginefrontend",
+    "label": "EngineFrontend",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "EngineFrontend custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_enginefrontends.yaml"
+  },
+  {
+    "key": "longhorn_engineimage",
+    "label": "EngineImage",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "EngineImage custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_engineimages.yaml"
+  },
+  {
+    "key": "longhorn_engine",
+    "label": "Engine",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "Engine custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_engines.yaml"
+  },
+  {
+    "key": "longhorn_instancemanager",
+    "label": "InstanceManager",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "InstanceManager custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_instancemanagers.yaml"
+  },
+  {
+    "key": "longhorn_instancemanagerupgradecontrol",
+    "label": "InstanceManagerUpgradeControl",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "InstanceManagerUpgradeControl custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_instancemanagerupgradecontrols.yaml"
+  },
+  {
+    "key": "longhorn_instancemanagerupgrade",
+    "label": "InstanceManagerUpgrade",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "InstanceManagerUpgrade custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_instancemanagerupgrades.yaml"
+  },
+  {
+    "key": "longhorn_node",
+    "label": "Node",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "Node custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_nodes.yaml"
+  },
+  {
+    "key": "longhorn_orphan",
+    "label": "Orphan",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "Orphan custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_orphans.yaml"
+  },
+  {
+    "key": "longhorn_recurringjob",
+    "label": "RecurringJob",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "RecurringJob custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_recurringjobs.yaml"
+  },
+  {
+    "key": "longhorn_replica",
+    "label": "Replica",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "Replica custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_replicas.yaml"
+  },
+  {
+    "key": "longhorn_setting",
+    "label": "Setting",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "Setting custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_settings.yaml"
+  },
+  {
+    "key": "longhorn_shardgroup",
+    "label": "ShardGroup",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "ShardGroup custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_shardgroups.yaml"
+  },
+  {
+    "key": "longhorn_shard",
+    "label": "Shard",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "Shard custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_shards.yaml"
+  },
+  {
+    "key": "longhorn_sharemanager",
+    "label": "ShareManager",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "ShareManager custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_sharemanagers.yaml"
+  },
+  {
+    "key": "longhorn_snapshotgroup",
+    "label": "SnapshotGroup",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "SnapshotGroup custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_snapshotgroups.yaml"
+  },
+  {
+    "key": "longhorn_snapshot",
+    "label": "Snapshot",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "Snapshot custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_snapshots.yaml"
+  },
+  {
+    "key": "longhorn_supportbundle",
+    "label": "SupportBundle",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "SupportBundle custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_supportbundles.yaml"
+  },
+  {
+    "key": "longhorn_systembackup",
+    "label": "SystemBackup",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "SystemBackup custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_systembackups.yaml"
+  },
+  {
+    "key": "longhorn_systemrestore",
+    "label": "SystemRestore",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "SystemRestore custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_systemrestores.yaml"
+  },
+  {
+    "key": "longhorn_volumeattachment",
+    "label": "VolumeAttachment",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "VolumeAttachment custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_volumeattachments.yaml"
+  },
+  {
+    "key": "longhorn_volumehookpolicy",
+    "label": "VolumeHookPolicy",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "VolumeHookPolicy custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_volumehookpolicies.yaml"
+  },
+  {
+    "key": "longhorn_volume",
+    "label": "Volume",
+    "api_version": "longhorn.io/v1beta2",
+    "blurb": "Volume custom resource managed by the Longhorn operator",
+    "file": "longhorn.io_volumes.yaml"
+  },
+  {
+    "key": "kubeletconfiguration",
+    "label": "KubeletConfiguration",
+    "api_version": "kubelet.config.k8s.io/v1beta1",
+    "blurb": "Configuration for the Kubernetes kubelet",
+    "file": "kubelet.config.k8s.io_kubeletconfigurations.yaml"
+  },
+  {
+    "key": "containerdconfiguration",
+    "label": "ContainerdConfiguration",
+    "api_version": "containerd.config.k8s.io/v1",
+    "blurb": "Common containerd node configuration fields for Kubernetes nodes",
+    "file": "containerd.config.k8s.io_containerdconfigurations.yaml"
+  },
+  {
+    "key": "crioconfiguration",
+    "label": "CrioConfiguration",
+    "api_version": "crio.config.k8s.io/v1",
+    "blurb": "CRI-O container runtime configuration for Kubernetes nodes",
+    "file": "crio.config.k8s.io_crioconfigurations.yaml"
+  },
+  {
+    "key": "cniconfiguration",
+    "label": "CNIConfiguration",
+    "api_version": "cni.config.k8s.io/v1",
+    "blurb": "CNI network configuration list (conflist) for a Kubernetes node",
+    "file": "cni.config.k8s.io_cniconfigurations.yaml"
+  },
+  {
+    "key": "kernelmodules",
+    "label": "KernelModules",
+    "api_version": "nodeconfig.k8s.io/v1",
+    "blurb": "Kernel modules to load on Kubernetes nodes (overlay, br_netfilter, conntrack, IPVS)",
+    "file": "nodeconfig.k8s.io_kernelmodules.yaml"
+  },
+  {
+    "key": "sysctlparameters",
+    "label": "SysctlParameters",
+    "api_version": "nodeconfig.k8s.io/v1",
+    "blurb": "Sysctl items to enable on Kubernetes nodes (forwarding, bridge, inotify, ARP)",
+    "file": "nodeconfig.k8s.io_sysctlparameters.yaml"
+  }
 ]

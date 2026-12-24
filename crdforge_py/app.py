@@ -92,6 +92,7 @@ class App:
         self.values = {}
         self.screen = SCREEN_MENU
         self.menu_sel = 0
+        self.menu_page = "root"
         self.menu_section = None
         self.menu_search = None
         self.rows = []
@@ -114,6 +115,7 @@ class App:
         self.staged = []
         self.docs_sel = None
         self.kubectl = None
+        self.cli_tool = None
         self.needs_clear = False
         self.wide = True
         self.quit = False
@@ -703,6 +705,28 @@ class App:
         if self.modal is m and self.modal is not None and isinstance(self.modal, TextModal):
             self._auto_close_blocks(self.modal, old_input, inserting)
 
+    def _menu_activate(self, e):
+        typ = e[0]
+        if typ == "area":
+            self.menu_page = e[1]
+            self.menu_section = None
+            self.menu_sel = 0
+        elif typ == "section":
+            self.menu_section = e[1]
+            self.menu_page = "section"
+            self.menu_sel = 0
+        elif typ == "kind":
+            try:
+                self.select_crd(schema.BUNDLED[e[1]].key)
+            except Exception as ex:
+                self.say(str(ex))
+        elif typ == "tool":
+            self.open_cli_tool(e[1])
+        elif typ == "kubectl":
+            self.open_kubectl()
+        elif typ == "helm":
+            self.open_helm()
+
     def menu_key(self, key):
         if self.docs_sel is not None:
             self.docs_key(key)
@@ -714,9 +738,17 @@ class App:
         if key == "q":
             self.quit = True
         elif key == ESC:
-            if self.menu_section is not None:
+            if self.helm_mode and self.menu_page == "crds":
+                self.return_to_helm()
+            elif self.menu_section is not None:
+                idx = self.menu_section
                 self.menu_section = None
-                self.menu_sel = 0
+                self.menu_page = "crds"
+                self.menu_sel = idx
+            elif self.menu_page in ("crds", "cli"):
+                area = 0 if self.menu_page == "crds" else 2
+                self.menu_page = "root"
+                self.menu_sel = area
             else:
                 self.quit = True
         elif key == UP:
@@ -732,19 +764,7 @@ class App:
         elif key == ENTER:
             entries = self.menu_entries()
             if self.menu_sel < len(entries):
-                e = entries[self.menu_sel]
-                if e[0] == "section":
-                    self.menu_section = e[1]
-                    self.menu_sel = 0
-                elif e[0] == "kind":
-                    try:
-                        self.select_crd(schema.BUNDLED[e[1]].key)
-                    except Exception as ex:
-                        self.say(str(ex))
-                elif e[0] == "kubectl":
-                    self.open_kubectl()
-                elif e[0] == "helm":
-                    self.open_helm()
+                self._menu_activate(entries[self.menu_sel])
 
     def menu_search_key(self, key):
         if self.menu_search is None:
@@ -773,71 +793,59 @@ class App:
             e = entries[self.menu_sel] if self.menu_sel < len(entries) else None
             self.menu_search = None
             if e:
-                if e[0] == "kind":
-                    try:
-                        self.select_crd(schema.BUNDLED[e[1]].key)
-                    except Exception as ex:
-                        self.say(str(ex))
-                elif e[0] == "kubectl":
-                    self.open_kubectl()
-                elif e[0] == "helm":
-                    self.open_helm()
+                self._menu_activate(e)
 
     def menu_entries(self):
-        q = None
-        if self.menu_search:
-            q = self.menu_search.lower()
-        if q == "":
-            q = None
+        from . import clitools
+        searching = self.menu_search is not None and self.menu_search != ""
+        q = self.menu_search.lower() if searching else None
 
         def matches(i):
             b = schema.BUNDLED[i]
             if q is None:
                 return True
             return (q in b.label.lower() or q in b.blurb.lower()
-                    or q in b.api_version)
-
-        def kubectl_entry(entries, on_unfiltered):
-            if q is None:
-                hit = on_unfiltered
-            else:
-                hit = (q == "" or q in "kubectl command builder"
-                       or q in "interactively assemble kubectl commands")
-            if hit:
-                entries.append(("kubectl",))
-
-        def helm_entry(entries, on_unfiltered):
-            if q is None:
-                hit = on_unfiltered
-            else:
-                hit = (q == "" or q in "helm chart builder"
-                       or q in "helm helper")
-            if hit:
-                entries.append(("helm",))
+                    or q in b.api_version or q in b.key.lower())
 
         def exact_first(ids):
             if q is not None:
                 ids = sorted(ids, key=lambda i: (schema.BUNDLED[i].label.lower() != q, i))
             return [("kind", i) for i in ids]
 
-        if self.menu_section is None:
-            if q is None:
-                entries = [("kubectl",), ("helm",)]
-                entries.extend(("section", i) for i in range(len(schema.sections())))
-                return entries
+        if searching:
+            if self.menu_page == "section" and self.menu_section is not None:
+                secs = schema.sections()
+                if 0 <= self.menu_section < len(secs):
+                    items = secs[self.menu_section][1]
+                    return exact_first([i for i in items if matches(i)])
+                return []
             entries = exact_first([i for i in range(len(schema.BUNDLED)) if matches(i)])
-            kubectl_entry(entries, False)
-            helm_entry(entries, False)
+            for key in clitools.TOOL_KEYS:
+                meta = clitools.TOOL_META[key]
+                hay = " ".join((key, meta["label"], meta["command"], meta["blurb"],
+                                meta.get("search", ""))).lower()
+                if q in hay:
+                    entries.append(("tool", key))
+            if q in "helm chart builder helm helper":
+                entries.append(("helm",))
+            if q in "crds ecosystem sections":
+                entries.append(("area", "crds"))
+            if q in "cli tools command builders":
+                entries.append(("area", "cli"))
             return entries
-        secs = schema.sections()
-        if 0 <= self.menu_section < len(secs):
-            items = secs[self.menu_section][1]
-            entries = exact_first([i for i in items if matches(i)])
-        else:
-            entries = []
-        kubectl_entry(entries, False)
-        helm_entry(entries, False)
-        return entries
+
+        if self.menu_page == "root":
+            return [("area", "crds"), ("helm",), ("area", "cli")]
+        if self.menu_page == "crds":
+            return [("section", i) for i in range(len(schema.sections()))]
+        if self.menu_page == "cli":
+            return [("tool", key) for key in clitools.TOOL_KEYS]
+        if self.menu_page == "section":
+            secs = schema.sections()
+            if self.menu_section is not None and 0 <= self.menu_section < len(secs):
+                return [("kind", i) for i in secs[self.menu_section][1]]
+            return []
+        return [("area", "crds"), ("helm",), ("area", "cli")]
 
     def browser_key(self, key):
         if self.docs_sel is not None:
@@ -970,6 +978,7 @@ class App:
             self.helm_sel = 0
         else:
             self.screen = SCREEN_MENU
+            self.menu_page = "crds"
         self.menu_section = None
         self.menu_sel = 0
         self.menu_search = None
@@ -1219,13 +1228,6 @@ class App:
         if key == ENTER:
             self.write_manifest()
             return
-        if key == "c":
-            self.comments = not self.comments
-            preview, warns = emit.render_docs(self.all_docs(), self.comments)
-            if self.gen:
-                self.gen.preview = preview
-                self.gen.warnings = warns
-            return
         gen = self.gen
         if not gen:
             return
@@ -1263,9 +1265,14 @@ class App:
     # ---- kubectl wiring
 
     def open_kubectl(self):
-        from .kubectl import KubectlState
-        k = KubectlState.blank()
-        k.apply_file_hint = self.default_manifest_path()
+        self.open_cli_tool("kubectl")
+
+    def open_cli_tool(self, key):
+        from . import clitools
+        k = clitools.make_state(key)
+        if key == "kubectl":
+            k.apply_file_hint = self.default_manifest_path()
+        self.cli_tool = key
         self.kubectl = k
         self.screen = SCREEN_KUBECTL
         self.message = None
@@ -1803,11 +1810,17 @@ class App:
         self.helm_sel = min(self.helm_sel, n - 1)
         if key == "q":
             self.screen = SCREEN_MENU
+            self.menu_page = "root"
             self.menu_sel = 0
             self.menu_section = None
+            self.helm_mode = False
             return
         if key == ESC:
             self.screen = SCREEN_MENU
+            self.menu_page = "root"
+            self.menu_sel = 0
+            self.menu_section = None
+            self.helm_mode = False
             return
         if key == UP:
             self.helm_sel = (self.helm_sel + n - 1) % n
@@ -1820,9 +1833,10 @@ class App:
             return
         if key == "a":
             self.screen = SCREEN_MENU
+            self.menu_page = "crds"
             self.menu_section = None
             self.menu_sel = 0
-            self.say("pick a kind to add as a template — press o to return to the chart")
+            self.say("pick a kind — press o in the browser to add it to the chart")
             return
         if key == "n":
             self.new_helm_tpl()
@@ -1945,11 +1959,16 @@ class App:
                 self.run_shell(outcome[1])
             self.needs_clear = True
         elif kind == "menu":
+            from . import clitools
+            tool = self.cli_tool
             self.screen = SCREEN_MENU
-            self.menu_sel = 0
+            self.menu_page = "cli"
+            self.menu_sel = (clitools.TOOL_KEYS.index(tool)
+                             if tool in clitools.TOOL_KEYS else 0)
             self.menu_section = None
             self.menu_search = None
             self.kubectl = None
+            self.cli_tool = None
 
 
 # ---- free functions -------------------------------------------------------

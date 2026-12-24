@@ -26,9 +26,7 @@ class AppBasicsTests(BaseCase):
     def test_menu_entries_and_navigation(self):
         a = self.new_app()
         entries = a.menu_entries()
-        self.assertEqual(entries[0], ("kubectl",))
-        self.assertEqual(entries[1], ("helm",))
-        self.assertTrue(any(e[0] == "section" for e in entries))
+        self.assertEqual(entries, [("area", "crds"), ("helm",), ("area", "cli")])
         a.on_key("/")
         for ch in "cluster":
             a.on_key(ch)
@@ -40,23 +38,74 @@ class AppBasicsTests(BaseCase):
 
     def test_menu_enter_opens_section_kind_tools(self):
         a = self.new_app()
-        # sections start after kubectl and helm
-        a.menu_sel = 2
-        a.on_key(ENTER)
+        a.on_key(ENTER)  # CRDs area
+        self.assertEqual(a.menu_page, "crds")
+        self.assertEqual(len(a.menu_entries()), len(schema.sections()))
+        a.on_key(ENTER)  # first ecosystem
+        self.assertEqual(a.menu_page, "section")
         self.assertIsNotNone(a.menu_section)
+        self.assertTrue(all(e[0] == "kind" for e in a.menu_entries()))
         a.on_key(ENTER)
         self.assertEqual(a.screen, appmod.SCREEN_BROWSER)
         self.assertIsNotNone(a.crd)
-        a.screen = appmod.SCREEN_MENU
-        a.menu_section = None
-        a.menu_sel = 0
-        a.on_key(ENTER)
-        self.assertEqual(a.screen, appmod.SCREEN_KUBECTL)
-        a.on_key("q")
-        self.assertEqual(a.screen, appmod.SCREEN_MENU)
+        a = self.new_app()
         a.menu_sel = 1
         a.on_key(ENTER)
         self.assertEqual(a.screen, appmod.SCREEN_HELM)
+
+    def test_menu_escape_hierarchy_and_cli_area(self):
+        a = self.new_app()
+        a.on_key(ENTER)  # CRDs
+        a.on_key(ENTER)  # first section
+        a.on_key(ESC)
+        self.assertEqual(a.menu_page, "crds")
+        self.assertIsNone(a.menu_section)
+        self.assertEqual(a.menu_sel, 0)
+        a.on_key(ESC)
+        self.assertEqual(a.menu_page, "root")
+        a.on_key(UP)  # wraps to CLI Tools
+        self.assertEqual(a.menu_sel, 2)
+        a.on_key(ENTER)
+        self.assertEqual(a.menu_page, "cli")
+        self.assertEqual([e[0] for e in a.menu_entries()], ["tool"] * 8)
+        a.on_key(ESC)
+        self.assertEqual(a.menu_page, "root")
+        self.assertEqual(a.menu_sel, 2)
+        a.on_key(ESC)
+        self.assertTrue(a.quit)
+
+    def test_menu_search_covers_kinds_tools_and_areas(self):
+        a = self.new_app()
+        a.on_key("/")
+        for ch in "cilium":
+            a.on_key(ch)
+        entries = a.menu_entries()
+        keys = {schema.BUNDLED[e[1]].key for e in entries if e[0] == "kind"}
+        self.assertIn("ciliumpodippool", keys)
+        self.assertIn(("tool", "cilium"), entries)
+        a.on_key(ESC)
+        a.on_key("/")
+        for ch in "helm":
+            a.on_key(ch)
+        self.assertIn(("helm",), a.menu_entries())
+        a.on_key(ESC)
+        a.on_key("/")
+        for ch in "ecosystem":
+            a.on_key(ch)
+        self.assertIn(("area", "crds"), a.menu_entries())
+        a.on_key(ESC)
+        # Search inside a section only returns kinds from that section.
+        names = [n for n, _items in schema.sections()]
+        a.menu_page = "section"
+        a.menu_section = names.index("Kubeadm")
+        a.on_key("/")
+        for ch in "initconfig":
+            a.on_key(ch)
+        entries = a.menu_entries()
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(schema.BUNDLED[entries[0][1]].key, "initconfiguration")
+        a.on_key(ESC)
+        self.assertEqual(len(a.menu_entries()), 9)
 
     def test_menu_search_enter_unknown(self):
         a = self.new_app()
@@ -100,6 +149,79 @@ class AppBasicsTests(BaseCase):
         a.values["spec"] = {"rules": [{"host": "a"}, {"host": "b"}]}
         a.remove_value(["spec", "rules", 0])
         self.assertEqual(a.values["spec"]["rules"], [{"host": "b"}])
+
+
+class AppCliToolsTests(BaseCase):
+    def test_cli_menu_lists_tools_and_opens_each(self):
+        from crdforge_py import clitools
+        a = self.new_app()
+        a.menu_sel = 2
+        a.on_key(ENTER)
+        self.assertEqual(a.menu_page, "cli")
+        self.assertEqual(a.menu_entries(),
+                         [("tool", key) for key in clitools.TOOL_KEYS])
+        for i, key in enumerate(clitools.TOOL_KEYS):
+            a.menu_sel = i
+            a.on_key(ENTER)
+            self.assertEqual(a.screen, appmod.SCREEN_KUBECTL)
+            self.assertEqual(a.cli_tool, key)
+            self.assertEqual(a.kubectl.tool_title(), clitools.tool_title(key))
+            if key != "kubectl":
+                self.assertEqual(a.kubectl.actions(), clitools.SPECS[key].actions)
+            else:
+                self.assertEqual(a.cli_tool, "kubectl")
+                self.assertTrue(a.kubectl.actions())
+            a.on_key("q")
+            self.assertEqual(a.screen, appmod.SCREEN_MENU)
+            self.assertEqual(a.menu_page, "cli")
+            self.assertEqual(a.menu_sel, i)
+            self.assertIsNone(a.kubectl)
+            self.assertIsNone(a.cli_tool)
+
+    def test_cli_tool_escape_returns_to_cli_page(self):
+        from crdforge_py import clitools
+        a = self.new_app()
+        a.menu_sel = 2
+        a.on_key(ENTER)
+        a.menu_sel = clitools.TOOL_KEYS.index("argo")
+        a.on_key(ENTER)
+        self.assertEqual(a.cli_tool, "argo")
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_MENU)
+        self.assertEqual(a.menu_page, "cli")
+        self.assertEqual(a.menu_sel, clitools.TOOL_KEYS.index("argo"))
+
+
+class AppKubeadmTests(BaseCase):
+    def test_kubeadm_init_configuration_loads_edits_and_emits(self):
+        a = self.new_app()
+        names = [n for n, _items in schema.sections()]
+        a.menu_page = "section"
+        a.menu_section = names.index("Kubeadm")
+        entries = a.menu_entries()
+        init_idx = next(i for i, e in enumerate(entries)
+                        if schema.BUNDLED[e[1]].key == "initconfiguration")
+        a.menu_sel = init_idx
+        a.on_key(ENTER)
+        self.assertEqual(a.screen, appmod.SCREEN_BROWSER)
+        self.assertEqual(a.crd.kind, "InitConfiguration")
+        self.assertEqual(a.crd.api_version, "kubeadm.k8s.io/v1beta4")
+        labels = [r.label for r in a.rows]
+        self.assertIn("nodeRegistration", labels)
+        self.assertIn("localAPIEndpoint", labels)
+        a.expanded.add("nodeRegistration")
+        a.rebuild_rows()
+        self.select_row(a, ["nodeRegistration", "name"])
+        a.on_key(ENTER)
+        self.assertIsInstance(a.modal, TextModal)
+        for ch in "node-1":
+            a.on_key(ch)
+        a.on_key(ENTER)
+        self.assertEqual(a.values["nodeRegistration"]["name"], "node-1")
+        a.open_generate()
+        self.assertIn("apiVersion: kubeadm.k8s.io/v1beta4", a.gen.preview)
+        self.assertIn("kind: InitConfiguration", a.gen.preview)
+        self.assertIn("name: node-1", a.gen.preview)
 
 
 class AppArrayAddTests(BaseCase):
@@ -318,11 +440,10 @@ class AppDocumentTests(BaseCase):
         a.open_generate()
         a.gen.path_input = ""
         a.gen.cursor = 0
-        for ch in "a.yaml":
+        for ch in "a.c.yaml":
             a.on_key(ch)
-        self.assertEqual(a.gen.path_input, "a.yaml")
-        a.on_key("c")
-        self.assertNotIn("#", a.gen.preview)
+        self.assertEqual(a.gen.path_input, "a.c.yaml")
+        self.assertIn("#", a.gen.preview)
         a.gen.path_input = os.path.join(self.tmp, "missing-dir", "x.yaml")
         a.on_key(ENTER)
         self.assertEqual(a.screen, appmod.SCREEN_GENERATE)
@@ -646,6 +767,67 @@ class AppHelmTests(BaseCase):
         a2.open_helm()
         a2.on_key("q")
         self.assertEqual(a2.screen, appmod.SCREEN_MENU)
+
+    def test_helm_add_flow_picks_from_crds_and_returns_with_o(self):
+        a = self.new_app()
+        a.open_helm()
+        a.helm_key("a")
+        self.assertEqual(a.screen, appmod.SCREEN_MENU)
+        self.assertEqual(a.menu_page, "crds")
+        self.assertIn("press o", a.message)
+        names = [n for n, _items in schema.sections()]
+        a.menu_sel = names.index("Kubeadm")
+        a.on_key(ENTER)
+        self.assertEqual(a.menu_page, "section")
+        entries = a.menu_entries()
+        idx = next(i for i, e in enumerate(entries)
+                   if schema.BUNDLED[e[1]].key == "initconfiguration")
+        a.menu_sel = idx
+        a.on_key(ENTER)
+        self.assertEqual(a.screen, appmod.SCREEN_BROWSER)
+        self.assertTrue(a.helm_mode)
+        self.assertEqual(a.crd.kind, "InitConfiguration")
+        a.values = {"metadata": {"name": "node"}}
+        a.on_key("o")
+        self.assertEqual(a.screen, appmod.SCREEN_HELM)
+        self.assertIsNone(a.crd)
+        self.assertEqual(len(a.staged), 1)
+        self.assertEqual(a.staged[0][0].kind, "InitConfiguration")
+        self.assertTrue(any(e[0] == "doc" for e in a.helm_entries()))
+
+    def test_helm_add_escape_returns_to_helm_and_browser_escape_stages(self):
+        a = self.new_app()
+        a.open_helm()
+        a.helm_key("a")
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_HELM)
+        self.assertTrue(a.helm_mode)
+        self.assertEqual(a.staged, [])
+        a.select_crd("configmap")
+        a.values = {"metadata": {"name": "cfg"}}
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_HELM)
+        self.assertEqual(len(a.staged), 1)
+        self.assertEqual(a.staged[0][0].kind, "ConfigMap")
+
+    def test_leaving_helm_clears_helm_mode_for_normal_browsing(self):
+        a = self.new_app()
+        a.open_helm()
+        a.on_key("q")
+        self.assertEqual(a.screen, appmod.SCREEN_MENU)
+        self.assertEqual(a.menu_page, "root")
+        self.assertFalse(a.helm_mode)
+        a.menu_sel = 0
+        a.on_key(ENTER)
+        a.on_key(ENTER)
+        a.on_key(ENTER)
+        self.assertEqual(a.screen, appmod.SCREEN_BROWSER)
+        self.assertFalse(a.helm_mode)
+        a.values = {"metadata": {"name": "x"}}
+        a.on_key("o")
+        self.assertEqual(a.menu_page, "crds")
+        self.assertEqual(len(a.staged), 1)
+        self.assertTrue(a.values == {})
 
     def test_helm_raw_requires_crd(self):
         a = self.new_app()

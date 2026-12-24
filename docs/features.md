@@ -2,18 +2,33 @@
 
 ## Bundled schema browser
 
-`registry.json` lists 216 kinds. Each entry has a key, display label, API
+`registry.json` lists 356 kinds. Each entry has a key, display label, API
 version, short description, and CRD file name. The CRD YAML files are packed
 in `bundled.tar.gz` inside the package.
 
-Kinds are grouped into sections such as CloudNativePG, HashiCorp Vault, ArgoCD,
-Argo Rollouts, Kyverno, Gateway API, Capsule, KEDA, cert-manager, Prometheus
-Operator, Jaeger, Velero, Rook Ceph, Elastic (ECK), Grafana Operator, Loki
-Operator, OpenTelemetry, Cilium, and native Kubernetes. Sections are found by
-API version patterns and a small key override table for Argo Rollouts kinds.
+Kinds are grouped into 28 sections: CloudNativePG, HashiCorp Vault, Native
+Kubernetes, Gateway API, Capsule, KEDA, cert-manager, ArgoCD, Argo Rollouts,
+Kyverno, Prometheus Operator, Jaeger, Velero, Rook Ceph, Elastic (ECK), Grafana
+Operator, Loki Operator, OpenTelemetry, Cilium, Traefik, Istio, Strimzi Kafka,
+KubeVirt, MetalLB, External Secrets Operator, Longhorn, Kubeadm, and Node
+Configurations. Sections are found
+by API version patterns plus a small key override table for Argo Rollouts
+kinds.
 
-The menu supports fuzzy text search over labels, descriptions, and API
-versions. The browser supports path search, for example `.spec.instances` or
+The Kubeadm section holds configuration schemas in the same CRD-like YAML
+format as the bundled CRDs: `InitConfiguration`, `JoinConfiguration`,
+`ClusterConfiguration`, `ResetConfiguration`, `UpgradeConfiguration`,
+`Cluster` (kind), `KubeProxyConfiguration`,
+`KubeSchedulerConfiguration`, and `KubeControllerManagerConfiguration`.
+
+The Node Configurations section holds the node-level builders:
+`KubeletConfiguration`, `ContainerdConfiguration`, `CrioConfiguration`,
+`CNIConfiguration`, `KernelModules`, and `SysctlParameters`. All of them
+open in the same tree editor and emit `apiVersion`/`kind` YAML.
+
+The root menu has three areas: **CRDs**, **Helm chart builder**, and **CLI
+Tools**. The CRDs area lists the 28 ecosystems; entering one lists its kinds.
+Menu search matches kinds, ecosystems, tools, and the Helm builder. The browser supports path search, for example `.spec.instances` or
 `instance`. If no row is visible, the search falls back to walking the schema.
 
 ## Typed field editing
@@ -58,7 +73,7 @@ checked on the Generate screen. Validation warns about a missing
 
 ## Multi-document editing
 
-Press `o` to queue the current document and return to the kind menu. Press `s`
+Press `o` to queue the current document and return to the CRDs area. Press `s`
 to pick any queued document. The Generate screen writes all documents
 separated by `---`. Importing a multi-document YAML file queues the earlier
 documents and opens the last one.
@@ -70,17 +85,39 @@ documents and opens the last one.
 `kind`, and `status`, and loads the remaining fields as values. Unsupported
 kinds and malformed files produce a clear error listing supported kinds.
 
-## Kubectl command builder
+## CLI command builders
 
-A state machine assembles commands without running `kubectl` unless you ask.
-Supported actions are `get`, `describe`, `logs`, `exec`, `apply`, `delete`,
-`edit`, `top`, `port-forward`, `scale`, `rollout status`, `rollout restart`,
-`rollout history`, `patch`, and `custom`.
+The **CLI Tools** area of the root menu contains command builders for
+`kubectl`, `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, and `ctr`. All of them share the same
+wizard engine: pick an action, set flags, add extra arguments, review the
+command, then copy or run it. Each tool's `custom` action accepts a free-form
+command tail.
 
-Each action has its own flags: namespace, all namespaces, output formats,
-selectors, watch, sort-by, container, follow, tail, since, previous, exec TTY,
-file, dry-run, delete-all, grace period, containers, ports, replicas, timeout,
-revision, patch body, and patch type.
+- **kubectl** — `get`, `describe`, `logs`, `exec`, `apply`, `delete`, `edit`,
+  `top`, `port-forward`, `scale`, `rollout status`, `rollout restart`,
+  `rollout history`, `patch`, and `custom`. Flags cover namespace, all
+  namespaces, output formats, selectors, watch, sort-by, container, follow,
+  tail, since, previous, exec TTY, file, dry-run, delete-all, grace period,
+  containers, ports, replicas, timeout, revision, patch body, and patch type.
+- **cilium** — status, version, config view, endpoints, services, policy get
+  and trace, identities, IPs, nodes, BGP peers/routes, encryption status,
+  ClusterMesh, Hubble status/observe/enable/disable, monitor, debuginfo, and
+  custom.
+- **vault** — status, login, KV get/put/patch/delete/list/metadata/rollback
+  and versioning, secrets engines, auth methods, policies, tokens, operator
+  init/unseal/seal/step-down, server, generic read/write/delete/list, and
+  custom.
+- **cnpg** — CloudNativePG `kubectl cnpg` plugin commands: status, install,
+  uninstall, backup, restore, restart, reload, hibernate/unhibernate, promote,
+  destroy, logs, psql, pgbench, report, maintenance set/unset, certificate,
+  and custom.
+- **argo** — Argo CD (`argocd`) version/login/logout/context, app
+  list/get/diff/sync/wait/delete/rollback/history/logs/terminate-op/create,
+  clusters, repositories, projects, plus Argo Rollouts
+  (`kubectl argo rollouts`) list/get/status/promote/abort/retry/undo/restart/set
+  image/dashboard/version and custom tails for both CLIs.
+
+A state machine assembles commands without running the binary unless you ask.
 
 Notable behavior:
 
@@ -98,7 +135,9 @@ Notable behavior:
 
 The Helm screen manages a chart directory (default `helm-chart`, from config).
 It creates `Chart.yaml`, `values.yaml`, and `templates/` through
-`helm.init_chart` when first opened.
+`helm.init_chart` when first opened. Press `a` to open the CRD browser in Helm
+mode; press `o` in the browser to add the current document as a chart template
+and return to the chart (`Esc`/`b` also stages it and returns).
 
 Files you can edit:
 
@@ -182,7 +221,10 @@ API endpoints: `GET /api/pages`, `GET /api/config`, `GET /api/kinds`,
 `Dockerfile` builds an image with `ttyd` and the package. The entrypoint starts
 the docs server (`crdforge doc --web --host 0.0.0.0 --port 8999`) in the
 background and `ttyd -W -p 7681 crdforge` in the foreground. Publish both
-ports to use the TUI in a browser terminal and the docs website. See
+ports to use the TUI in a browser terminal and the docs website. The image does
+not bundle `kubectl`, `cilium`, `vault`, `argocd`, or the cnpg plugin; the
+command builders still work and copy commands, and you can copy commands out
+or install a CLI in a derived image to run them in the container. See
 [docker.md](docker.md).
 
 ## Configuration
@@ -195,7 +237,9 @@ refresh directory. `web_port` sets the port for `crdforge doc --web`.
 ## Schema refresh
 
 `crdforge refresh` downloads the CRD files listed in `refresh.py`, splits the
-Rook bundle into one file per CRD, and expands native Kubernetes OpenAPI
-definitions from the Kubernetes swagger spec into small CRDs. It writes files
-into an output directory (default `src/bundled` from config). It does not
-rebuild `bundled.tar.gz` or `registry.json`; that is a separate packaging step.
+Rook, Traefik, and Istio bundles into one file per CRD, and expands native
+Kubernetes OpenAPI definitions from the Kubernetes swagger spec into small
+CRDs. It writes files into an output directory (default `src/bundled` from
+config). KubeVirt/CDI schemas are generated separately and Kubeadm schemas are
+authored manually, so `refresh` does not download them. It does not rebuild
+`bundled.tar.gz` or `registry.json`; that is a separate packaging step.

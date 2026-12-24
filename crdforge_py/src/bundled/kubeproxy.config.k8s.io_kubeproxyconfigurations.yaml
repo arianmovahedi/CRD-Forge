@@ -1,0 +1,133 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: kubeproxyconfigurations.kubeproxy.config.k8s.io
+spec:
+  group: kubeproxy.config.k8s.io
+  names:
+    kind: KubeProxyConfiguration
+    plural: kubeproxyconfigurations
+    singular: kubeproxyconfiguration
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: KubeProxyConfiguration contains the configuration for the Kubernetes kube-proxy.
+        properties:
+          mode:
+            type: string
+            description: Proxy mode used by kube-proxy.
+            enum:
+            - iptables
+            - ipvs
+            - nftables
+            default: iptables
+          clusterCIDR:
+            type: string
+            description: CIDR range of Pods; used for traffic classification in iptables mode.
+          detectLocalMode:
+            type: string
+            description: How kube-proxy detects local traffic.
+            enum:
+            - ClusterCIDR
+            - NodeCIDR
+            - Local
+            - BridgeInterface
+          hostnameOverride:
+            type: string
+            description: Hostname override for the node; defaults to the actual hostname.
+          bindAddress:
+            type: string
+            description: IP address for the kube-proxy listener (default 0.0.0.0).
+          healthzBindAddress:
+            type: string
+            description: IP address for the healthz server (default 127.0.0.1).
+          healthzPort:
+            type: integer
+            description: Port for the healthz server (default 10256).
+          iptables:
+            type: object
+            description: iptables mode settings.
+            properties:
+              masqueradeAll:
+                type: boolean
+                description: Masquerade all traffic to the service cluster IP.
+              masqueradeBit:
+                type: integer
+                description: Bit of the fwmark space used for masquerading.
+              syncPeriod:
+                type: string
+                description: Minimum period between iptables rule syncs.
+              minSyncPeriod:
+                type: string
+                description: Minimum period between iptables rule syncs when rules change.
+          ipvs:
+            type: object
+            description: IPVS mode settings.
+            properties:
+              scheduler:
+                type: string
+                description: IPVS scheduler name (default rr).
+              syncPeriod:
+                type: string
+                description: Minimum period between IPVS rule syncs.
+              minSyncPeriod:
+                type: string
+                description: Minimum period between IPVS rule syncs when rules change.
+          nftables:
+            type: object
+            description: nftables mode settings.
+            properties:
+              masqueradeAll:
+                type: boolean
+                description: Masquerade all traffic to the service cluster IP.
+              syncPeriod:
+                type: string
+                description: Minimum period between nftables rule syncs.
+              minSyncPeriod:
+                type: string
+                description: Minimum period between nftables rule syncs when rules change.
+          conntrack:
+            type: object
+            description: Conntrack settings.
+            properties:
+              maxPerCore:
+                type: integer
+                description: Maximum conntrack entries per CPU core.
+              tcpEstablishedTimeout:
+                type: string
+                description: Timeout for established TCP connections.
+              tcpCloseWaitTimeout:
+                type: string
+                description: Timeout for TCP connections in CLOSE_WAIT.
+              tcpBeLiberal:
+                type: boolean
+                description: Be liberal in accepting TCP packets.
+              udpTimeout:
+                type: string
+                description: Timeout for UDP conntrack entries.
+              udpStreamTimeout:
+                type: string
+                description: Timeout for UDP stream conntrack entries.
+          nodePortAddresses:
+            type: array
+            description: Address ranges for node ports.
+            items:
+              type: string
+              description: CIDR or IP address.
+          clientConnection:
+            type: object
+            description: Kubeconfig/client connection settings for the API server.
+          logging:
+            type: object
+            description: kube-proxy logging configuration.
+          enableProfiling:
+            type: boolean
+            description: Enable profiling via web interface host:port/debug/pprof/.
+          metricsBindAddress:
+            type: string
+            description: Address and port for the metrics endpoint (default 127.0.0.1:10249).

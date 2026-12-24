@@ -1,0 +1,105 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: cniconfigurations.cni.config.k8s.io
+spec:
+  group: cni.config.k8s.io
+  names:
+    kind: CNIConfiguration
+    plural: cniconfigurations
+    singular: cniconfiguration
+  scope: Cluster
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: CNIConfiguration is a CNI network configuration list (conflist) for a Kubernetes node (/etc/cni/net.d).
+        properties:
+          cniVersion:
+            type: string
+            description: CNI specification version.
+            enum:
+            - 0.3.1
+            - 0.4.0
+            - 1.0.0
+            - 1.1.0
+          name:
+            type: string
+            description: Network name, e.g. pod-network.
+          disableCheck:
+            type: boolean
+            description: Skip the CNI CHECK operation.
+          plugins:
+            type: array
+            description: Ordered list of CNI plugins that build the network.
+            items:
+              type: object
+              description: One CNI plugin entry.
+              properties:
+                type:
+                  type: string
+                  description: Plugin type, e.g. bridge, host-local, portmap, loopback, tuning.
+                bridge:
+                  type: string
+                  description: Bridge name for the bridge plugin, e.g. cni0.
+                isGateway:
+                  type: boolean
+                  description: Assign a gateway IP to the bridge.
+                ipMasq:
+                  type: boolean
+                  description: Add IP masquerade rules for outbound traffic.
+                hairpinMode:
+                  type: boolean
+                  description: Enable hairpin mode on the bridge ports.
+                mtu:
+                  type: integer
+                  description: MTU of created interfaces.
+                subnet:
+                  type: string
+                  description: Subnet CIDR, e.g. 10.244.0.0/16.
+                rangeStart:
+                  type: string
+                  description: First IP of the allocatable range.
+                rangeEnd:
+                  type: string
+                  description: Last IP of the allocatable range.
+                gateway:
+                  type: string
+                  description: Gateway IP address for the subnet.
+                ipam:
+                  type: object
+                  description: IP address management settings for this plugin.
+                  properties:
+                    type:
+                      type: string
+                      description: IPAM plugin type, e.g. host-local or whereabouts.
+                    ranges:
+                      type: array
+                      description: IP ranges to allocate from.
+                      items:
+                        type: object
+                        description: One IP range.
+                        properties:
+                          subnet:
+                            type: string
+                            description: Subnet CIDR.
+                          rangeStart:
+                            type: string
+                            description: First IP in the range.
+                          rangeEnd:
+                            type: string
+                            description: Last IP in the range.
+                          gateway:
+                            type: string
+                            description: Gateway IP for the range.
+                        required:
+                        - subnet
+                capabilities:
+                  type: object
+                  description: Runtime capabilities supported by this plugin, e.g. portMappings (free-form).
+                logLevel:
+                  type: string
+                  description: Log level for this plugin, e.g. info or debug.

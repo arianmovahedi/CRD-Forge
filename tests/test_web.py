@@ -31,12 +31,23 @@ class WebEndpointTests(BaseCase):
 
     def test_kinds_endpoint_search(self):
         data = _json(web.api_kinds(""))
-        self.assertEqual(data["total"], 216)
+        self.assertEqual(data["total"], 356)
         self.assertTrue(data["kinds"])
         self.assertTrue(data["sections"])
+        self.assertEqual(len(data["kinds"]), 80)
+        self.assertEqual(len(data["sections"]), 28)
+        for section in ("Cilium", "Traefik", "Istio", "Strimzi Kafka",
+                        "KubeVirt", "MetalLB", "External Secrets Operator",
+                        "Kubeadm", "Longhorn", "Node Configurations"):
+            self.assertIn(section, data["sections"])
         pod = _json(web.api_kinds("pod"))
         self.assertTrue(any(k["key"] == "pod" for k in pod["kinds"]))
         self.assertLessEqual(len(pod["kinds"]), 80)
+        kubeadm = _json(web.api_kinds("kubeadm"))
+        self.assertTrue(any(k["key"] == "initconfiguration"
+                            for k in kubeadm["kinds"]))
+        self.assertEqual(kubeadm["total"], 356)
+        self.assertEqual(kubeadm["sections"], data["sections"])
 
     def test_schema_endpoint(self):
         data = _json(web.api_schema("cluster"))

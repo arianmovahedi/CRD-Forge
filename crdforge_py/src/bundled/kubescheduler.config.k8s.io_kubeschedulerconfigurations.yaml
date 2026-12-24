@@ -1,0 +1,84 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: kubeschedulerconfigurations.kubescheduler.config.k8s.io
+spec:
+  group: kubescheduler.config.k8s.io
+  names:
+    kind: KubeSchedulerConfiguration
+    plural: kubeschedulerconfigurations
+    singular: kubeschedulerconfiguration
+  scope: Cluster
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: KubeSchedulerConfiguration contains the configuration for the Kubernetes kube-scheduler.
+        properties:
+          parallelism:
+            type: integer
+            description: Maximum number of scheduling goroutines (default 16).
+          percentageOfNodesToScore:
+            type: integer
+            description: Percentage of cluster nodes that are scored for feasible Pods.
+          podInitialBackoffSeconds:
+            type: integer
+            description: Initial backoff duration in seconds for unschedulable Pods.
+          podMaxBackoffSeconds:
+            type: integer
+            description: Maximum backoff duration in seconds for unschedulable Pods.
+          delayCacheUntilActive:
+            type: boolean
+            description: Delay informer cache sync until the scheduler becomes leader.
+          leaderElection:
+            type: object
+            description: Leader election configuration.
+          clientConnection:
+            type: object
+            description: Kubeconfig/client connection settings for the API server.
+          enableProfiling:
+            type: boolean
+            description: Enable profiling via web interface host:port/debug/pprof/.
+          enableContentionProfiling:
+            type: boolean
+            description: Enable lock contention profiling.
+          profiles:
+            type: array
+            description: Scheduler profiles; the first profile is the default scheduler.
+            items:
+              type: object
+              description: Scheduler profile configuration.
+              properties:
+                schedulerName:
+                  type: string
+                  description: Scheduler profile name (default default-scheduler).
+                percentageOfNodesToScore:
+                  type: integer
+                  description: Per-profile node scoring percentage.
+                plugins:
+                  type: object
+                  description: Enabled/disabled scheduling plugins per extension point.
+                pluginConfig:
+                  type: array
+                  description: Args for configured scheduling plugins.
+                  items:
+                    type: object
+                    description: Plugin configuration entries.
+          extenders:
+            type: array
+            description: Legacy scheduler extender endpoints.
+            items:
+              type: object
+              description: Scheduler extender configuration.
+          featureGates:
+            type: object
+            description: Feature gates for the scheduler.
+            additionalProperties:
+              type: boolean
+              description: Feature gate value.
+          logging:
+            type: object
+            description: kube-scheduler logging configuration.

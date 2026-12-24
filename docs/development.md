@@ -20,7 +20,8 @@ crdforge_py/
   emit.py          YAML writer
   editors.py       value modals
   helm.py          Helm builder + renderer
-  kubectl.py       kubectl builder state
+  kubectl.py       shared CLI command-builder engine + kubectl actions
+  clitools.py      cilium, vault, cnpg, argo, longhornctl, velero, and ctr builder specs
   import.py        manifest import
   render.py        drawing
   tui.py           event loop
@@ -57,6 +58,13 @@ crdforge_py/
 - **New kubectl action or flag**: add `ActionDef` to `ACTIONS`, define flags in
   `*_FLAGS`, add to `flags_for`, and update `kinds_for` / `name_required` if
   needed.
+- **New CLI tool builder**: add a `ToolSpec` in `clitools.py` (using `_collect`
+  and an actions helper), add its key to `TOOL_KEYS` and its metadata to
+  `TOOL_META`, then add tests in `test_clitools.py` and a docs page.
+- **New Kubeadm or manual schema**: write a CRD-like YAML with `spec.group`,
+  `spec.versions` (storage version with `openAPIV3Schema`), and
+  `spec.names.kind`, add it to `registry.json`, and rebuild `bundled.tar.gz`.
+  Kubeadm schemas are authored manually and are not in `refresh.FILES`.
 
 ## Adding documentation pages
 
@@ -172,9 +180,11 @@ Kubernetes swagger document. To update the packaged data:
 
 1. Run `crdforge refresh --out <dir>`.
 2. Review the changed YAML files.
-3. Update `registry.json` if kinds were added or removed.
-4. Rebuild `crdforge_py/bundled.tar.gz` from the reviewed files.
-5. Reinstall the package and test the menu.
+3. Obtain KubeVirt/CDI schemas from their generated CRD bundles and keep the
+   manual Kubeadm schemas if needed; `refresh` does not download them.
+4. Update `registry.json` if kinds were added or removed.
+5. Rebuild `crdforge_py/bundled.tar.gz` from the reviewed files.
+6. Reinstall the package and test the menu.
 
 `refresh` prints each written file. It needs network access. Built package
 data stays in `bundled.tar.gz`; `src/bundled/` is in `.gitignore`.

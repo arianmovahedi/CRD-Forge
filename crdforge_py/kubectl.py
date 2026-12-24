@@ -4,6 +4,7 @@ Python port of src/tui/kubectl.rs.
 """
 from __future__ import annotations
 
+import shutil
 import subprocess
 from dataclasses import dataclass, field
 from typing import List, Optional
@@ -37,6 +38,7 @@ class ActionDef:
     label: str
     blurb: str
     word: str
+    binary: str = ""
 
 
 ACTIONS = [
@@ -108,6 +110,31 @@ class FlagDef:
     equals: bool = False
     positional: bool = False
     default_on: bool = False
+    required: bool = False
+    tokens: bool = False
+
+
+@dataclass
+class ToolSpec:
+    """Description of one CLI tool plugged into the command wizard.
+
+    ``kubectl`` is the built-in default when a state has no spec. Other tools
+    (cilium, vault, cnpg, argo) provide a spec with their own actions, flags,
+    pipeline and warning rules.
+    """
+
+    key: str
+    title: str
+    binary: str
+    actions: List[ActionDef]
+    flags_by_action: dict
+    pipeline_for: object
+    kinds_for: object = None
+    name_required_for: object = None
+    warnings_for: object = None
+    summary: str = ""
+    blurb: str = ""
+    command: str = ""
 
 
 NAMESPACE = FlagDef("namespace", "-n", "namespace (defaults to the current one)", FlagKind("text"))
@@ -288,34 +315,93 @@ class KubectlState:
     context_checked: bool = False
     kubectl_missing: bool = False
     error: Optional[str] = None
+    spec: Optional[ToolSpec] = None
 
     @classmethod
-    def blank(cls):
-        return cls()
+    def blank(cls, spec=None):
+        return cls(spec=spec)
 
     @classmethod
-    def with_action(cls, a):
-        s = cls.blank()
+    def with_action(cls, a, spec=None):
+        s = cls.blank(spec)
         s.pick_action(a)
         return s
 
+    # ---- tool/spec helpers (defaults to the kubectl builder) ----
+    def actions(self):
+        return self.spec.actions if self.spec is not None else ACTIONS
+
+    def action_def(self, a):
+        for d in self.actions():
+            if d.action == a:
+                return d
+        return None
+
+    def action_word(self, a):
+        d = self.action_def(a) if a else None
+        if d is not None:
+            return d.word
+        return ACTION_WORD.get(a, "")
+
+    def binary_for(self, a):
+        d = self.action_def(a) if a else None
+        if d is not None and d.binary:
+            return d.binary
+        if self.spec is not None:
+            return self.spec.binary
+        return "kubectl"
+
+    def tool_title(self):
+        if self.spec is not None:
+            return self.spec.title
+        return "kubectl command builder"
+
+    def flags_for_action(self, a=None):
+        a = a if a is not None else self.action
+        if self.spec is not None:
+            return self.spec.flags_by_action.get(a, [])
+        return flags_for(a)
+
+    def pipeline_for_action(self, a=None):
+        a = a if a is not None else (self.action or GET)
+        if self.spec is not None:
+            return self.spec.pipeline_for(a)
+        return pipeline(a)
+
+    def kinds_for_action(self, a=None):
+        a = a if a is not None else self.action
+        if self.spec is not None:
+            if self.spec.kinds_for is None:
+                return []
+            return self.spec.kinds_for(a)
+        return kinds_for(a)
+
+    def name_required_action(self, a=None):
+        a = a if a is not None else self.action
+        if self.spec is not None:
+            if self.spec.name_required_for is None:
+                return False
+            return bool(self.spec.name_required_for(a))
+        return name_required(a)
+
     def pick_action(self, a):
         self.action = a
-        self.flag_values = [_bool(True) if d.default_on else _off() for d in flags_for(a)]
+        defs = self.flags_for_action(a)
+        self.flag_values = [_bool(True) if d.default_on else _off() for d in defs]
         if a == APPLY and self.apply_file_hint:
-            for ix, d in enumerate(flags_for(a)):
+            for ix, d in enumerate(defs):
                 if d.id == "file":
                     self.flag_values[ix] = _flag_text(self.apply_file_hint)
                     break
         self.flag_sel = 0
-        kinds = kinds_for(a)
+        kinds = self.kinds_for_action(a)
         self.sub_sel = kinds.index(self.kind) if self.kind in kinds else 0
-        self.stage = pipeline(a)[1]
+        self.stage = self.pipeline_for_action(a)[1]
 
     def set_flag(self, id, v):
         if not self.action:
             return
-        for ix, d in enumerate(flags_for(self.action)):
+        for ix, d in enumerate(self.flags_for_action(self.action)):
             if d.id == id:
                 self.flag_values[ix] = v
                 break
@@ -323,7 +409,7 @@ class KubectlState:
     def linear_ix(self):
         a = self.action or GET
         target = stage_base(self.stage)
-        p = pipeline(a)
+        p = self.pipeline_for_action(a)
         try:
             return p.index(target)
         except ValueError:
@@ -332,7 +418,7 @@ class KubectlState:
     def enter_stage(self, s):
         if s == "kind":
             if self.action:
-                kinds = kinds_for(self.action)
+                kinds = self.kinds_for_action(self.action)
                 self.sub_sel = kinds.index(self.kind) if self.kind in kinds else 0
         elif s == "kind_other":
             self.input = self.kind
@@ -366,36 +452,42 @@ class KubectlState:
 
     def next_stage(self):
         a = self.action or GET
-        p = pipeline(a)
+        p = self.pipeline_for_action(a)
         ix = self.linear_ix()
         if ix + 1 < len(p):
             self.enter_stage(p[ix + 1])
 
     def prev_stage(self):
         a = self.action or GET
-        p = pipeline(a)
+        p = self.pipeline_for_action(a)
         ix = self.linear_ix()
         if ix > 0:
             self.enter_stage(p[ix - 1])
 
     def fetch_context(self):
         self.context_checked = True
-        try:
-            out = subprocess.run(
-                ["kubectl", "config", "current-context"],
-                capture_output=True, text=True,
-            )
-            if out.returncode == 0:
-                self.context = out.stdout.strip()
+        self.context = None
+        binary = self.binary_for(self.action)
+        if binary == "kubectl":
+            try:
+                out = subprocess.run(
+                    ["kubectl", "config", "current-context"],
+                    capture_output=True, text=True,
+                )
+                if out.returncode == 0:
+                    self.context = out.stdout.strip()
+            except FileNotFoundError:
+                self.kubectl_missing = True
+        else:
+            if shutil.which(binary) is None:
+                self.kubectl_missing = True
             else:
-                self.context = None
-        except FileNotFoundError:
-            self.kubectl_missing = True
+                self.kubectl_missing = False
 
     def open_flag_value(self, i):
         if not self.action:
             return
-        defs = flags_for(self.action)
+        defs = self.flags_for_action(self.action)
         if i >= len(defs):
             return
         d = defs[i]
@@ -413,7 +505,7 @@ class KubectlState:
     def open_flag_enum(self, i):
         if not self.action:
             return
-        defs = flags_for(self.action)
+        defs = self.flags_for_action(self.action)
         if i >= len(defs):
             return
         d = defs[i]
@@ -450,8 +542,8 @@ class KubectlState:
         elif self.stage == "name":
             if not self.action:
                 return False
-            if not v and name_required(self.action):
-                self.error = f"'{ACTION_WORD[self.action]}' needs a resource name — e.g. pod web-0"
+            if not v and self.name_required_action(self.action):
+                self.error = f"'{self.action_word(self.action)}' needs a resource name — e.g. pod web-0"
                 return False
             self.name = v
         elif self.stage == "exec":
@@ -460,7 +552,9 @@ class KubectlState:
             self.extra_args = v
         elif self.stage == "custom":
             if not v:
-                self.error = "type the command tail after kubectl"
+                prefix = " ".join(x for x in (self.binary_for(self.action),
+                                              self.action_word(self.action)) if x)
+                self.error = f"type the command tail after {prefix}"
                 return False
             self.custom_tail = v
         else:
@@ -473,16 +567,19 @@ class KubectlState:
     def on_key(self, key):
         stage = self.stage
         if stage == "action":
+            actions = self.actions()
             if key in (ESC, "q"):
                 return ("menu",)
+            if not actions:
+                return ("none",)
             if key == UP:
-                self.sub_sel = (self.sub_sel + len(ACTIONS) - 1) % len(ACTIONS)
+                self.sub_sel = (self.sub_sel + len(actions) - 1) % len(actions)
                 return ("none",)
             if key == DOWN:
-                self.sub_sel = (self.sub_sel + 1) % len(ACTIONS)
+                self.sub_sel = (self.sub_sel + 1) % len(actions)
                 return ("none",)
             if key == ENTER:
-                a = ACTIONS[min(self.sub_sel, len(ACTIONS) - 1)].action
+                a = actions[min(self.sub_sel, len(actions) - 1)].action
                 self.pick_action(a)
                 return ("none",)
             return ("none",)
@@ -490,7 +587,7 @@ class KubectlState:
         if stage == "kind":
             if not self.action:
                 return ("menu",)
-            kinds = kinds_for(self.action)
+            kinds = self.kinds_for_action(self.action)
             n = max(len(kinds), 1)
             if key == "q":
                 return ("menu",)
@@ -550,7 +647,7 @@ class KubectlState:
             i = min(stage[1], max(0, len(self.flag_values) - 1))
             if not self.action:
                 return ("menu",)
-            defs = flags_for(self.action)
+            defs = self.flags_for_action(self.action)
             if i >= len(defs) or defs[i].kind.ty != "choice":
                 return ("none",)
             values = defs[i].kind.values
@@ -637,7 +734,7 @@ class KubectlState:
                 self.review_scroll += 10
                 return ("none",)
             if key == "e":
-                if self.action and flags_for(self.action):
+                if self.action and self.flags_for_action(self.action):
                     self.enter_stage("flags")
                     return ("none",)
                 self.prev_stage()
@@ -676,7 +773,7 @@ class KubectlState:
             return ("none",)
         if key in (ENTER, "e"):
             i = min(self.flag_sel, n - 1)
-            defs = flags_for(self.action)
+            defs = self.flags_for_action(self.action)
             if i < len(defs):
                 dkind = defs[i].kind
                 if dkind.ty == "toggle":
@@ -748,7 +845,9 @@ class KubectlState:
         if stage == "extra":
             return "extra arguments appended verbatim (empty skips) · Enter: review · Esc: back"
         if stage == "custom":
-            return "type the full command after kubectl · Enter: review · Esc: back"
+            prefix = " ".join(x for x in (self.binary_for(self.action),
+                                          self.action_word(self.action)) if x)
+            return f"type the full command after {prefix or 'the tool'} · Enter: review · Esc: back"
         if stage == "review":
             return "showing the command — c/Enter: copy · r: run on the current context · e: edit flags · Esc: back · q: menu"
         return ""
@@ -760,19 +859,20 @@ def command_text(s):
     a = s.action
     if not a:
         return None
-    parts = ["kubectl"]
-    if a == CUSTOM:
+    parts = [s.binary_for(a)]
+    word = s.action_word(a)
+    for w in word.split():
+        parts.append(w)
+    if "custom" in s.pipeline_for_action(a):
         t = s.custom_tail.strip()
         if t:
             parts.append(t)
         return " ".join(parts)
-    for w in ACTION_WORD[a].split():
-        parts.append(w)
     if s.kind:
         parts.append(s.kind)
     if s.name:
         parts.append(quote(s.name))
-    defs = flags_for(a)
+    defs = s.flags_for_action(a)
     all_ns = False
     for i, d in enumerate(defs):
         if d.id == "all_namespaces" and i < len(s.flag_values):
@@ -782,7 +882,11 @@ def command_text(s):
             continue
         v = flag_plain_value(s.flag_values[i] if i < len(s.flag_values) else None)
         if v is not None:
-            parts.append(quote(v))
+            if d.tokens:
+                for w in split_words(v):
+                    parts.append(quote(w))
+            else:
+                parts.append(quote(v))
     for i, d in enumerate(defs):
         if d.positional:
             continue
@@ -805,10 +909,20 @@ def command_text(s):
             if not x:
                 continue
             if d.equals:
-                parts.append(f"{d.label}={quote(x)}")
+                if d.tokens:
+                    ws = split_words(x)
+                    if ws:
+                        parts.append(f"{d.label}={quote(ws[0])}")
+                        parts.extend(quote(w) for w in ws[1:])
+                else:
+                    parts.append(f"{d.label}={quote(x)}")
             else:
                 parts.append(d.label)
-                parts.append(quote(x))
+                if d.tokens:
+                    for w in split_words(x):
+                        parts.append(quote(w))
+                else:
+                    parts.append(quote(x))
     extra = s.extra_args.strip()
     if extra:
         parts.append(extra)
@@ -887,6 +1001,17 @@ def warnings(s):
     out = []
     a = s.action
     if not a:
+        return out
+    if getattr(s, "spec", None) is not None:
+        if s.spec.warnings_for is not None:
+            return s.spec.warnings_for(s)
+        defs = s.flags_for_action(a)
+        for i, d in enumerate(defs):
+            if not d.required:
+                continue
+            v = s.flag_values[i] if i < len(s.flag_values) else None
+            if flag_plain_value(v) is None:
+                out.append(f"{d.label} is required")
         return out
     defs = flags_for(a)
     if a == DELETE_ACTION:

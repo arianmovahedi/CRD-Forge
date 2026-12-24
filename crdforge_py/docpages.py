@@ -20,17 +20,20 @@ RAW_PAGES += [
         # crdforge
 
         crdforge is a terminal tool that builds Kubernetes custom-resource
-        manifests from CRD schemas. It ships 216 bundled kinds and shows each
+        manifests from CRD schemas. It ships 356 bundled kinds across 28
+        ecosystems, including Kubeadm configuration schemas, and shows each
         field with its type, validation, default, and documentation comment.
 
         The workflow has four steps:
 
-        1. Pick a resource kind from the menu.
+        1. Pick a resource kind from the CRDs area of the menu.
         2. Fill in fields in the tree browser.
         3. Check the live YAML render.
         4. Press `g` to write the manifest file.
 
-        It also includes a `kubectl` command builder and a Helm chart builder.
+        It also includes a Helm chart builder and interactive CLI command
+        builders for `kubectl`, `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, and `ctr` under
+        the CLI Tools area of the root menu.
 
         ## Navigation
 
@@ -120,7 +123,7 @@ RAW_PAGES += [
         ports.
         """,
         demo("Installing from source", [
-            ("$ ", ["$ cd python", ""]),
+            ("$ ", ["$ cd crdforge-py", ""]),
             ("$ ", ["$ pip3 install --reinstall --no-deps .",
                     "Successfully installed crdforge-py-0.1.0"]),
             ("$ ", ["$ crdforge --version", "crdforge 0.1.0"]),
@@ -194,9 +197,10 @@ RAW_PAGES += [
             ]),
             ("", [
                 "browser :7681  → terminal running crdforge",
-                "  crdforge · menu",
-                "  ▸ CloudNativePG",
-                "  ↑↓ select · Enter open · / search",
+                "  crdforge — CRDs · Helm · CLI Tools",
+                "  ▸ CRDs  (356 kinds · 28 ecosystems)",
+                "    Helm chart builder",
+                "    CLI Tools  (8 builders · kubectl · ctr · velero…)",
                 "browser :8999  → interactive docs web page",
             ]),
         ]),
@@ -210,21 +214,26 @@ RAW_PAGES += [
 
         | Screen | How to reach it | Purpose |
         | --- | --- | --- |
-        | Menu | start, `Esc` from a screen | pick a section, kind, or tool |
+        | Menu | start, `Esc` from a screen | pick CRDs, Helm, or CLI Tools |
         | Browser | `Enter` on a kind | edit fields of one document |
         | Generate | `g` in the browser | review YAML and save path |
         | Done | `Enter` on Generate | confirm the written file |
-        | Kubectl | menu: `kubectl command builder` | build a `kubectl` command |
-        | Helm | menu: `helm chart builder` | edit templates and write a chart |
+        | CLI builder | CLI Tools → kubectl/cilium/vault/cnpg/argo/longhorn/velero/ctr | build a command |
+        | Helm | root menu: `Helm chart builder` | edit templates and write a chart |
 
         The header shows the current screen. The footer always shows the keys
         that work on that screen.
+
+        The root menu has three areas. **CRDs** lists the 28 ecosystems
+        (including Kubeadm) and their kinds. **Helm chart builder** opens the
+        chart screen directly. **CLI Tools** lists the five command builders.
 
         ## Moving around
 
         - `↑` / `↓` move the selection on every screen.
         - `Enter` opens or edits the selected item.
-        - `Esc` goes back one level. At the top menu it quits.
+        - `Esc` goes back one level: kind list → ecosystems → root → quit, or
+          CLI Tools → root. At the top menu it quits.
         - `/` searches on the menu and in the browser.
         - `q` quits from most screens.
 
@@ -237,16 +246,22 @@ RAW_PAGES += [
         """,
         demo("Walking from the menu into a kind", [
             ("", [
-                " crdforge · menu                                  ",
-                " ▸ CloudNativePG                                  ",
-                "   HashiCorp Vault                                ",
-                "   Native Kubernetes                              ",
-                "   kubectl command builder                        ",
-                "   helm chart builder                             ",
-                " ↑↓ select · Enter open · / search · f layout     ",
+                " crdforge — CRDs · Helm · CLI Tools               ",
+                " ▸ CRDs  (356 kinds · 28 ecosystems)              ",
+                "   Helm chart builder                             ",
+                "   CLI Tools  (8 builders · kubectl · ctr · velero…)",
+                " ↑↓ select area · Enter open · / search · q quit  ",
             ]),
             ("Enter", [
-                " crdforge · CloudNativePG                         ",
+                " crdforge │ CRDs — choose an ecosystem            ",
+                " ▸ CloudNativePG  (11 kinds)                     ",
+                "   HashiCorp Vault  (9 kinds)                    ",
+                "   Native Kubernetes  (42 kinds)                 ",
+                "   Node Configurations  (6 kinds)                 ",
+                " ↑↓ select ecosystem · Enter open · Esc back      ",
+            ]),
+            ("Enter", [
+                " crdforge │ CloudNativePG                         ",
                 " ▸ Cluster          PostgreSQL cluster            ",
                 "   Backup           backup to object storage      ",
                 "   Pooler           connection pooler             ",
@@ -328,6 +343,86 @@ RAW_PAGES += [
         ]),
         tui(preset={"metadata": {"name": "db"}, "spec": {"instances": 3}}),
     ),
+    (
+        "kubeadm-configs", "Start here", "Kubeadm configurations",
+        "Create kubeadm init, join, cluster, and component configuration YAML.",
+        """
+        ## Available schemas
+
+        The **Kubeadm** ecosystem in the CRDs area holds nine configuration
+        types, and **Node Configurations** holds the node-level builders, all in
+        the same CRD-like YAML format as the bundled CRDs:
+
+        | Kind | API version |
+        | --- | --- |
+        | `InitConfiguration` | `kubeadm.k8s.io/v1beta4` |
+        | `JoinConfiguration` | `kubeadm.k8s.io/v1beta4` |
+        | `ClusterConfiguration` | `kubeadm.k8s.io/v1beta4` |
+        | `ResetConfiguration` | `kubeadm.k8s.io/v1beta4` |
+        | `UpgradeConfiguration` | `kubeadm.k8s.io/v1beta4` |
+        | `Cluster` (kind) | `kind.x-k8s.io/v1alpha4` |
+        | `KubeProxyConfiguration` | `kubeproxy.config.k8s.io/v1alpha1` |
+        | `KubeSchedulerConfiguration` | `kubescheduler.config.k8s.io/v1` |
+        | `KubeControllerManagerConfiguration` | `kubecontrollermanager.config.k8s.io/v1alpha1` |
+
+        The **Node Configurations** ecosystem holds the node-level builders:
+
+        | Kind | API version |
+        | --- | --- |
+        | `KubeletConfiguration` | `kubelet.config.k8s.io/v1beta1` |
+        | `ContainerdConfiguration` | `containerd.config.k8s.io/v1` |
+        | `CrioConfiguration` | `crio.config.k8s.io/v1` |
+        | `CNIConfiguration` | `cni.config.k8s.io/v1` |
+        | `KernelModules` | `nodeconfig.k8s.io/v1` |
+        | `SysctlParameters` | `nodeconfig.k8s.io/v1` |
+
+        ## Usage
+
+        1. Press `Enter` on `CRDs`, then pick `Kubeadm`.
+        2. Pick a configuration kind, for example `InitConfiguration`.
+        3. Fill in fields such as `localAPIEndpoint.advertiseAddress`,
+           `nodeRegistration.name`, or `kubernetesVersion`.
+        4. Press `g` to review and save the YAML.
+
+        The emitted manifest includes `apiVersion` and `kind`, so it can be
+        passed to `kubeadm init --config`, `kubeadm join --config`, or
+        `kubeadm config migrate`. Kubeadm kinds also work in the Helm builder
+        like any other kind.
+
+        ## Notes
+
+        - These schemas are authored manually and kept in `bundled.tar.gz`
+          alongside the downloaded CRDs; `crdforge refresh` does not download
+          them.
+        - Use `kubeadm config print init-defaults` on a cluster to see a full
+          reference configuration for your kubeadm version.
+        """,
+        demo("Editing an InitConfiguration", [
+            ("Enter", [
+                " crdforge │ CRDs — choose an ecosystem            ",
+                "   Cilium  (29 kinds)                             ",
+                "   Traefik  (10 kinds)                            ",
+                " ▸ Kubeadm  (9 kinds)                            ",
+                " ↑↓ select ecosystem · Enter open · Esc back      ",
+            ]),
+            ("Enter", [
+                " crdforge · InitConfiguration  v: help           ",
+                " ▾ metadata                                      ",
+                "   ▸ name       string (required)                ",
+                " ▾ localAPIEndpoint                              ",
+                "   ▸ advertiseAddress  string                    ",
+                " ▾ nodeRegistration                              ",
+            ]),
+            ("g", [
+                " crdforge · Generate                             ",
+                " apiVersion: kubeadm.k8s.io/v1beta4              ",
+                " kind: InitConfiguration                         ",
+                " localAPIEndpoint:                               ",
+                "   advertiseAddress: 192.168.1.10                ",
+            ]),
+        ]),
+        None,
+    ),
 ]
 
 # ===========================================================================
@@ -362,13 +457,10 @@ RAW_PAGES += [
         demo("Starting the app", [
             ("$ ", ["$ crdforge", ""]),
             ("", [
-                " crdforge · menu                                  ",
-                " ▸ CloudNativePG                                  ",
-                "   HashiCorp Vault                                ",
-                "   ArgoCD                                         ",
-                "   Native Kubernetes                              ",
-                "   kubectl command builder                        ",
-                "   helm chart builder                             ",
+                " crdforge — CRDs · Helm · CLI Tools               ",
+                " ▸ CRDs  (356 kinds · 28 ecosystems)              ",
+                "   Helm chart builder                             ",
+                "   CLI Tools  (8 builders · kubectl · ctr · velero…)",
             ]),
         ]),
         tui(),
@@ -468,7 +560,7 @@ RAW_PAGES += [
                 "downloading cert-manager CRDs…",
                 "downloading Kyverno CRDs…",
                 "expanding native Kubernetes kinds…",
-                "wrote 216 files to src/bundled",
+                "wrote 356 files to src/bundled",
             ]),
         ]),
         None,
@@ -798,48 +890,61 @@ RAW_PAGES += [
 RAW_PAGES += [
     (
         "screen-menu", "TUI screens", "Menu screen",
-        "The start screen: sections, kinds, and tools.",
+        "The start screen: CRDs, Helm chart builder, and CLI Tools.",
         """
         ## Layout
 
-        - Top-level rows are sections such as `CloudNativePG` and `Native
-          Kubernetes`, plus `kubectl command builder` and `helm chart builder`.
-        - `Enter` on a section lists its kinds.
-        - `Enter` on a kind opens the browser.
-        - `Enter` on a tool opens that tool.
+        The root menu has three areas:
+
+        - **CRDs** — 356 kinds in 28 ecosystems including Kubeadm and Node Configurations. `Enter`
+          opens the ecosystem list; `Enter` again lists that ecosystem's kinds;
+          `Enter` on a kind opens the browser.
+        - **Helm chart builder** — opens the Helm screen directly.
+        - **CLI Tools** — lists the `kubectl`, `cilium`, `vault`, `cnpg`,
+          `argo`, `longhornctl`, `velero`, and `ctr` (containerd) command builders.
 
         ## Keys
 
         | Key | Action |
         | --- | --- |
         | `↑` / `↓` | Move selection |
-        | `Enter` | Open section, kind, or tool |
-        | `/` | Search all kinds and tools |
+        | `Enter` | Open an area, ecosystem, kind, tool, or Helm |
+        | `/` | Search all kinds, ecosystems, tools, and Helm |
         | `s` | Open the queued-document picker |
         | `f` | Toggle wide and centered layout |
-        | `Esc` | Leave a section, or quit at the top level |
+        | `Esc` | Go back one level; at the root it quits |
         | `q` | Quit |
 
         ## Search
 
-        Search matches labels, descriptions, API versions, and tool names. Type
-        to filter, `↑` / `↓` to pick, `Enter` to open, `Esc` to close.
+        Search matches labels, descriptions, API versions, ecosystem names,
+        tool names, and Helm. Type to filter, `↑` / `↓` to pick, `Enter` to
+        open, `Esc` to close. Inside an ecosystem, `/` searches only that
+        ecosystem's kinds.
 
-        ## Sections
+        ## Ecosystems
 
-        CloudNativePG, HashiCorp Vault, ArgoCD, Argo Rollouts, Kyverno, Gateway
-        API, Capsule, KEDA, cert-manager, Prometheus Operator, Jaeger, Velero,
-        Rook Ceph, Elastic (ECK), Grafana Operator, Loki Operator, OpenTelemetry,
-        Cilium, and Native Kubernetes.
+        CloudNativePG, HashiCorp Vault, Native Kubernetes, Gateway API, Capsule,
+        KEDA, cert-manager, ArgoCD, Argo Rollouts, Kyverno, Prometheus Operator,
+        Jaeger, Velero, Rook Ceph, Elastic (ECK), Grafana Operator, Loki
+        Operator, OpenTelemetry, Cilium, Traefik, Istio, Strimzi Kafka,
+        KubeVirt, MetalLB, External Secrets Operator, Kubeadm, Longhorn, and
+        Node Configurations.
         """,
         demo("Choosing a kind from the menu", [
             ("", [
-                " crdforge · menu                                  ",
-                " ▸ CloudNativePG                                  ",
-                "   HashiCorp Vault                                ",
-                "   kubectl command builder                        ",
-                "   helm chart builder                             ",
-                " ↑↓ select · Enter open · / search · q quit       ",
+                " crdforge — CRDs · Helm · CLI Tools               ",
+                " ▸ CRDs  (356 kinds · 28 ecosystems)              ",
+                "   Helm chart builder                             ",
+                "   CLI Tools  (8 builders · kubectl · ctr · velero…)",
+                " ↑↓ select area · Enter open · / search · q quit  ",
+            ]),
+            ("Enter", [
+                " crdforge │ CRDs — choose an ecosystem            ",
+                " ▸ CloudNativePG  (11 kinds)                     ",
+                "   HashiCorp Vault  (9 kinds)                    ",
+                "   Node Configurations  (6 kinds)                 ",
+                " ↑↓ select ecosystem · Enter open · Esc back      ",
             ]),
             ("/", [
                 " search: deployment",
@@ -1012,14 +1117,18 @@ RAW_PAGES += [
         None,
     ),
     (
-        "screen-kubectl", "TUI screens", "Kubectl screen",
-        "Build a kubectl command step by step, then copy or run it.",
+        "screen-kubectl", "TUI screens", "CLI builder screen",
+        "Build a kubectl, cilium, vault, cnpg, argo, longhornctl, velero, or ctr command step by step.",
         """
         ## How to open it
 
-        Pick `kubectl command builder` in the menu.
+        Pick **CLI Tools** on the root menu, then pick `kubectl`, `cilium`,
+        `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, or `ctr`. Quitting a builder returns to the CLI
+        Tools list with that tool selected.
 
         ## Steps
+
+        All builders share one wizard. For `kubectl`:
 
         1. **Action** — `get`, `describe`, `logs`, `exec`, `apply`, `delete`,
            `edit`, `top`, `port-forward`, `scale`, `rollout status`,
@@ -1031,13 +1140,21 @@ RAW_PAGES += [
         6. **Review** — copy or run the command.
         7. **Custom command** — only for `custom`.
 
+        Other tools use action, flags, extra arguments, review, and a custom
+        action for a free-form command tail. See the "CLI Tools" category for
+        each tool's actions and examples.
+
         ## Details
 
-        - The top line shows the current `kubectl` context when `kubectl` is
-          available.
+        - The top line shows the tool title (`kubectl command builder`,
+          `cilium command builder`, `vault command builder`, `cnpg command
+          builder`, or `argo command builder`).
+        - kubectl and kubectl-based commands show the current `kubectl` context
+          when `kubectl` is available; other tools show that they run locally.
         - Apply prefills `-f` with the manifest path from the editor.
-        - Warnings flag a missing name or an empty apply file.
-        - See the "Kubectl builder" category for keys and JSONPath help.
+        - Warnings flag a missing name, empty apply file, or missing required
+          flags.
+        - See the "Kubectl builder" category for shared keys and JSONPath help.
         """,
         demo("Building a get command", [
             ("Enter", [
@@ -1071,7 +1188,7 @@ RAW_PAGES += [
         """
         ## How to open it
 
-        Pick `helm chart builder` in the menu.
+        Pick `Helm chart builder` on the root menu.
 
         ## Left list
 
@@ -1094,11 +1211,11 @@ RAW_PAGES += [
         | --- | --- |
         | `↑` / `↓` | Select a chart file |
         | `Enter` | Edit or open the selected item |
-        | `a` | Go to the kind menu to add another CRD template |
+        | `a` | Open the CRDs area to pick a kind and add it as a template |
         | `n` | Create and open a new `.tpl` file |
         | `d` | Delete a `.tpl` file or template |
         | `g` | Ask for the chart directory, then write the chart |
-        | `q` / `Esc` | Back to the menu |
+        | `q` / `Esc` | Back to the root menu |
 
         ## Chart folder
 
@@ -1264,8 +1381,9 @@ RAW_PAGES += [
 
         ## Menu search
 
-        `/` on the menu searches kinds and tools instead. It matches labels,
-        descriptions, and API versions.
+        `/` on the menu searches kinds, ecosystems, tools, areas, and Helm
+        instead. It matches labels, descriptions, API versions, and search
+        keywords; inside an ecosystem it searches that ecosystem's kinds only.
         """,
         demo("Searching for instances", [
             ("/", [
@@ -1366,7 +1484,7 @@ RAW_PAGES += [
         ## Usage
 
         Press `o` in the browser. The current document goes to the queue and
-        the menu opens so you can pick another kind.
+        the CRDs area opens so you can pick another ecosystem and kind.
 
         ## How queued documents work
 
@@ -1386,9 +1504,9 @@ RAW_PAGES += [
             ("o", [
                 " crdforge · Cluster          v: help            ",
                 " metadata.name: db  queued                     ",
-                " choose the next kind                          ",
-                " ▸ CloudNativePG                               ",
-                "   Native Kubernetes                          ",
+                " pick an ecosystem and kind                    ",
+                " ▸ CloudNativePG  (11 kinds)                   ",
+                "   Kubeadm  (9 kinds)                          ",
             ]),
             ("Enter", [
                 " crdforge · Deployment      docs: 2            ",
@@ -1442,7 +1560,8 @@ RAW_PAGES += [
         """
         ## Usage
 
-        Press `c` in the browser or on the Generate screen to toggle comments.
+        Press `c` in the browser to toggle comments. The Generate screen keeps
+        `c` free so you can type it in the output file path.
 
         ## Details
 
@@ -1621,12 +1740,13 @@ RAW_PAGES += [
 
         | Key | Where | Action |
         | --- | --- | --- |
-        | `q` | menu, browser | Quit the app |
-        | `q` | helm, kubectl | Back to the menu |
+        | `q` | root menu, browser | Quit the app |
+        | `q` | helm, CLI builder | Back to the menu (CLI Tools list for builders) |
         | `Esc` | any modal | Cancel without saving |
         | `Esc` | browser | Back to the menu |
-        | `Esc` | menu section | Back to the top menu |
-        | `Esc` | top menu | Quit |
+        | `Esc` | ecosystem kind list | Back to the CRDs area |
+        | `Esc` | CRDs area, CLI Tools list | Back to the root menu |
+        | `Esc` | root menu | Quit |
         | `Ctrl+C` | anywhere | Quit at once |
 
         On the Done screen, `r` goes back to the browser and `q` or `Esc`
@@ -1634,11 +1754,10 @@ RAW_PAGES += [
         """,
         demo("Leaving the app", [
             ("Esc", [
-                " crdforge · menu                                  ",
-                " ▸ CloudNativePG                                  ",
-                "   HashiCorp Vault                                ",
-                "   kubectl command builder                        ",
-                "   helm chart builder                             ",
+                " crdforge — CRDs · Helm · CLI Tools               ",
+                " ▸ CRDs  (356 kinds · 28 ecosystems)              ",
+                "   Helm chart builder                             ",
+                "   CLI Tools  (8 builders · kubectl · ctr · velero…)",
             ]),
             ("q", ["$ "]),
         ]),
@@ -1939,7 +2058,7 @@ RAW_PAGES += [
         | `↑` / `↓` | Move the selection |
         | `Enter` | Pick a step or open a value |
         | `Esc` | Go back a step |
-        | `q` | Return to the menu |
+        | `q` | Return to the CLI Tools list |
         | `Tab` | Move to the next step |
 
         ## Flag list keys
@@ -1958,7 +2077,7 @@ RAW_PAGES += [
         | `r` | Run the command in a shell |
         | `e` | Go back to flags |
         | `Esc` | Go back |
-        | `q` | Return to the menu |
+        | `q` | Return to the CLI Tools list |
 
         ## Copy and run
 
@@ -2053,6 +2172,331 @@ RAW_PAGES += [
 ]
 
 # ===========================================================================
+# CLI Tools
+# ===========================================================================
+
+RAW_PAGES += [
+    (
+        "cli-overview", "CLI Tools", "CLI Tools overview",
+        "Build commands for kubectl, cilium, vault, cnpg, argo, longhornctl, velero, and ctr.",
+        """
+        ## How to open it
+
+        Pick **CLI Tools** on the root menu, then pick a builder:
+
+        | Tool | Command prefix | What it builds |
+        | --- | --- | --- |
+        | `kubectl` | `kubectl` | get, describe, logs, exec, apply, delete, and more |
+        | `cilium` | `cilium` | status, endpoints, policy, BGP, and Hubble |
+        | `vault` | `vault` | status, KV, auth, policies, tokens, operator |
+        | `cnpg` | `kubectl cnpg` | CloudNativePG cluster and backup operations |
+        | `argo` | `argocd`, `kubectl argo rollouts` | Argo CD apps and Rollouts |
+
+        ## Shared wizard
+
+        All five builders share the same wizard state machine and renderer:
+
+        1. **Action** — choose what to run.
+        2. **Flags** — toggle or edit action-specific flags.
+        3. **Extra arguments** — add free-form arguments. The kubectl builder
+           also picks a kind and name before the flags.
+        4. **Review** — copy or run the assembled command.
+        5. **Custom** — the `custom` action skips flags and extra arguments and
+           accepts a command tail directly.
+
+        Each tool has a custom action for a free-form command tail. CNPG
+        commands become `kubectl cnpg <tail>`, Argo CD commands become
+        `argocd <tail>`, and the Argo Rollouts custom action is a tail after
+        `kubectl`, for example `argo rollouts status my-roll`.
+
+        ## Keys and warnings
+
+        See the "Kubectl builder" category for the shared wizard keys, flag
+        list keys, and review actions. A few per-tool details:
+
+        - Quitting a builder (`q`) returns to the CLI Tools list with that tool
+          selected.
+        - Required flags are listed as warnings on the review screen, for
+          example a missing endpoint ID, Vault path, CNPG backup, or Argo CD
+          application name.
+        - The review screen warns when the needed binary is missing from
+          `PATH`. The builders still assemble and copy commands offline.
+        - The kubectl context line is shown for `kubectl`, `cnpg`, and the Argo
+          Rollouts actions. Other tools show that they run the local CLI.
+        """,
+        demo("Opening the CLI Tools list", [
+            ("", [
+                " crdforge │ CLI Tools                          ",
+                " ▸ kubectl command builder  $ kubectl          ",
+                "   cilium command builder   $ cilium           ",
+                "   vault command builder    $ vault            ",
+                "   cnpg command builder     $ kubectl          ",
+                "   argo command builder     $ argocd           ",
+                " ↑↓ select · Enter open · Esc back · q quit    ",
+            ]),
+            ("Enter", [
+                " crdforge │ cilium command builder · step 1/4  ",
+                " ▸ status       show agent and operator status ",
+                "   endpoint get show one endpoint by ID         ",
+                "   policy trace trace verdicts from src to dst ",
+                " ↑↓ pick · Enter open · q CLI Tools            ",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "cli-cilium", "CLI Tools", "Cilium builder",
+        "Build cilium commands for status, policy, BGP, and Hubble.",
+        """
+        ## Tool scope
+
+        The cilium builder emits `cilium` commands and covers 26 actions:
+
+        - Status and configuration: `status`, `version`, `config view`,
+          `encrypt status`, `clustermesh status`, `debuginfo`.
+        - Endpoints and services: `endpoint list`, `endpoint get`,
+          `endpoint health`, `endpoint events`, `service list`, `service get`.
+        - Policy and identities: `policy get`, `policy trace`, `identity list`,
+          `identity get`, `ip list`, `node list`.
+        - Routing and observability: `bgp peers`, `bgp routes advertised`,
+          `hubble status`, `hubble observe`, `hubble enable`, `hubble disable`,
+          `monitor`, and `custom`.
+
+        ## Notable flags
+
+        - `status` supports `--verbose`, `--all-addresses`, `--all-health`,
+          `--brief`, and `-o`.
+        - `endpoint` actions support `-o`; `endpoint list` adds `--labels`,
+          and `endpoint events` adds `--follow`.
+        - `policy trace` takes required `src` and `dst` positional arguments
+          plus `--dport` and `--protocol`.
+        - `hubble observe` filters by pod, namespace, protocol, verdict, flow
+          type, `--last`, and `--follow`.
+        - `-o` accepts `json` or `jsonpath`.
+
+        ## Examples
+
+        ```sh
+        cilium status --verbose -o json
+        cilium endpoint get 123 -o json
+        cilium policy trace 10.0.0.1 10.0.0.2 --dport 80 --protocol tcp
+        ```
+
+        ## Notes
+
+        - `cilium` is an optional binary. The builder assembles commands
+          without it and warns on review if `cilium` is not on `PATH`.
+        - Required flags such as endpoint `id` and policy trace `src`/`dst`
+          show review warnings until they are set.
+        """,
+        demo("Tracing policy between two IPs", [
+            ("Enter", [
+                " crdforge │ cilium command builder · step 2/4  ",
+                " ▸ <src>     source IP, e.g. 10.0.0.1          ",
+                "   <dst>     destination IP                     ",
+                "   --dport   destination port                   ",
+                "   --protocol  tcp, udp, or any                 ",
+                " Enter/e edit · Tab next · Esc back             ",
+            ]),
+            ("Tab", [
+                " crdforge │ cilium command builder · step 4/4  ",
+                " cilium policy trace 10.0.0.1 10.0.0.2        ",
+                "   --dport 80 --protocol tcp                   ",
+                " c: copy · r: run · e: flags · Esc: back       ",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "cli-vault", "CLI Tools", "Vault builder",
+        "Build vault commands for status, KV, auth, policy, and operator.",
+        """
+        ## Tool scope
+
+        The vault builder emits `vault` commands and covers 34 actions:
+
+        - Server: `status`, `login`, `server`, `operator init`,
+          `operator unseal`, `operator seal`, `operator step-down`.
+        - KV secrets: `kv get`, `kv put`, `kv patch`, `kv delete`, `kv list`,
+          `kv metadata get`, `kv rollback`, `kv enable-versioning`.
+        - Engines and auth: `secrets list`, `secrets enable`,
+          `secrets disable`, `secrets tune`, `auth list`, `auth enable`,
+          `auth disable`.
+        - Access: `policy list`, `policy read`, `policy write`,
+          `policy delete`, `token create`, `token lookup`, `token revoke`.
+        - Generic paths: `read`, `write`, `delete`, `list`, and `custom`.
+
+        ## Common flags
+
+        Most actions accept `-address`, `-namespace`, `-tls-skip-verify`, and
+        `-format`. Those flags use `-flag=value` syntax. Required positional
+        fields include KV paths, `key=value…` pairs for `kv put` and `kv patch`,
+        `version` for `kv rollback`, policy names and files, and engine types.
+
+        ## Examples
+
+        ```sh
+        vault status -tls-skip-verify
+        vault kv get secret/app -field=password
+        vault kv put secret/app user=alice password=secret
+        vault kv rollback secret/app -version=2
+        ```
+
+        ## Notes
+
+        - Required fields show warnings on review, such as
+          `path is required — Vault secret path` or
+          `key=value… is required — key=value pairs to write`.
+        - `vault` is optional. The builder copies commands without it and
+          warns on review if `vault` is missing from `PATH`.
+        """,
+        demo("Reading a KV secret", [
+            ("Enter", [
+                " crdforge │ vault command builder · step 2/4 ",
+                " ▸ <path>   Vault secret path, e.g. secret/app",
+                "   -mount   KV mount (default: secret)         ",
+                "   -field   only print this field              ",
+                "   -format  table, json, yaml, or raw          ",
+                " Enter/e edit · Tab next · Esc back             ",
+            ]),
+            ("Tab", [
+                " crdforge │ vault command builder · step 4/4  ",
+                " vault kv get secret/app -format=json          ",
+                "   -field=password                              ",
+                " c: copy · r: run · e: flags · Esc: back       ",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "cli-cnpg", "CLI Tools", "CloudNativePG builder (cnpg)",
+        "Build kubectl cnpg plugin commands for PostgreSQL clusters.",
+        """
+        ## Tool scope
+
+        The cnpg builder emits `kubectl cnpg …` commands through the
+        CloudNativePG plugin and covers 19 actions: `status`, `install`,
+        `uninstall`, `backup`, `restore`, `restart`, `reload`, `hibernate`,
+        `unhibernate`, `promote`, `destroy`, `logs`, `psql`, `pgbench`,
+        `report`, `maintenance set`, `maintenance unset`, `certificate`, and
+        `custom`.
+
+        ## Notable flags
+
+        - Cluster actions take a required `<cluster>` positional argument and
+          accept `-n` for the namespace.
+        - `status` adds `-v` and `-t` (tree view).
+        - `backup` takes `--name` and `--method`; `restore` requires both the
+          cluster and `--backup`.
+        - `logs` adds `-c`, `-f`, and `--tail`; `psql` adds `-d` and `-U`.
+        - `pgbench` adds `--name`, `--database`, `--client`, `--jobs`, and
+          `--time`.
+        - `maintenance set` adds `--phase`, `--reason`, and `--force`;
+          `certificate` adds `--name` and `--output`.
+
+        ## Examples
+
+        ```sh
+        kubectl cnpg status pg-main -n prod -t
+        kubectl cnpg restore pg-main --backup nightly
+        kubectl cnpg backup pg-main --name nightly --method barmanObjectStore
+        ```
+
+        The `custom` action becomes `kubectl cnpg <tail>`, for example
+        `kubectl cnpg status pg-main`.
+
+        ## Notes
+
+        - Run commands need both `kubectl` and the CloudNativePG `cnpg`
+          plugin. The review screen shows the kubectl context.
+        - The builder copies commands without the plugin installed and warns
+          when `kubectl` is missing from `PATH`.
+        """,
+        demo("Checking a cluster status", [
+            ("Enter", [
+                " crdforge │ cnpg command builder · step 2/4  ",
+                " ▸ -n        namespace                        ",
+                "   -v        verbose output                   ",
+                "   <cluster> cluster name                     ",
+                "   -t        tree view                         ",
+                " Enter/e edit · Tab next · Esc back             ",
+            ]),
+            ("Tab", [
+                " crdforge │ cnpg command builder · step 4/4  ",
+                " kubectl cnpg status pg-main -n prod -t        ",
+                " c: copy · r: run · e: flags · Esc: back       ",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "cli-argo", "CLI Tools", "Argo builder (Argo CD + Rollouts)",
+        "Build argocd and kubectl argo rollouts commands.",
+        """
+        ## Tool scope
+
+        The argo builder covers two CLIs and picks the binary per action:
+
+        - **Argo CD** uses `argocd`: `version`, `login`, `logout`, `context`,
+          `app list/get/diff/sync/wait/delete/rollback/history/logs/terminate-op/create`,
+          `cluster list/add/rm`, `repo list/add/rm`, `proj list/create`, and
+          `custom_argocd`.
+        - **Argo Rollouts** uses `kubectl argo rollouts`: `list`, `get`,
+          `status`, `promote`, `abort`, `retry`, `undo`, `restart`,
+          `set image`, `dashboard`, `version`, and `custom_rollouts`.
+
+        ## Notable flags
+
+        - Argo CD actions accept `--grpc-web`; `app list` and cluster/repo/
+          project list add `-o`, filters, `--project`, `--selector`, and
+          `--repo`.
+        - `app sync` adds `--revision`, `--prune`, `--dry-run`, `--force`,
+          `--async`, `--timeout`, `--resource`, and `--app-namespace`.
+        - Rollouts actions accept `-n` and `-A` (where supported), plus
+          `--watch`, `--timeout`, `--full`, `--restart`, `--to-revision`, and
+          container image pairs for `set image`.
+        - Required fields include `server` for `login`, `app` and `--repo` for
+          `app create`, `revision` for `app rollback`, `rollout` for Rollouts
+          actions, and `container=image` for `set image`.
+
+        ## Examples
+
+        ```sh
+        argocd app sync myapp --prune
+        kubectl argo rollouts promote my-roll --full
+        kubectl argo rollouts set image my-roll web=nginx:1.25
+        ```
+
+        Custom tails: `custom_argocd` emits `argocd <tail>` and
+        `custom_rollouts` emits `kubectl <tail>`, for example
+        `kubectl argo rollouts status my-roll`.
+
+        ## Notes
+
+        - Argo CD commands show the local CLI message and need `argocd` to run.
+        - Rollouts commands show the kubectl context and need `kubectl` plus the
+          Argo Rollouts plugin to run.
+        - Required fields appear as review warnings until they are set.
+        """,
+        demo("Promoting a rollout", [
+            ("Enter", [
+                " crdforge │ argo command builder · step 2/4  ",
+                " ▸ -n         namespace                        ",
+                "   <rollout>  rollout name                     ",
+                "   --full     promote all canary steps         ",
+                " Enter/e edit · Tab next · Esc back             ",
+            ]),
+            ("Tab", [
+                " crdforge │ argo command builder · step 4/4  ",
+                " kubectl argo rollouts promote my-roll --full  ",
+                " c: copy · r: run · e: flags · Esc: back       ",
+            ]),
+        ]),
+        None,
+    ),
+]
+
+# ===========================================================================
 # Helm builder
 # ===========================================================================
 
@@ -2063,10 +2507,11 @@ RAW_PAGES += [
         """
         ## Flow
 
-        1. Open `helm chart builder` from the menu.
+        1. Open **Helm chart builder** from the root menu.
         2. Edit `values.yaml` with your defaults (`Enter`, then `Ctrl+S`).
-        3. Press `a` to add one or more CRD templates from the menu. Press `o`
-           in the browser to stage the document and return to the chart.
+        3. Press `a` to open the CRDs area, pick an ecosystem and kind, and
+           press `o` in the browser to stage the document and return to the
+           chart. `Esc` or `b` in the Helm browser also stages and returns.
         4. Optionally open a document and press `t` to edit its raw template.
         5. Press `g`, type the chart directory, and press `Enter` to write.
 
@@ -2278,15 +2723,16 @@ RAW_PAGES += [
 
         | Key | Action |
         | --- | --- |
-        | `a` | Go to the kind menu to add another CRD template |
+        | `a` | Open the CRDs area to pick a kind and add it as a template |
         | `n` | Create and open a new `.tpl` file |
         | `d` | Delete the selected `.tpl` file or document template |
         | `Enter` | Edit or open the selected item |
 
         ## Adding a CRD template
 
-        Press `a`, pick a kind, and fill in fields. Press `o` to stage the
-        document and return to the chart. Repeat for more templates.
+        Press `a`, pick an ecosystem and kind, and fill in fields. Press `o`
+        to stage the document and return to the chart; `Esc` or `b` in the
+        Helm browser also stages and returns. Repeat for more templates.
 
         ## New .tpl files
 
@@ -2300,10 +2746,10 @@ RAW_PAGES += [
         """,
         demo("Adding and deleting a template", [
             ("a", [
-                " pick a kind to add as a template                 ",
-                " ▸ CloudNativePG                               ",
-                "   Native Kubernetes                          ",
-                " Esc: back · / search · q quit                  ",
+                " pick a kind — press o in the browser to add it to the chart",
+                " ▸ CloudNativePG  (11 kinds)                   ",
+                "   Kubeadm  (9 kinds)                          ",
+                " ↑↓ pick · Enter open · Esc back               ",
             ]),
             ("o", [
                 " crdforge · helm chart   docs: 1                 ",
@@ -2694,7 +3140,7 @@ RAW_PAGES += [
             ("", [
                 " crdforge · Generate                            ",
                 " path: out/db.yaml                              ",
-                " Enter: write · Esc: back · c: comments          ",
+                " Enter: write · Esc: back · ↑↓: scroll preview ",
             ]),
             ("Enter", [
                 " wrote out/db.yaml                              ",
@@ -2766,8 +3212,7 @@ RAW_PAGES += [
 
         - `true` adds description comments from the CRD schema to the output.
         - `false` gives a clean manifest with no comments.
-        - You can still toggle it during a session with `c` in the browser or
-          on the Generate screen.
+        - You can still toggle it during a session with `c` in the browser.
         - The wrap width for comments comes from `wrap`.
 
         ## Example
@@ -2870,7 +3315,7 @@ RAW_PAGES += [
             ]),
             ("$ ", [
                 "$ crdforge refresh",
-                "wrote 216 files to schemas",
+                "wrote 356 files to schemas",
             ]),
         ]),
         config_widget("refresh_dir"),
@@ -2950,7 +3395,7 @@ RAW_PAGES += [
         | Layer | Modules | Role |
         | --- | --- | --- |
         | Input | `term.py`, `tui.py`, `keys.py` | Raw keys, key names |
-        | State | `app.py`, `editors.py`, `kubectl.py` | Screens, modals, wizard |
+        | State | `app.py`, `editors.py`, `kubectl.py`, `clitools.py` | Screens, modals, CLI wizards |
         | Data | `schema.py`, `import.py`, `emit.py`, `helm.py` | Schemas, values, YAML, templates |
         | Output | `render.py`, `term.py` | Draw text and colors |
         | Docs | `docdata.py`, `docpages.py`, `doc.py`, `web.py` | This documentation |
@@ -2989,7 +3434,8 @@ RAW_PAGES += [
         | `emit.py` | YAML writer, formatting, validation |
         | `editors.py` | Text, enum, and list/map modal editors |
         | `helm.py` | Chart scaffold, `.tpl` loading, template renderer, write |
-        | `kubectl.py` | Wizard state, flags, JSONPath, command text |
+        | `kubectl.py` | Shared CLI command wizard, flags, JSONPath, command text |
+        | `clitools.py` | Tool specs and actions for cilium, vault, cnpg, argo, longhornctl, velero, and ctr |
         | `import.py` | Import existing YAML into values |
         | `refresh.py` | Download CRD schemas (maintainer task) |
         | `render.py` | Draw every screen, modal, and preview |
@@ -3004,8 +3450,8 @@ RAW_PAGES += [
 
         ## Full docs
 
-        The `python/docs/` folder has long-form guides and one Markdown file
-        per module.
+        The `docs/` folder has long-form guides and one Markdown file per
+        module.
         """,
         demo("Finding the code for a key", [
             ("$ ", [
@@ -3013,9 +3459,9 @@ RAW_PAGES += [
                 "  crdforge_py/app.py:789",
             ]),
             ("$ ", [
-                "$ ls python/docs/modules",
-                "app.md  cli.md  config.md  emit.md  helm.md",
-                "render.md  schema.md  web.md  ...",
+                "$ ls docs/modules",
+                "app.md  cli.md  clitools.md  config.md  emit.md",
+                "helm.md  kubectl.md  render.md  schema.md  ...",
             ]),
         ]),
         None,
@@ -3317,7 +3763,9 @@ RAW_PAGES += [
         | `test_helm.py` | Chart scaffold/read/write, renderer, raw merge |
         | `test_editors.py` | Text, enum, and list/map modals |
         | `test_kubectl.py` | Builder state and command assembly |
-        | `test_app.py` | Browser, Generate, Helm, autocomplete |
+        | `test_clitools.py` | cilium, vault, cnpg, argo, longhornctl, velero, and ctr specs, commands, warnings, custom flows |
+        | `test_schema.py` | Registry (356 kinds / 28 sections), archive, Kubeadm, Node Configurations and new ecosystem schemas |
+        | `test_app.py` | Root CRDs/CLI navigation, Kubeadm, Browser, Generate, Helm, autocomplete |
         | `test_docdata.py` | Docs pages, Markdown, search |
         | `test_web.py` | Web endpoint functions |
         | `test_refresh.py` | Offline refresh helpers |
@@ -3339,7 +3787,7 @@ RAW_PAGES += [
         demo("Running the test suite", [
             ("$ ", [
                 "$ python3 -m unittest discover -s tests -t . -v",
-                "Ran 241 tests in 4.4s",
+                "Ran 276 tests in 4.5s",
                 "",
                 "OK",
             ]),
@@ -3366,14 +3814,14 @@ RAW_PAGES += [
         ## Syntax check
 
         ```sh
-        python3 -m compileall -q python/crdforge_py
+        python3 -m compileall -q crdforge_py
         ```
 
         ## Run without install
 
         ```sh
-        PYTHONPATH=python python3 -m crdforge_py
-        PYTHONPATH=python python3 -m crdforge_py.cli --help
+        PYTHONPATH=. python3 -m crdforge_py
+        PYTHONPATH=. python3 -m crdforge_py.cli --help
         ```
 
         ## Docs check
@@ -3412,7 +3860,7 @@ RAW_PAGES += [
         ```
 
         Unit tests cover schema, emitter, config, import, Helm, editors,
-        kubectl, App behavior and autocomplete, docs data, web endpoints,
+        kubectl, clitools, App behavior and autocomplete, docs data, web endpoints,
         refresh helpers, rendering, and CLI commands. End-to-end tests run the
         real CLI in subprocesses, start the real docs web server on a free
         local port, and drive manifest and chart workflows to real files. See

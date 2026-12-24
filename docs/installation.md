@@ -7,8 +7,11 @@
   `select`, so native Windows terminals are not supported. The Docker image
   serves the TUI in a browser terminal instead.
 - A terminal that understands ANSI/VT100 escape codes and UTF-8 text.
-- `kubectl` is optional. The command builder copies commands by default. It
-  only needs `kubectl` to check the current context and to run commands.
+- CLI binaries are optional: `kubectl`, `cilium`, `vault`, `argocd`,
+  `longhornctl`, `velero`, and `ctr` (and the CloudNativePG `kubectl cnpg`
+  plugin). The command builders copy commands
+  by default; a binary is only needed to check the kubectl context and to run
+  commands from the review screen.
 - Docker is optional. Use it to run the TUI in a browser terminal and the docs
   website on two ports.
 

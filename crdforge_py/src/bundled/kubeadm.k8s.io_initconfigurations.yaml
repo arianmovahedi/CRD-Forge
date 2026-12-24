@@ -1,0 +1,164 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: initconfigurations.kubeadm.k8s.io
+spec:
+  group: kubeadm.k8s.io
+  names:
+    kind: InitConfiguration
+    plural: initconfigurations
+    singular: initconfiguration
+  scope: Cluster
+  versions:
+  - name: v1beta4
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: InitConfiguration contains the fields specific to 'kubeadm init' runtime information.
+        properties:
+          bootstrapTokens:
+            type: array
+            description: Bootstrap tokens to create during init.
+            items:
+              type: object
+              description: Bootstrap token created during init.
+              properties:
+                token:
+                  type: string
+                  description: Token in [a-z0-9]{6}.[a-z0-9]{16} format.
+                description:
+                  type: string
+                  description: Human-readable token description.
+                expires:
+                  type: string
+                  description: Expiration time in RFC3339 format.
+                usages:
+                  type: array
+                  description: Allowed token usages.
+                  items:
+                    type: string
+                    description: Token usage.
+                groups:
+                  type: array
+                  description: Additional groups the token belongs to.
+                  items:
+                    type: string
+                    description: Additional group.
+          dryRun:
+            type: boolean
+            description: Only show what would be done without applying changes.
+          nodeRegistration:
+            type: object
+            description: Fields that relate to registering the node with the cluster.
+            properties:
+              name:
+                type: string
+                description: Node object name and kubelet client certificate CommonName; defaults to the hostname.
+              criSocket:
+                type: string
+                description: Path to the CRI socket used to detect the container runtime.
+              taints:
+                type: array
+                description: Taints applied to the Node; an empty list leaves the control-plane untainted.
+                items:
+                  type: object
+                  description: Taint applied to the registered Node object.
+                  properties:
+                    key:
+                      type: string
+                      description: Taint key.
+                    value:
+                      type: string
+                      description: Taint value.
+                    effect:
+                      type: string
+                      description: Taint effect.
+                      enum:
+                      - NoSchedule
+                      - PreferNoSchedule
+                      - NoExecute
+              kubeletExtraArgs:
+                type: array
+                description: Extra arguments passed to kubelet on this node.
+                items:
+                  type: object
+                  description: A name/value argument passed to a component as a command-line flag.
+                  properties:
+                    name:
+                      type: string
+                      description: Argument name without leading dashes.
+                    value:
+                      type: string
+                      description: Argument value.
+                  required:
+                  - name
+                  - value
+              ignorePreflightErrors:
+                type: array
+                description: Preflight errors to ignore when registering the node.
+                items:
+                  type: string
+                  description: Preflight check name, or all.
+              imagePullPolicy:
+                type: string
+                description: Image pull policy used during init and join.
+                enum:
+                - Always
+                - IfNotPresent
+                - Never
+              imagePullSerial:
+                type: boolean
+                description: Pull images serially instead of in parallel (default true).
+          localAPIEndpoint:
+            type: object
+            description: Endpoint of the API server instance running on this node.
+            properties:
+              advertiseAddress:
+                type: string
+                description: IP address the API server advertises to clients.
+              bindPort:
+                type: integer
+                description: Secure API server bind port (default 6443).
+          certificateKey:
+            type: string
+            description: Hex-encoded 32-byte AES key used to encrypt uploaded certificates.
+          skipPhases:
+            type: array
+            description: Phases to skip during init.
+            items:
+              type: string
+              description: Phase name.
+          patches:
+            type: object
+            description: Options for applying patches to components deployed by kubeadm.
+            properties:
+              directory:
+                type: string
+                description: Directory containing target[suffix][+patchtype].{json,yaml} patch files.
+          timeouts:
+            type: object
+            description: Timeouts applied to kubeadm commands and API calls.
+            properties:
+              controlPlaneComponentHealthCheck:
+                type: string
+                description: Wait for a control-plane component to become healthy (default 4m).
+              kubeletHealthCheck:
+                type: string
+                description: Wait for kubelet to become healthy (default 4m).
+              kubernetesAPICall:
+                type: string
+                description: Timeout for a request to the Kubernetes API server (default 1m).
+              etcdAPICall:
+                type: string
+                description: Timeout for a request to the etcd API (default 2m).
+              tlsBootstrap:
+                type: string
+                description: Wait for kubelet TLS bootstrap on a joining node (default 5m).
+              discovery:
+                type: string
+                description: Wait for discovery/API server identity validation (default 5m).
+              upgradeManifests:
+                type: string
+                description: Timeout for upgrading static Pod manifests (default 5m).

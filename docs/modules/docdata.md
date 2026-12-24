@@ -29,7 +29,9 @@ page dictionary:
   start_expanded=None)` — live mini TUI widget config.
 - `config_widget(focus=None)` — config editor widget, optionally highlighting
   one key.
-- `kubectl_widget(focus=None, preset=None)` — kubectl builder widget.
+- `kubectl_widget(focus=None, preset=None)` — interactive kubectl command
+  builder widget (docs pages for other CLI tools describe the shared wizard
+  without a widget).
 - `helm_widget(template=None, values=None, focus=None)` — template playground.
 - `search_widget(query="")` — kind search widget.
 

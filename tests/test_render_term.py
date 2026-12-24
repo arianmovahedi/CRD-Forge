@@ -7,7 +7,7 @@ import unittest
 from crdforge_py import app as appmod
 from crdforge_py import editors, render, term
 from crdforge_py.editors import EditKind, EnumModal, ListModal, TextModal
-from crdforge_py.keys import ENTER, UP
+from crdforge_py.keys import ENTER, ESC, UP
 
 from tests.base import BaseCase
 
@@ -52,7 +52,13 @@ class RenderTests(BaseCase):
         a = self.new_app()
         out = self.draw(a)
         self.assertIn("crdforge", out)
-        self.assertIn("helm chart builder", out)
+        self.assertIn("CRDs", out)
+        self.assertIn("356 kinds", out)
+        self.assertIn("28 ecosystems", out)
+        self.assertIn("Helm chart builder", out)
+        self.assertIn("CLI Tools", out)
+        for tool in ("kubectl", "cilium", "vault", "cnpg", "argo"):
+            self.assertIn(tool, out)
 
     def test_menu_search_and_sections_render(self):
         a = self.new_app()
@@ -64,6 +70,95 @@ class RenderTests(BaseCase):
         a.on_key("<ESC>")
         a.menu_section = 0
         self.draw(a)
+
+    def test_crds_pages_and_kubeadm_section_render(self):
+        from crdforge_py import schema
+        a = self.new_app()
+        a.on_key(ENTER)
+        names = [name for name, _items in schema.sections()]
+        a.menu_sel = names.index("Kubeadm")
+        out = self.draw(a)
+        self.assertIn("CRDs — choose an ecosystem", out)
+        self.assertIn("Kubeadm", out)
+        a.menu_sel = 0
+        out = self.draw(a)
+        self.assertIn("CloudNativePG", out)
+        a.menu_sel = names.index("Kubeadm")
+        a.on_key(ENTER)
+        out = self.draw(a)
+        self.assertIn("Kubeadm", out)
+        self.assertIn("InitConfiguration", out)
+        self.assertIn("KubeProxyConfiguration", out)
+        a.on_key("/")
+        for ch in "initconfig":
+            a.on_key(ch)
+        out = self.draw(a)
+        self.assertIn("InitConfiguration", out)
+        self.assertNotIn("KubeProxyConfiguration", out)
+        a.on_key(ESC)
+        a.on_key(ESC)
+        a.menu_sel = names.index("Node Configurations")
+        a.on_key(ENTER)
+        out = self.draw(a)
+        self.assertIn("Node Configurations", out)
+        self.assertIn("KubeletConfiguration", out)
+        self.assertIn("CrioConfiguration", out)
+        self.assertIn("KernelModules", out)
+        self.assertIn("SysctlParameters", out)
+
+    def test_cli_page_and_tool_screens_render(self):
+        from crdforge_py import clitools, kubectl as k
+        a = self.new_app()
+        a.menu_sel = 2
+        a.on_key(ENTER)
+        out = self.draw(a)
+        self.assertIn("CLI Tools", out)
+        for title in ("kubectl command builder", "cilium command builder",
+                      "vault command builder", "cnpg command builder",
+                      "argo command builder", "longhorn command builder",
+                      "velero command builder", "containerd (ctr) command builder"):
+            self.assertIn(title, out)
+        samples = {
+            "cilium": ("status", "cilium status"),
+            "vault": ("kv_get", "vault kv get secret/app"),
+            "cnpg": ("status", "kubectl cnpg status pg-main"),
+            "argo": ("rollouts_promote", "kubectl argo rollouts promote my-roll"),
+            "longhorn": ("version", "longhornctl version"),
+            "velero": ("version", "velero version"),
+            "ctr": ("images_list", "ctr images list"),
+        }
+        for i, key in enumerate(clitools.TOOL_KEYS):
+            a.menu_sel = i
+            a.on_key(ENTER)
+            out = self.draw(a)
+            self.assertIn(clitools.tool_title(key), out)
+            if key == "kubectl":
+                self.assertIn("what do you want to do?", out)
+                a.on_key("q")
+                continue
+            action, command = samples[key]
+            state = a.kubectl
+            state.pick_action(action)
+            if key == "vault":
+                state.set_flag("path", k._flag_text("secret/app"))
+            elif key == "cnpg":
+                state.set_flag("cluster", k._flag_text("pg-main"))
+            elif key == "argo":
+                state.set_flag("rollout", k._flag_text("my-roll"))
+            state.context_checked = True
+            state.enter_stage("review")
+            out = self.draw(a)
+            self.assertIn(command, out)
+            a.on_key("q")
+            self.assertEqual(a.menu_page, "cli")
+
+    def test_helm_browser_renders_helm_marker_and_hint(self):
+        a = self.new_app()
+        a.open_helm()
+        a.select_crd("configmap")
+        out = self.draw(a)
+        self.assertIn("HELM", out)
+        self.assertIn("o add template", out)
 
     def test_browser_help_render_modes_and_modal(self):
         a = self.new_app()

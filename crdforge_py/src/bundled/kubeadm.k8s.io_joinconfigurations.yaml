@@ -1,0 +1,182 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: joinconfigurations.kubeadm.k8s.io
+spec:
+  group: kubeadm.k8s.io
+  names:
+    kind: JoinConfiguration
+    plural: joinconfigurations
+    singular: joinconfiguration
+  scope: Cluster
+  versions:
+  - name: v1beta4
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: JoinConfiguration contains the elements describing how a node joins a cluster.
+        properties:
+          dryRun:
+            type: boolean
+            description: Only show what would be done without applying changes.
+          nodeRegistration:
+            type: object
+            description: Fields that relate to registering the node with the cluster.
+            properties:
+              name:
+                type: string
+                description: Node object name and kubelet client certificate CommonName; defaults to the hostname.
+              criSocket:
+                type: string
+                description: Path to the CRI socket used to detect the container runtime.
+              taints:
+                type: array
+                description: Taints applied to the Node; an empty list leaves the control-plane untainted.
+                items:
+                  type: object
+                  description: Taint applied to the registered Node object.
+                  properties:
+                    key:
+                      type: string
+                      description: Taint key.
+                    value:
+                      type: string
+                      description: Taint value.
+                    effect:
+                      type: string
+                      description: Taint effect.
+                      enum:
+                      - NoSchedule
+                      - PreferNoSchedule
+                      - NoExecute
+              kubeletExtraArgs:
+                type: array
+                description: Extra arguments passed to kubelet on this node.
+                items:
+                  type: object
+                  description: A name/value argument passed to a component as a command-line flag.
+                  properties:
+                    name:
+                      type: string
+                      description: Argument name without leading dashes.
+                    value:
+                      type: string
+                      description: Argument value.
+                  required:
+                  - name
+                  - value
+              ignorePreflightErrors:
+                type: array
+                description: Preflight errors to ignore when registering the node.
+                items:
+                  type: string
+                  description: Preflight check name, or all.
+              imagePullPolicy:
+                type: string
+                description: Image pull policy used during init and join.
+                enum:
+                - Always
+                - IfNotPresent
+                - Never
+              imagePullSerial:
+                type: boolean
+                description: Pull images serially instead of in parallel (default true).
+          caCertPath:
+            type: string
+            description: Path to the CA certificate used to secure node/control-plane communication (default /etc/kubernetes/pki/ca.crt).
+          discovery:
+            type: object
+            description: Options used by kubelet during TLS bootstrap discovery.
+            properties:
+              bootstrapToken:
+                type: object
+                description: Bootstrap-token based discovery.
+                properties:
+                  token:
+                    type: string
+                    description: Bootstrap token used to validate cluster information.
+                  apiServerEndpoint:
+                    type: string
+                    description: IP address or DNS name of the control-plane API server.
+                  caCertHashes:
+                    type: array
+                    description: Accepted CA certificate public-key hashes.
+                    items:
+                      type: string
+                      description: CA public key pin in sha256:<hex> format.
+                  unsafeSkipCAVerification:
+                    type: boolean
+                    description: Allow discovery without verifying the control-plane CA.
+              file:
+                type: object
+                description: Kubeconfig file or URL based discovery.
+                properties:
+                  kubeConfigPath:
+                    type: string
+                    description: Path or URL of the kubeconfig file to load cluster information from.
+                required:
+                - kubeConfigPath
+              tlsBootstrapToken:
+                type: string
+                description: Token used for TLS bootstrapping; defaults to the bootstrap token.
+            required:
+            - discovery
+          controlPlane:
+            type: object
+            description: Additional control-plane instance to deploy on the joining node.
+            properties:
+              localAPIEndpoint:
+                type: object
+                description: Endpoint of the API server instance running on this node.
+                properties:
+                  advertiseAddress:
+                    type: string
+                    description: IP address the API server advertises to clients.
+                  bindPort:
+                    type: integer
+                    description: Secure API server bind port (default 6443).
+              certificateKey:
+                type: string
+                description: Hex-encoded certificate key matching the key used during init.
+          skipPhases:
+            type: array
+            description: Phases to skip during join.
+            items:
+              type: string
+              description: Phase name.
+          patches:
+            type: object
+            description: Options for applying patches to components deployed by kubeadm.
+            properties:
+              directory:
+                type: string
+                description: Directory containing target[suffix][+patchtype].{json,yaml} patch files.
+          timeouts:
+            type: object
+            description: Timeouts applied to kubeadm commands and API calls.
+            properties:
+              controlPlaneComponentHealthCheck:
+                type: string
+                description: Wait for a control-plane component to become healthy (default 4m).
+              kubeletHealthCheck:
+                type: string
+                description: Wait for kubelet to become healthy (default 4m).
+              kubernetesAPICall:
+                type: string
+                description: Timeout for a request to the Kubernetes API server (default 1m).
+              etcdAPICall:
+                type: string
+                description: Timeout for a request to the etcd API (default 2m).
+              tlsBootstrap:
+                type: string
+                description: Wait for kubelet TLS bootstrap on a joining node (default 5m).
+              discovery:
+                type: string
+                description: Wait for discovery/API server identity validation (default 5m).
+              upgradeManifests:
+                type: string
+                description: Timeout for upgrading static Pod manifests (default 5m).
+        required:
+        - discovery

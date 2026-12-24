@@ -1,0 +1,165 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: clusters.kind.x-k8s.io
+spec:
+  group: kind.x-k8s.io
+  names:
+    kind: Cluster
+    plural: clusters
+    singular: cluster
+  scope: Cluster
+  versions:
+  - name: v1alpha4
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: Cluster is the kind configuration (Kubernetes in Docker) passed to kind create cluster --config.
+        properties:
+          type:
+            type: string
+            description: Cluster role for this node container; empty means a single-node cluster.
+            enum:
+            - ControlPlane
+            - Worker
+          name:
+            type: string
+            description: Name of the kind cluster; overrides the --name flag.
+          nodes:
+            type: array
+            description: Node containers to create for the cluster.
+            items:
+              type: object
+              description: One kind node container.
+              properties:
+                role:
+                  type: string
+                  description: Role of the node.
+                  enum:
+                  - control-plane
+                  - worker
+                image:
+                  type: string
+                  description: Node container image, e.g. kindest/node:v1.32.0.
+                labels:
+                  type: object
+                  description: Extra labels applied to the node.
+                  additionalProperties:
+                    type: string
+                extraMounts:
+                  type: array
+                  description: Host paths mounted into the node container.
+                  items:
+                    type: object
+                    description: One host-to-node mount.
+                    properties:
+                      hostPath:
+                        type: string
+                        description: Path on the host machine.
+                      containerPath:
+                        type: string
+                        description: Path inside the node container.
+                      readOnly:
+                        type: boolean
+                        description: Mount the path read-only.
+                      propagation:
+                        type: string
+                        description: Mount propagation mode, e.g. None, HostToContainer, Bidirectional.
+                extraPortMappings:
+                  type: array
+                  description: Host ports forwarded to ports inside the node container.
+                  items:
+                    type: object
+                    description: One port mapping.
+                    properties:
+                      containerPort:
+                        type: integer
+                        description: Port inside the node container.
+                      hostPort:
+                        type: integer
+                        description: Port on the host machine.
+                      listenAddress:
+                        type: string
+                        description: Host address to listen on (default 127.0.0.1).
+                      protocol:
+                        type: string
+                        description: Transport protocol.
+                        enum:
+                        - TCP
+                        - UDP
+                kubeadmConfigPatches:
+                  type: array
+                  description: Kubeadm configuration patches applied while the node joins.
+                  items:
+                    type: string
+                    description: A kubeadm YAML patch.
+                kubeadmConfigPatchesJSON6902:
+                  type: array
+                  description: JSON 6902 patches applied to kubeadm configuration.
+                  items:
+                    type: object
+                    description: One JSON 6902 patch.
+                    properties:
+                      group:
+                        type: string
+                        description: API group of the patched object.
+                      version:
+                        type: string
+                        description: API version of the patched object.
+                      kind:
+                        type: string
+                        description: Kind of the patched object.
+              required:
+              - role
+          networking:
+            type: object
+            description: Cluster network settings.
+            properties:
+              ipFamily:
+                type: string
+                description: IP family for the cluster.
+                enum:
+                - ipv4
+                - ipv6
+                - dual
+              apiServerAddress:
+                type: string
+                description: Host address the API server binds to (default 127.0.0.1).
+              apiServerPort:
+                type: integer
+                description: Host port the API server listens on (default 6443).
+              podSubnet:
+                type: string
+                description: Pod network CIDR, e.g. 10.244.0.0/16.
+              serviceSubnet:
+                type: string
+                description: Service network CIDR, e.g. 10.96.0.0/12.
+              disableDefaultCNI:
+                type: boolean
+                description: Do not install the default kindnet CNI.
+              kubeProxyMode:
+                type: string
+                description: kube-proxy mode.
+                enum:
+                - iptables
+                - ipvs
+                - none
+              dnsSearch:
+                type: array
+                description: DNS search domains added to node containers.
+                items:
+                  type: string
+                  description: DNS search domain.
+          containerdConfigPatches:
+            type: array
+            description: Containerd configuration patches applied to every node.
+            items:
+              type: string
+              description: A containerd TOML patch.
+          featureGates:
+            type: object
+            description: Kubernetes feature gates enabled on the cluster.
+            additionalProperties:
+              type: boolean

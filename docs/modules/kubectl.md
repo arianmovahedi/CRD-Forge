@@ -1,11 +1,30 @@
 # `kubectl.py`
 
-State machine and command assembly for the interactive `kubectl` builder. The
-UI is drawn by `render.py` and keys are sent by `app.kubectl_key`.
+Shared state machine and command assembly for the interactive CLI command
+builders (`kubectl`, `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, and `ctr`). The UI is drawn by
+`render.py` and keys are sent by `app.kubectl_key`. Non-kubectl tools provide a
+`ToolSpec` from `clitools.py`; a state without a spec uses kubectl defaults.
+
+## `ToolSpec`, `ActionDef`, `FlagDef`
+
+- `ActionDef(action, label, blurb, word, binary="")` — one action. `binary`
+  overrides the tool binary per action (for example `argocd` for Argo CD
+  actions and `kubectl` for Rollouts actions); an empty binary uses the spec
+  binary or `kubectl`.
+- `ToolSpec(key, title, binary, actions, flags_by_action, pipeline_for,
+  kinds_for=None, name_required_for=None, warnings_for=None, summary="",
+  blurb="", command="")` — describes a tool plugged into the shared wizard.
+- `FlagDef(id, label, help, kind, equals=False, positional=False,
+  default_on=False, required=False, tokens=False)` — one option. `required`
+  drives warnings; `tokens` splits positional values into shell-quoted words.
+- `FlagKind(ty, multiline=False, values=None)` — `toggle`, `text`, or
+  `choice`. `FlagValue(ty, value)` holds `off`, `bool`, `text`, `choice`, or
+  `jsonpath`.
 
 ## Actions
 
-`ACTIONS` lists each action with id, label, blurb, and kubectl word:
+`ACTIONS` lists each kubectl action with id, label, blurb, and command word
+(`ActionDef.binary` is empty, meaning `kubectl`):
 
 `get`, `describe`, `logs`, `exec`, `apply`, `delete`, `edit`, `top`,
 `port-forward`, `scale`, `rollout status`, `rollout restart`,
@@ -30,8 +49,10 @@ getting can omit the name to list all.
 
 ## Flags
 
-Flags are `FlagDef(id, label, help, kind, equals, positional, default_on)`.
-Kinds are `toggle`, `text`, and `choice`; `text` can be multi-line.
+Flags are `FlagDef(id, label, help, kind, equals, positional, default_on,
+required, tokens)`. Kinds are `toggle`, `text`, and `choice`; `text` can be
+multi-line. `required` drives tool warnings and `tokens` splits positional
+values into shell-quoted words.
 
 Per-action lists: `GET_FLAGS`, `DESCRIBE_FLAGS`, `LOGS_FLAGS`, `EXEC_FLAGS`,
 `APPLY_FLAGS`, `DELETE_FLAGS`, `EDIT_FLAGS`, `TOP_FLAGS`,
@@ -59,7 +80,7 @@ Flag values are `FlagValue(ty, value)` where `ty` is `off`, `bool`, `text`,
 Fields: `stage`, `action`, `kind`, `name`, `exec_cmd`, `extra_args`,
 `custom_tail`, `flag_values`, `flag_sel`, `sub_sel`, `input`, `cursor`,
 `multiline`, `review_scroll`, `apply_file_hint`, `context`, `context_checked`,
-`kubectl_missing`, `error`.
+`kubectl_missing`, `error`, and the optional `spec` (`ToolSpec`).
 
 Constructors: `blank()` and `with_action(a)`.
 
@@ -84,16 +105,22 @@ Enter inserts a template. `JSONPATH_CHEATSHEET` lists common fields.
 ## Command assembly
 
 - `command_text(state)` builds the final command.
-  - `custom` returns `kubectl ` plus the custom tail.
-  - Otherwise: `kubectl <action words> <kind> <name>`, then positional flags,
+  - `binary_for(action)` resolves the binary: the action's `binary`, else the
+    spec binary, else `kubectl`; `action_word(action)` returns the action words.
+  - For custom actions (`"custom"` in the action's pipeline), the command is
+    `<binary> <action word> <custom tail>`.
+  - Otherwise: `<binary> <action words> <kind> <name>`, then positional flags,
     then flags. `-A` suppresses `-n`. Choices use `--flag=value` where
     `equals=True`. Text flags with values are quoted only when required.
+    `tokens=True` splits positional values into separate quoted words.
   - Multi-line text becomes shell-quoted single-line text.
 - `command_text_live(state)` builds a partial command while typing for display.
 - `split_words(s)` tokenizes shell-like words.
 - `flag_text_set`, `flag_plain_value`, `quote`, `escape_single` handle flag
   output and quoting.
 - `warnings(state)` reports missing names, missing apply files, missing exec
-  commands, and similar issues.
+  commands, and similar issues for kubectl. For a spec state it calls
+  `spec.warnings_for(state)` (in `clitools.py` this reports each required flag
+  as `"<label> is required — <help>"`).
 - `copy_to_clipboard(text)` tries platform clipboard commands (macOS `pbcopy`,
   Linux `wl-copy`/`xclip`/`xsel`, Windows `clip`). Returns `(ok, error)`.
