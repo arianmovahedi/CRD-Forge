@@ -25,3 +25,16 @@ missing binary.
 - `get_events(context, namespace=None)` — recent events, newest first.
 - `port_forward_command`, `port_forward_text`, `start_port_forward` — build and
   start a background `kubectl port-forward`.
+
+
+## Node, certificate, storage, RBAC, and Helm helpers
+
+- `certificate_expiry(context=None)` and `_parse_cert_metrics` — read APIServer
+  and kubelet certificate metrics and compute days left.
+- `parse_pem_expiry(pem)` — days left for a PEM certificate.
+- `ingress_certificates(context=None)` — Ingress hosts/backends, cert-manager
+  Certificates, and TLS Secret expiry.
+- `storage_overview(context=None)` — PVCs, StorageClasses, Longhorn volumes.
+- `rbac_overview(context=None)` — bindings, wildcard roles, and broad-permission findings.
+- `node_health(context=None)`, `cordon_node`, `drain_node`.
+- `helm_history`, `helm_values`, `helm_rollback`.

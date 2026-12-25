@@ -160,6 +160,52 @@ The helper base64-encodes the values into `.data` and keeps existing keys.
   file to `diagram_dir`. The Mermaid output uses colored classes, rounded
   node shapes, nested Network/Workloads/Config sections, styled links, and
   animated dashed arrows.
+- **Annotations and labels** — metadata annotation and label maps suggest
+  known keys and values (Argo CD sync-wave and hooks, Helm hooks, cert-manager,
+  external-secrets, KEDA, Longhorn, Strimzi, Kyverno, Kubernetes labels such
+  as `app.kubernetes.io/*` and `pod-security.kubernetes.io/*`). Use `↑`/`↓`
+  and `Tab` while adding an item. Node configuration files also carry a
+  `# crdforge-meta:` comment (or `_crdforge` key for JSON) so `crdforge edit`
+  can reopen them.
+- **Apply plan preview** — `P` on Generate compares each document with the
+  live object and lists added, changed, and removed fields before apply.
+- **Manifest versions** — overwriting a saved manifest stores the old copy in
+  `versions/` next to `config.toml`. Press `v` in the library to view or
+  restore a version. Press `C` in the library for a cluster diff and choose
+  `a` to apply the saved manifest or `i` to import the live object into it.
+- **Multi-select resources** — in Cluster resources, `Space` marks rows, `X`
+  twice deletes marked rows, `T` restarts marked workloads, and `L` labels
+  them with `key=value`.
+- **NetworkPolicy builder** — `y` opens a small rule form (pod selector,
+  policy types, ingress/egress peers) with a live YAML preview; `c` copies
+  and `w` saves.
+- **Plugins and profiles** — `u` lists local plugin actions from `plugin_dir`
+  (YAML/JSON actions or trusted Python files with `actions()`). `m` saves and
+  loads config profiles from `profile_dir`.
+- **Cluster report** — `e`/`H` in Security or `crdforge report` writes a
+  Markdown or HTML report to `report_dir`.
+- **Backup restore test** — `t` in Backups restores into a temporary folder,
+  verifies the archive, and removes the folder.
+- **Cluster security check** — `k` or Cluster → Security scans live pods,
+  Services, nodes, certificate expiry, and RBAC. Press `m` to scan the current
+  manifest instead. `S` in the browser or Generate opens the manifest scan.
+- **Node health and drain** — `n` shows node conditions, pressure, usage, and
+  certificate days left. `c` cordons or uncordons. `D` twice drains a node.
+- **Ingress, certificates, storage, RBAC** — `t` lists Ingress hosts, TLS
+  secrets, cert-manager Certificates, and expiry warnings. `v` lists PVCs,
+  StorageClasses, and Longhorn volumes. `r` shows RBAC bindings and subjects
+  and flags `cluster-admin` and wildcard roles.
+- **Helm annotation suggestions** — in `values.yaml` and raw templates, an
+  `annotations:` or `labels:` block suggests keys and values. Press
+  `Ctrl+Space` in a Helm editor to trigger suggestions manually. Custom keys
+  and values still work.
+- **Helm values diff and rollback** — press `V` in the Helm screen to see the
+  local `values.yaml` diff against live release values and the revision
+  history. Pick a revision and press `B` twice to roll back. Press `L` to
+  render the chart with `helm template` and show the rendered manifest list
+  (`crdforge helm render` does the same on the command line).
+- **YAML lint** — `crdforge lint FILE...` checks schema, tabs, trailing
+  spaces, long lines, and deprecated APIs. Use `--strict` to fail on warnings.
 - **Image puller** — `p` on the root menu (or Tools → Image puller) pulls
   images from `image_mirrors` and re-tags them as their original references.
   Press `a` to add an image, `d` twice to delete, `m` to edit mirrors, `c` to

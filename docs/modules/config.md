@@ -21,7 +21,7 @@ overrides the path; this is useful for tests.
 
 Keys: `indent`, `save_dir`, `helm_dir`, `comments`, `wrap`, `refresh_dir`,
 `web_port`, `kube_context`, `helm_namespace`, `log_tail`, `server_dry_run`,
-`backup_dir`, `diagram_dir`, `history_size`, `image_mirrors`, `image_pull_images`, `image_namespace`, `image_source_registry`. List keys (`image_mirrors`, `image_pull_images`) are TOML string arrays. See [`../configuration.md`](../configuration.md).
+`backup_dir`, `diagram_dir`, `history_size`, `image_mirrors`, `image_pull_images`, `image_namespace`, `image_source_registry`, `image_registry_credentials`, `image_pull_nodes`. List keys (`image_mirrors`, `image_pull_images`) are TOML string arrays. See [`../configuration.md`](../configuration.md).
 
 ## Functions
 

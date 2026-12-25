@@ -32,6 +32,12 @@ DEFAULTS = {
     "image_pull_images": list(DEFAULT_IMAGES),
     "image_namespace": "k8s.io",
     "image_source_registry": "registry.k8s.io",
+    "image_registry_credentials": [],
+    "image_pull_nodes": [],
+    "image_pin_digest": False,
+    "plugin_dir": "plugins",
+    "profile_dir": "profiles",
+    "report_dir": "reports",
 }
 
 # key -> (type, min, max, description)
@@ -70,6 +76,18 @@ DOCS = {
                        "containerd namespace for image pulls and tags (default k8s.io)"),
     "image_source_registry": ("str", None, None,
                              "source registry used for image names without a registry"),
+    "image_registry_credentials": ("list", None, None,
+                                  "mirror login entries as registry=user:password (kept in config.toml)"),
+    "image_pull_nodes": ("list", None, None,
+                        "nodes used for per-node image pulls over SSH"),
+    "image_pin_digest": ("bool", None, None,
+                         "also tag pulled images by digest when ctr reports one"),
+    "plugin_dir": ("str", None, None,
+                   "local folder for YAML/JSON/Python plugin actions"),
+    "profile_dir": ("str", None, None,
+                    "local folder for shareable config profiles"),
+    "report_dir": ("str", None, None,
+                   "folder for exported cluster reports"),
 }
 
 _current = dict(DEFAULTS)

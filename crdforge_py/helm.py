@@ -5,6 +5,7 @@ templates/) and provides a small Go-template renderer for previews.
 """
 from __future__ import annotations
 
+import difflib
 import os
 import re
 
@@ -832,3 +833,44 @@ if __name__ == "__main__":
     ap.add_argument("--name", default="crdforge-chart")
     args = ap.parse_args()
     print(init_chart(args.out, args.name))
+
+
+def values_diff(old_text, new_text, old_label="local values",
+                new_label="live release values"):
+    """Return a unified diff between two values.yaml texts."""
+    old_lines = str(old_text or "").splitlines()
+    new_lines = str(new_text or "").splitlines()
+    diff = list(difflib.unified_diff(old_lines, new_lines, fromfile=old_label,
+                                     tofile=new_label, lineterm=""))
+    if not diff:
+        return ["no differences between local values and live release values"]
+    return diff
+
+
+def render_chart(chart_dir, release="release", namespace="default",
+                 values_path=None, context=None):
+    """Render a downloaded Helm chart with `helm template` and list manifests."""
+    from . import cluster
+    args = ["template", str(release), str(chart_dir), "--namespace", str(namespace or "default")]
+    if values_path:
+        args += ["-f", str(values_path)]
+    if context:
+        args += ["--kube-context", str(context)]
+    res = cluster._run("helm", args, timeout=60)
+    if not res.ok:
+        return {"ok": False, "items": [], "text": res.out or "", "error": res.err or "helm template failed"}
+    items = []
+    for chunk in res.out.split("\n---"):
+        text = chunk.strip()
+        if not text:
+            continue
+        name, kind = "", ""
+        for line in text.splitlines():
+            low = line.strip()
+            if low.startswith("kind:") and not kind:
+                kind = low.split(":", 1)[1].strip().strip("'\"")
+            if line.startswith("  name:") and not name:
+                name = line.split(":", 1)[1].strip().strip("'\"")
+        if kind:
+            items.append({"kind": kind, "name": name or "(unnamed)", "text": text})
+    return {"ok": True, "items": items, "text": res.out, "error": None}

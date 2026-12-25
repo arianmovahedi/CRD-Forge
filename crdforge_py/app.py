@@ -15,16 +15,18 @@ import yaml
 
 import importlib
 
-from . import (backup, cluster, diagram, emit, history, imagepull, keyhelp,
-               manifestlib, nodeconfig, schema, secret, validate)
+from . import (annotations as ann_mod, backup, cluster, diagram, emit,
+               helm as helmmod, history,
+               imagepull, keyhelp, manifestlib, netpol, nodeconfig, plan,
+               plugins, profiles, report, schema, secret, security, validate)
 from . import config as config_mod
 from . import helm as helmmod
 
 crdimport = importlib.import_module(".import", __package__)
 from .editors import (EditKind, EnumModal, ListModal, TextModal, commit_list,
                       modal_key, stage_label, validate_input)
-from .keys import (BACKSPACE, CTRL_C, CTRL_S, DELETE, DOWN, END, ENTER, ESC,
-                   F1, HOME, LEFT, PAGEDOWN, PAGEUP, RIGHT, TAB, UP)
+from .keys import (BACKSPACE, CTRL_C, CTRL_S, CTRL_SPACE, DELETE, DOWN, END,
+                   ENTER, ESC, F1, HOME, LEFT, PAGEDOWN, PAGEUP, RIGHT, TAB, UP)
 from .schema import Directive, FieldKind
 
 MESSAGE_LIFETIME = 3.0
@@ -71,6 +73,18 @@ SCREEN_HISTORY = "history"
 SCREEN_BACKUPS = "backups"
 SCREEN_DIAGRAM = "diagram"
 SCREEN_IMAGES = "imagepull"
+SCREEN_SECURITY = "security"
+SCREEN_NODES = "nodes"
+SCREEN_INGRESS = "ingress"
+SCREEN_STORAGE = "storage"
+SCREEN_RBAC = "rbac"
+SCREEN_HELMDIFF = "helmdiff"
+SCREEN_APPLYPLAN = "applyplan"
+SCREEN_VERSIONS = "versions"
+SCREEN_CLUSTERDIFF = "clusterdiff"
+SCREEN_PLUGINS = "plugins"
+SCREEN_PROFILES = "profiles"
+SCREEN_NETPOL = "netpol"
 SCREEN_KEYS = "keys"
 
 ROOT_MENU = [("group", "manifests"), ("group", "cluster"),
@@ -82,12 +96,14 @@ MENU_GROUPS = {
     ]),
     "cluster": ("Cluster", [
         ("cluster",), ("resources",), ("events",), ("logs",),
+        ("security",), ("nodes",), ("ingress",), ("storage",), ("rbac",),
+        ("netpol",),
     ]),
     "tools": ("Tools", [
         ("area", "cli"), ("contexts",), ("history",), ("imagepull",),
     ]),
     "system": ("System", [
-        ("backups",), ("diagram",),
+        ("backups",), ("diagram",), ("plugins",), ("profiles",),
     ]),
 }
 
@@ -192,6 +208,18 @@ class App:
         self.diagram_state = None
         self.diagram_back = SCREEN_MENU
         self.images_state = None
+        self.security_state = None
+        self.nodes_state = None
+        self.ingress_state = None
+        self.storage_state = None
+        self.rbac_state = None
+        self.helm_ops = None
+        self.apply_plan_state = None
+        self.versions_state = None
+        self.clusterdiff_state = None
+        self.plugins_state = None
+        self.profiles_state = None
+        self.netpol_state = None
         self.keyhelp = None
         self.keyhelp_back = SCREEN_MENU
         self.keyhelp_modal = None
@@ -615,6 +643,12 @@ class App:
         gen = self.gen
         if not gen:
             return
+        try:
+            target = os.path.abspath(os.path.expanduser(gen.path_input))
+            if os.path.isfile(target):
+                manifestlib.snapshot_file(target, self._versions_root())
+        except OSError:
+            pass
         if not self._write_gen_file():
             return
         extras = []
@@ -837,11 +871,18 @@ class App:
             items = []
             if isinstance(current, dict):
                 items = [(k, v if isinstance(v, str) else "") for k, v in current.items()]
-            return ListModal(
+            lm = ListModal(
                 title, desc,
                 _req_info(cursor.required, f"map of {kind.value.type_name()} values"),
                 True, items, 0, list(path), "", 0, ("idle",), EditKind("text"), False,
             )
+            if list(path) in (["metadata", "annotations"], ["metadata", "labels"]) and self.crd is not None:
+                lm.annotation_crd = self.crd
+                lm.annotation_labels = list(path)[1] == "labels"
+                lm.info = lm.info + (" · known labels suggested when adding"
+                                     if lm.annotation_labels else
+                                     " · known annotations suggested when adding")
+            return lm
         if kind.ty == "array":
             ik = kind.item
             if ik.ty == "int":
@@ -1023,8 +1064,35 @@ class App:
             self.diagram_key(key)
         elif self.screen == SCREEN_IMAGES:
             self.images_key(key)
+        elif self.screen == SCREEN_SECURITY:
+            self.security_key(key)
+        elif self.screen == SCREEN_NODES:
+            self.nodes_key(key)
+        elif self.screen == SCREEN_INGRESS:
+            self.ingress_key(key)
+        elif self.screen == SCREEN_STORAGE:
+            self.storage_key(key)
+        elif self.screen == SCREEN_RBAC:
+            self.rbac_key(key)
+        elif self.screen == SCREEN_HELMDIFF:
+            self.helmdiff_key(key)
+        elif self.screen == SCREEN_APPLYPLAN:
+            self.applyplan_key(key)
+        elif self.screen == SCREEN_VERSIONS:
+            self.versions_key(key)
+        elif self.screen == SCREEN_CLUSTERDIFF:
+            self.clusterdiff_key(key)
+        elif self.screen == SCREEN_PLUGINS:
+            self.plugins_key(key)
+        elif self.screen == SCREEN_PROFILES:
+            self.profiles_key(key)
+        elif self.screen == SCREEN_NETPOL:
+            self.netpol_key(key)
         if self.modal is not None and isinstance(self.modal, TextModal) and self.helm_mode:
             self._update_autocomplete(self.modal)
+        if self.modal is not None and isinstance(self.modal, ListModal):
+            if getattr(self.modal, "annotation_crd", None) is not None:
+                self._update_annotation_suggestions(self.modal)
 
     def _expand(self, text):
         return helmmod.expand_helm(text, self.helm_values, self.helm_release,
@@ -1104,6 +1172,10 @@ class App:
         m = self.modal
         old_input = m.input if (m is not None and isinstance(m, TextModal)) else None
         inserting = (isinstance(key, str) and len(key) == 1) or key == TAB
+        if (m is not None and isinstance(m, TextModal) and key == CTRL_SPACE
+                and self.helm_mode):
+            self._update_autocomplete(m, force=True)
+            return
         if m is not None and isinstance(m, TextModal) and getattr(m, "autocomplete", None):
             if key == UP:
                 n = len(m.autocomplete)
@@ -1115,6 +1187,17 @@ class App:
                 return
             if key == TAB:
                 cand = m.autocomplete[m.ac_sel]
+                if str(getattr(m, "ac_mode", "")).startswith("yaml"):
+                    start = max(0, min(getattr(m, "ac_start", m.cursor), m.cursor))
+                    ins = cand
+                    if (getattr(m, "ac_mode", "") == "yaml_value"
+                            and start > 0 and m.input[start - 1:start] == ":"):
+                        ins = " " + cand
+                    m.input = m.input[:start] + ins + m.input[m.cursor:]
+                    m.cursor = start + len(ins)
+                    m.autocomplete = []
+                    m.ac_force = False
+                    return
                 before = m.input[:m.cursor]
                 idx = before.rfind("{{")
                 if idx >= 0:
@@ -1169,6 +1252,8 @@ class App:
             if key == CTRL_S:
                 self._commit_helm_modal()
                 return
+            if key == ENTER and m.multiline:
+                m.ac_force = False
             if key == TAB and m.multiline:
                 if getattr(m, "indent_tab", False):
                     unit = " " * config_mod.get("indent")
@@ -1231,15 +1316,30 @@ class App:
             self.modal = nxt
             return
         if m is not None and (getattr(m, "image_add", False)
-                              or getattr(m, "image_mirrors", False)):
+                              or getattr(m, "image_mirrors", False)
+                              or getattr(m, "image_credentials", False)
+                              or getattr(m, "image_nodes", False)
+                              or getattr(m, "resource_label", False)
+                              or getattr(m, "profile_save", False)
+                              or getattr(m, "netpol_field", False)):
             if key == ESC:
                 self.modal = None
                 return
             if key == ENTER:
                 if getattr(m, "image_add", False):
                     self._commit_image_add()
-                else:
+                elif getattr(m, "image_mirrors", False):
                     self._commit_image_mirrors()
+                elif getattr(m, "image_credentials", False):
+                    self._commit_image_credentials()
+                elif getattr(m, "image_nodes", False):
+                    self._commit_image_nodes()
+                elif getattr(m, "resource_label", False):
+                    self._commit_resource_label()
+                elif getattr(m, "profile_save", False):
+                    self._commit_profile_save()
+                else:
+                    self._commit_netpol_field()
                 return
             from .editors import text_key
             nxt, _ = text_key(self, m, key)
@@ -1296,6 +1396,22 @@ class App:
             self.open_diagram(SCREEN_MENU)
         elif typ == "imagepull":
             self.open_image_puller()
+        elif typ == "security":
+            self.open_security("cluster")
+        elif typ == "nodes":
+            self.open_nodes()
+        elif typ == "ingress":
+            self.open_ingress()
+        elif typ == "storage":
+            self.open_storage()
+        elif typ == "rbac":
+            self.open_rbac()
+        elif typ == "netpol":
+            self.open_netpol()
+        elif typ == "plugins":
+            self.open_plugins()
+        elif typ == "profiles":
+            self.open_profiles()
 
     def _menu_back(self, typ):
         self.screen = SCREEN_MENU
@@ -1356,6 +1472,22 @@ class App:
             self.open_diagram(SCREEN_MENU)
         elif key == "p":
             self.open_image_puller()
+        elif key == "k":
+            self.open_security("cluster")
+        elif key == "n":
+            self.open_nodes()
+        elif key == "t":
+            self.open_ingress()
+        elif key == "v":
+            self.open_storage()
+        elif key == "r":
+            self.open_rbac()
+        elif key == "y":
+            self.open_netpol()
+        elif key == "u":
+            self.open_plugins()
+        elif key == "m":
+            self.open_profiles()
         elif key == ENTER:
             entries = self.menu_entries()
             if self.menu_sel < len(entries):
@@ -1450,6 +1582,22 @@ class App:
             if q in ("image puller images pull mirror mirrors registry retag ctr "
                      "kubeadm metrics-server pause coredns etcd"):
                 entries.append(("imagepull",))
+            if q in "security scan audit checks posture vulnerabilities":
+                entries.append(("security",))
+            if q in "node health nodes cordon drain pressure certs certificate expiry":
+                entries.append(("nodes",))
+            if q in "ingress certificate certs tls certificate expiry https hosts":
+                entries.append(("ingress",))
+            if q in "storage pvc pv volume volumes storageclass longhorn disk":
+                entries.append(("storage",))
+            if q in "rbac access roles rolebindings clusterrole permissions who can":
+                entries.append(("rbac",))
+            if q in "network policy netpol firewall allow deny ingress egress":
+                entries.append(("netpol",))
+            if q in "plugins plugin extensions custom actions scripts":
+                entries.append(("plugins",))
+            if q in "profiles profile share team config presets":
+                entries.append(("profiles",))
             for gname, (glabel, _items) in MENU_GROUPS.items():
                 if q in f"{gname} {glabel} group section":
                     entries.append(("group", gname))
@@ -1508,6 +1656,9 @@ class App:
             return
         elif key == "V" and self.crd is not None and self.crd.kind == "Secret":
             self.open_secret_view()
+            return
+        elif key == "S":
+            self.open_security("manifest", back=SCREEN_BROWSER)
             return
         elif key == "M":
             self.open_diagram(SCREEN_BROWSER)
@@ -1887,6 +2038,12 @@ class App:
             return
         if key == "V":
             self.validate_from_generate()
+            return
+        if key == "S":
+            self.open_security("manifest", back=SCREEN_GENERATE)
+            return
+        if key == "P":
+            self.open_apply_plan()
             return
         if key == "M":
             self.open_diagram(SCREEN_GENERATE)
@@ -2416,6 +2573,12 @@ class App:
         if key == "D":
             self._show_diff(row["path"], SCREEN_LIBRARY)
             return
+        if key == "v":
+            self.open_versions(row["path"])
+            return
+        if key == "C":
+            self.open_cluster_diff(row["path"])
+            return
         if key == "A":
             try:
                 with open(row["path"], encoding="utf-8") as fh:
@@ -2449,7 +2612,7 @@ class App:
             "kind": kind, "namespace": namespace,
             "rows": res.get("rows") or [], "error": res.get("error"),
             "namespaces": nsres.get("namespaces") or [],
-            "sel": 0, "confirm": None,
+            "sel": 0, "confirm": None, "selected": set(),
         }
         self.screen = SCREEN_RESOURCES
         self.modal = None
@@ -2543,6 +2706,62 @@ class App:
         row = rows[min(st.get("sel", 0), len(rows) - 1)]
         ctx = self.kube_context or None
         ns = row.get("namespace") or None
+        selected = st.setdefault("selected", set())
+        row_key = (kind, row.get("namespace") or "", row.get("name") or "")
+        if key in (" ", "SPACE"):
+            if row_key in selected:
+                selected.discard(row_key)
+            else:
+                selected.add(row_key)
+            self.say(f"{len(selected)} selected")
+            return
+        if key == "L":
+            m = TextModal(
+                title=f"Label selected {kind} ({len(selected) or 1})",
+                desc=["Enter key=value. It is applied to the selected rows,",
+                      "or to the current row when nothing is marked.",
+                      "Example: app=web"], info="Enter: apply label · Esc: cancel",
+                input="", cursor=0, edit=EditKind("text"), path=[],
+                error=None, cel=False, snippet=0, multiline=False,
+            )
+            m.resource_label = True
+            self.modal = m
+            return
+        if key == "X":
+            targets = [s for s in selected if s[0] == kind]
+            if not targets:
+                self.say("mark rows with Space first")
+                return
+            if st.get("confirm") != "MULTI-DELETE":
+                st["confirm"] = "MULTI-DELETE"
+                self.say(f"press X again to delete {len(targets)} selected {kind}")
+                return
+            st["confirm"] = None
+            done = 0
+            for _k, sns, sname in sorted(targets):
+                res = cluster.delete_resource(ctx, kind, sname, sns or None)
+                if res.ok:
+                    done += 1
+                    selected.discard((_k, sns, sname))
+            self._reload_resources()
+            self.say(f"deleted {done}/{len(targets)} selected {kind}")
+            return
+        if key == "T":
+            targets = [s for s in selected if s[0] == kind]
+            if not targets:
+                self.say("mark rows with Space first")
+                return
+            if kind not in ("deployments", "statefulsets", "daemonsets"):
+                self.say("restart works for deployments, statefulsets and daemonsets")
+                return
+            done = 0
+            for _k, sns, sname in sorted(targets):
+                res = cluster.restart_resource(ctx, kind, sname, sns or None)
+                if res.ok:
+                    done += 1
+            self._reload_resources()
+            self.say(f"restarted {done}/{len(targets)} selected {kind}")
+            return
         if key == "d":
             ident = row.get("name", "")
             if st.get("confirm") != ident:
@@ -2971,6 +3190,23 @@ class App:
                 self.say("no backups yet — press b to create one")
             return
         row = items[min(st.get("sel", 0), len(items) - 1)]
+        if key == "t":
+            res = backup.test_restore(row["path"])
+            ok = res.get("ok")
+            lines = [f"archive: {row['path']}",
+                     f"files: {res.get('files', 0)}  bytes: {res.get('bytes', 0)}",
+                     f"temporary restore folder: {res.get('path', '')}"]
+            for w in res.get("warnings") or []:
+                lines.append("warning: " + w)
+            if res.get("error"):
+                lines.append("error: " + res["error"])
+            self._finish_done({
+                "title": "✓ Restore test passed (temporary folder)" if ok
+                         else "✗ Restore test failed",
+                "path": row["path"], "output": "\n".join(lines),
+                "ok": bool(ok), "action": "restore-test",
+            }, SCREEN_BACKUPS)
+            return
         if key in ("x", "R"):
             dest = os.path.join(st.get("dir"), "restore-" + time.strftime("%Y%m%d-%H%M%S"))
             if os.path.exists(dest):
@@ -3071,7 +3307,11 @@ class App:
             "mirrors": mirrors,
             "namespace": cfg.get("image_namespace") or "k8s.io",
             "source_registry": cfg.get("image_source_registry") or "registry.k8s.io",
+            "credentials": self._cfg_list(cfg.get("image_registry_credentials")),
+            "nodes": self._cfg_list(cfg.get("image_pull_nodes")),
+            "pin_digest": bool(cfg.get("image_pin_digest")),
             "entries": [], "sel": 0, "confirm": None, "script": "",
+            "ssh_script": "", "status": None, "status_error": None,
         }
         self._rebuild_image_plan()
         self.screen = SCREEN_IMAGES
@@ -3081,18 +3321,30 @@ class App:
         st = self.images_state
         if st is None:
             return
-        st["entries"] = imagepull.build_plan(
+        entries = imagepull.build_plan(
             st.get("images") or [], st.get("mirrors") or [],
             namespace=st.get("namespace") or "k8s.io",
             default_registry=st.get("source_registry") or "registry.k8s.io")
-        entries = st["entries"]
+        for entry in entries:
+            entry["pin_digest"] = bool(st.get("pin_digest"))
+        st["entries"] = entries
         if entries:
             st["sel"] = max(0, min(st.get("sel", 0), len(entries) - 1))
         else:
             st["sel"] = 0
-        st["script"] = imagepull.script(entries, st.get("namespace") or "k8s.io",
-                                        st.get("mirrors") or [])
+        self._refresh_image_scripts(st)
+        st["status"] = None
+        st["status_error"] = None
         st["confirm"] = None
+
+    def _refresh_image_scripts(self, st):
+        st["script"] = imagepull.script(
+            st.get("entries") or [], st.get("namespace") or "k8s.io",
+            st.get("mirrors") or [], st.get("credentials") or [])
+        st["ssh_script"] = imagepull.ssh_script(
+            st.get("nodes") or [], st.get("entries") or [],
+            st.get("namespace") or "k8s.io", st.get("mirrors") or [],
+            st.get("credentials") or [])
 
     def _persist_image_config(self):
         st = self.images_state
@@ -3102,6 +3354,9 @@ class App:
             cfg = config_mod.set_values({
                 "image_pull_images": list(st.get("images") or []),
                 "image_mirrors": list(st.get("mirrors") or []),
+                "image_registry_credentials": list(st.get("credentials") or []),
+                "image_pull_nodes": list(st.get("nodes") or []),
+                "image_pin_digest": bool(st.get("pin_digest")),
             })
             self.config = cfg
         except OSError as exc:
@@ -3179,13 +3434,123 @@ class App:
         self._rebuild_image_plan()
         self.say(f"{len(mirrors)} mirror(s) saved: " + ", ".join(mirrors))
 
+    def open_image_credentials_prompt(self):
+        st = self.images_state or {}
+        current = ", ".join(st.get("credentials") or [])
+        m = TextModal(
+            title="Image registry credentials",
+            desc=["Enter mirror logins as registry=user:password, separated by commas.",
+                  "Passwords stay in config.toml and are passed to ctr with --user.",
+                  "Example: registry.aliyuncs.com=alice:secret"],
+            info="Enter: save credentials · Esc: cancel",
+            input=current, cursor=len(current), edit=EditKind("text"),
+            path=[], error=None, cel=False, snippet=0, multiline=False,
+        )
+        m.image_credentials = True
+        self.modal = m
+
+    def _commit_image_credentials(self):
+        m = self.modal
+        st = self.images_state
+        if m is None or st is None:
+            return
+        entries = [x.strip() for x in (m.input or "").replace("\n", ",").split(",")
+                   if x.strip()]
+        for item in entries:
+            if "=" not in item or not item.split("=", 1)[0].strip():
+                m.error = "use registry=user:password"
+                return
+        st["credentials"] = entries
+        self.modal = None
+        self._persist_image_config()
+        self._rebuild_image_plan()
+        shown = imagepull.redact_credentials(entries)
+        self.say("credentials saved: " + (", ".join(shown) if shown else "none"))
+
+    def open_image_nodes_prompt(self):
+        st = self.images_state or {}
+        current = ", ".join(st.get("nodes") or [])
+        m = TextModal(
+            title="Image pull nodes (SSH)",
+            desc=["Enter node names or user@host entries separated by commas.",
+                  "They are saved to image_pull_nodes in config.toml.",
+                  "Press S to run the pull script on every node over SSH."],
+            info="Enter: save nodes · Esc: cancel",
+            input=current, cursor=len(current), edit=EditKind("text"),
+            path=[], error=None, cel=False, snippet=0, multiline=False,
+        )
+        m.image_nodes = True
+        self.modal = m
+
+    def _commit_image_nodes(self):
+        m = self.modal
+        st = self.images_state
+        if m is None or st is None:
+            return
+        nodes = [x.strip() for x in (m.input or "").replace("\n", ",").split(",")
+                 if x.strip()]
+        st["nodes"] = nodes
+        self.modal = None
+        self._persist_image_config()
+        self._rebuild_image_plan()
+        self.say("pull nodes saved: " + (", ".join(nodes) if nodes else "none"))
+
+    def refresh_image_status(self):
+        st = self.images_state
+        if st is None:
+            return
+        ns = st.get("namespace") or "k8s.io"
+        res = cluster._run("ctr", ["-n", ns, "images", "ls"], timeout=20)
+        if not res.ok:
+            st["status"] = None
+            st["status_error"] = res.err or "could not list local images with ctr"
+            self.say("status check failed: " + st["status_error"][:100])
+            return
+        refs, digests = imagepull.parse_ctr_images_with_digests(res.out)
+        if not refs:
+            refs = imagepull.parse_ctr_images(res.out)
+        st["status"] = imagepull.status_report(st.get("entries") or [], refs, digests)
+        st["status_error"] = None
+        # Attach digests to entries so digest pinning commands can be generated.
+        for entry, row in zip(st.get("entries") or [], st["status"]["rows"]):
+            entry["digest"] = row.get("digest") or ""
+            entry["pin_digest"] = bool(st.get("pin_digest") and entry["digest"])
+        self._refresh_image_scripts(st)
+        rep = st["status"]
+        self.say(f"pull status: {rep['present']} of {rep['total']} images present on this node")
+
+    def _image_run_ssh(self):
+        st = self.images_state
+        if st is None:
+            return
+        if not (st.get("nodes") or []):
+            self.say("set nodes first with N")
+            return
+        script = st.get("ssh_script") or ""
+        if self.run_shell is None:
+            self.say("no shell here — press C to copy the SSH pull script")
+            return
+        import tempfile
+        try:
+            fd, path = tempfile.mkstemp(prefix="crdforge-pull-ssh-", suffix=".sh")
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(script)
+        except OSError as exc:
+            self.say(f"could not write SSH pull script: {exc}")
+            return
+        self.say("running pulls over SSH — output appears in the terminal")
+        self.run_shell(f"bash {shlex.quote(path)}")
+        self.needs_clear = True
+        self.say("SSH pulls finished — press t to check status on this node")
+
     def _image_run_script(self, entries, label):
         st = self.images_state
         if st is None or not entries:
             self.say("nothing to pull")
             return
         script = imagepull.script(entries, st.get("namespace") or "k8s.io",
-                                  st.get("mirrors") or [])
+                                  st.get("mirrors") or [],
+                                  st.get("credentials") or [])
         if self.run_shell is None:
             self.say("no shell here — press c to copy the pull script")
             return
@@ -3224,6 +3589,31 @@ class App:
         if key == "m":
             self.open_image_mirrors_prompt()
             return
+        if key == "L":
+            self.open_image_credentials_prompt()
+            return
+        if key == "N":
+            self.open_image_nodes_prompt()
+            return
+        if key == "t":
+            self.refresh_image_status()
+            return
+        if key == "g":
+            st["pin_digest"] = not bool(st.get("pin_digest"))
+            for entry in entries:
+                entry["pin_digest"] = bool(st["pin_digest"] and entry.get("digest"))
+            self._persist_image_config()
+            self._refresh_image_scripts(st)
+            self.say("digest pinning: " + ("on" if st["pin_digest"] else "off"))
+            return
+        if key == "S":
+            self._image_run_ssh()
+            return
+        if key == "C":
+            from .kubectl import copy_to_clipboard
+            ok, err = copy_to_clipboard(st.get("ssh_script") or "")
+            self.say("✓ copied the SSH pull script" if ok else f"copy failed: {err}")
+            return
         if key == "r":
             self.open_image_puller()
             self.say("image puller reloaded from config")
@@ -3243,7 +3633,8 @@ class App:
             entry = entries[min(st.get("sel", 0), len(entries) - 1)]
             lines = [f"# {entry.get('target')}"]
             for _action, cmd in imagepull.entry_commands(
-                    entry, st.get("namespace") or "k8s.io"):
+                    entry, st.get("namespace") or "k8s.io",
+                    st.get("credentials") or []):
                 lines.append(cmd)
             ok, err = copy_to_clipboard("\n".join(lines) + "\n")
             if ok:
@@ -3289,6 +3680,752 @@ class App:
             delta = -step if key in (UP, PAGEUP) else step
             st["confirm"] = None
             st["sel"] = max(0, min(n - 1, st.get("sel", 0) + delta))
+
+    # ---- security, node health, ingress, storage, RBAC, helm diff
+
+    def open_security(self, mode="cluster", back=None):
+        if mode == "manifest":
+            report = security.scan_manifest(self.all_docs())
+        else:
+            if self.contexts_info is None:
+                self.refresh_contexts()
+            report = security.scan_cluster(self.kube_context or None)
+        self.security_state = {
+            "mode": mode, "report": report, "scroll": 0,
+            "back": back or SCREEN_MENU,
+        }
+        self.screen = SCREEN_SECURITY
+        self.modal = None
+
+    def security_key(self, key):
+        st = self.security_state or {}
+        if key in (ESC, "q"):
+            back = st.get("back") or SCREEN_MENU
+            if back in (SCREEN_BROWSER, SCREEN_GENERATE):
+                self.screen = back
+            else:
+                self._menu_back(("security",))
+            return
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key == "r":
+            self.open_security(st.get("mode") or "cluster", st.get("back"))
+            self.say("security check refreshed")
+            return
+        if key == "m":
+            mode = "manifest" if st.get("mode") == "cluster" else "cluster"
+            self.open_security(mode, st.get("back"))
+            return
+        if key in ("e", "H"):
+            self.export_security_report("html" if key == "H" else "md")
+            return
+        if key == UP:
+            st["scroll"] = max(0, st.get("scroll", 0) - 1)
+        elif key == DOWN:
+            st["scroll"] = st.get("scroll", 0) + 1
+        elif key == PAGEUP:
+            st["scroll"] = max(0, st.get("scroll", 0) - 10)
+        elif key == PAGEDOWN:
+            st["scroll"] = st.get("scroll", 0) + 10
+
+    def open_nodes(self, keep_sel=False):
+        if self.contexts_info is None:
+            self.refresh_contexts()
+        old = (self.nodes_state or {}).get("sel", 0) if keep_sel else 0
+        data = cluster.node_health(self.kube_context or None)
+        n = max(len(data.get("nodes") or []), 1)
+        self.nodes_state = {"data": data, "sel": min(old, n - 1),
+                            "confirm": None, "result": None}
+        self.screen = SCREEN_NODES
+        self.modal = None
+
+    def nodes_key(self, key):
+        st = self.nodes_state or {}
+        nodes = (st.get("data") or {}).get("nodes") or []
+        n = max(len(nodes), 1)
+        st["sel"] = min(st.get("sel", 0), n - 1)
+        if key in (ESC, "q"):
+            self._menu_back(("nodes",))
+            return
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key == "r":
+            self.open_nodes(keep_sel=True)
+            self.say("node health refreshed")
+            return
+        if key == UP:
+            st["sel"] = (st.get("sel", 0) + n - 1) % n
+            st["confirm"] = None
+            return
+        if key == DOWN:
+            st["sel"] = (st.get("sel", 0) + 1) % n
+            st["confirm"] = None
+            return
+        if not nodes:
+            return
+        node = nodes[st["sel"]]
+        name = node.get("name") or ""
+        if key == "c":
+            unsched = not node.get("unschedulable")
+            res = cluster.cordon_node(self.kube_context or None, name, unsched)
+            if res.ok:
+                st["result"] = ("cordoned " if unsched else "uncordoned ") + name
+                self.say(st["result"])
+                self.open_nodes(keep_sel=True)
+            else:
+                st["result"] = res.err or res.out or "cordon failed"
+                self.say(st["result"])
+            return
+        if key == "D":
+            if st.get("confirm") != name:
+                st["confirm"] = name
+                self.say(f"press D again to drain {name}")
+                return
+            st["confirm"] = None
+            res = cluster.drain_node(self.kube_context or None, name)
+            st["result"] = (res.out or res.err or ("drained " if res.ok else "drain failed"))[:400]
+            self.say(f"drained {name}" if res.ok else f"drain failed: {res.err[:120]}")
+            self.open_nodes(keep_sel=True)
+            self.nodes_state["result"] = st["result"]
+            return
+
+    def open_ingress(self):
+        if self.contexts_info is None:
+            self.refresh_contexts()
+        data = cluster.ingress_certificates(self.kube_context or None)
+        self.ingress_state = {"data": data, "scroll": 0}
+        self.screen = SCREEN_INGRESS
+        self.modal = None
+
+    def ingress_key(self, key):
+        st = self.ingress_state or {}
+        if key in (ESC, "q"):
+            self._menu_back(("ingress",))
+            return
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key == "r":
+            self.open_ingress()
+            self.say("ingress and certificate data refreshed")
+            return
+        if key == UP:
+            st["scroll"] = max(0, st.get("scroll", 0) - 1)
+        elif key == DOWN:
+            st["scroll"] = st.get("scroll", 0) + 1
+        elif key == PAGEUP:
+            st["scroll"] = max(0, st.get("scroll", 0) - 10)
+        elif key == PAGEDOWN:
+            st["scroll"] = st.get("scroll", 0) + 10
+
+    def open_storage(self):
+        if self.contexts_info is None:
+            self.refresh_contexts()
+        data = cluster.storage_overview(self.kube_context or None)
+        self.storage_state = {"data": data, "scroll": 0}
+        self.screen = SCREEN_STORAGE
+        self.modal = None
+
+    def storage_key(self, key):
+        st = self.storage_state or {}
+        if key in (ESC, "q"):
+            self._menu_back(("storage",))
+            return
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key == "r":
+            self.open_storage()
+            self.say("storage data refreshed")
+            return
+        if key == UP:
+            st["scroll"] = max(0, st.get("scroll", 0) - 1)
+        elif key == DOWN:
+            st["scroll"] = st.get("scroll", 0) + 1
+        elif key == PAGEUP:
+            st["scroll"] = max(0, st.get("scroll", 0) - 10)
+        elif key == PAGEDOWN:
+            st["scroll"] = st.get("scroll", 0) + 10
+
+    def open_rbac(self):
+        if self.contexts_info is None:
+            self.refresh_contexts()
+        data = cluster.rbac_overview(self.kube_context or None)
+        self.rbac_state = {"data": data, "scroll": 0}
+        self.screen = SCREEN_RBAC
+        self.modal = None
+
+    def rbac_key(self, key):
+        st = self.rbac_state or {}
+        if key in (ESC, "q"):
+            self._menu_back(("rbac",))
+            return
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key == "r":
+            self.open_rbac()
+            self.say("RBAC data refreshed")
+            return
+        if key == UP:
+            st["scroll"] = max(0, st.get("scroll", 0) - 1)
+        elif key == DOWN:
+            st["scroll"] = st.get("scroll", 0) + 1
+        elif key == PAGEUP:
+            st["scroll"] = max(0, st.get("scroll", 0) - 10)
+        elif key == PAGEDOWN:
+            st["scroll"] = st.get("scroll", 0) + 10
+
+    def open_helm_ops(self):
+        release = str(self.helm_release.get("Name") or "my-release")
+        namespace = str(self.helm_release.get("Namespace") or
+                        self.config.get("helm_namespace") or "default")
+        ctx = self.kube_context or None
+        history = cluster.helm_history(ctx, release, namespace)
+        live = cluster.helm_values(ctx, release, None, namespace)
+        ops = {"release": release, "namespace": namespace,
+               "history": history, "sel": 0, "confirm": None,
+               "values_error": None, "diff": []}
+        if live.ok:
+            ops["diff"] = helmmod.values_diff(
+                self.helm_values, live.out,
+                "local values", f"live {release} ({namespace})")
+        else:
+            ops["values_error"] = live.err or "could not read live release values"
+        self.helm_ops = ops
+        self.screen = SCREEN_HELMDIFF
+        self.modal = None
+
+    def helmdiff_key(self, key):
+        ops = self.helm_ops or {}
+        revs = (ops.get("history") or {}).get("revisions") or []
+        n = max(len(revs), 1)
+        ops["sel"] = min(ops.get("sel", 0), n - 1)
+        if key in (ESC, "q"):
+            self.screen = SCREEN_HELM
+            self.helm_mode = True
+            return
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key == "r":
+            self.open_helm_ops()
+            self.say("Helm history and values refreshed")
+            return
+        if key == UP:
+            ops["sel"] = (ops.get("sel", 0) + n - 1) % n
+            ops["confirm"] = None
+        elif key == DOWN:
+            ops["sel"] = (ops.get("sel", 0) + 1) % n
+            ops["confirm"] = None
+        elif key == "B":
+            if not revs:
+                self.say("no Helm revisions available to roll back to")
+                return
+            rev = revs[ops.get("sel", 0)].get("revision")
+            if ops.get("confirm") != rev:
+                ops["confirm"] = rev
+                self.say(f"press B again to roll back {ops.get('release')} to revision {rev}")
+                return
+            ops["confirm"] = None
+            res = cluster.helm_rollback(self.kube_context or None,
+                                       ops.get("release"), rev,
+                                       ops.get("namespace") or "default")
+            if res.ok:
+                self.say(f"rolled back {ops.get('release')} to revision {rev}")
+            else:
+                self.say(f"rollback failed: {(res.err or res.out)[:120]}")
+            self.open_helm_ops()
+
+    # ---- apply plan, manifest versions, cluster diff, plugins, profiles, netpol
+
+    def _versions_root(self):
+        return manifestlib.versions_root_for_config(config_mod.config_path())
+
+    def open_apply_plan(self):
+        docs = self.all_docs()
+        if not docs and self.gen:
+            try:
+                parsed = [d for d in yaml.safe_load_all(self.gen.preview or "") if isinstance(d, dict)]
+            except yaml.YAMLError as exc:
+                self.say(f"could not parse manifest for apply plan: {exc}")
+                return
+            docs = parsed
+        ctx = self.kube_context or None
+
+        def lookup(kind, name, ns):
+            if not name:
+                return None, None
+            res = cluster.get_object(ctx, kind, name, ns or None)
+            if res.ok:
+                try:
+                    return yaml.safe_load(res.out) or {}, None
+                except yaml.YAMLError as exc:
+                    return None, f"invalid live YAML: {exc}"
+            msg = (res.err or res.out or "not found").strip()
+            first = msg.splitlines()[0] if msg else "not found"
+            if "not found" in msg.lower() or "NotFound" in msg:
+                return None, None
+            return None, first[:100]
+
+        entries = plan.build_plan(docs, lookup)
+        self.apply_plan_state = {
+            "entries": entries, "lines": plan.plan_lines(entries),
+            "scroll": 0, "path": self.gen.path_input if self.gen else "",
+        }
+        self.screen = SCREEN_APPLYPLAN
+        self.modal = None
+
+    def applyplan_key(self, key):
+        st = self.apply_plan_state or {}
+        if key in (ESC, "q"):
+            self.screen = SCREEN_GENERATE
+            return
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key == "r":
+            self.open_apply_plan()
+            self.say("apply plan refreshed")
+            return
+        if key == UP:
+            st["scroll"] = max(0, st.get("scroll", 0) - 1)
+        elif key == DOWN:
+            st["scroll"] = st.get("scroll", 0) + 1
+        elif key == PAGEUP:
+            st["scroll"] = max(0, st.get("scroll", 0) - 10)
+        elif key == PAGEDOWN:
+            st["scroll"] = st.get("scroll", 0) + 10
+
+    def open_versions(self, path):
+        versions = manifestlib.list_versions(path, self._versions_root())
+        self.versions_state = {"path": path, "versions": versions, "sel": 0,
+                               "confirm": None, "error": None}
+        self.screen = SCREEN_VERSIONS
+        self.modal = None
+
+    def versions_key(self, key):
+        st = self.versions_state or {}
+        versions = st.get("versions") or []
+        n = max(len(versions), 1)
+        st["sel"] = min(st.get("sel", 0), n - 1)
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self.open_library()
+            return
+        if key == "r":
+            self.open_versions(st.get("path"))
+            self.say("versions reloaded")
+            return
+        if key == UP:
+            st["sel"] = (st.get("sel", 0) + n - 1) % n
+            return
+        if key == DOWN:
+            st["sel"] = (st.get("sel", 0) + 1) % n
+            return
+        if not versions:
+            if key == ENTER:
+                self.say("no saved versions for this manifest")
+            return
+        row = versions[st["sel"]]
+        target = st.get("path") or ""
+        if key == "d":
+            if st.get("confirm") != row["path"]:
+                st["confirm"] = row["path"]
+                self.say("press d again to delete this version")
+                return
+            try:
+                os.remove(row["path"])
+            except OSError as exc:
+                st["error"] = str(exc)
+                return
+            self.open_versions(target)
+            self.say("deleted saved version")
+            return
+        st["confirm"] = None
+        if key == ENTER:
+            try:
+                if os.path.isfile(target):
+                    manifestlib.snapshot_file(target, self._versions_root())
+            except OSError:
+                pass
+            ok, err = manifestlib.restore_version(row["path"], target)
+            if ok:
+                self.open_versions(target)
+                self.say(f"restored {os.path.basename(target)} from saved version")
+            else:
+                st["error"] = err
+                self.say(f"restore failed: {err}")
+
+    def open_cluster_diff(self, path):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+        except OSError as exc:
+            self.say(f"could not read {path}: {exc}")
+            return
+        try:
+            docs = [d for d in yaml.safe_load_all(text) if isinstance(d, dict)]
+        except yaml.YAMLError as exc:
+            self.say(f"could not parse YAML: {exc}")
+            return
+        ctx = self.kube_context or None
+        live_objects = {}
+
+        def lookup(kind, name, ns):
+            res = cluster.get_object(ctx, kind, name, ns or None)
+            if res.ok:
+                try:
+                    obj = yaml.safe_load(res.out) or {}
+                except yaml.YAMLError as exc:
+                    return None, f"invalid live YAML: {exc}"
+                live_objects[(kind, name, ns)] = obj
+                return obj, None
+            msg = (res.err or res.out or "not found").strip()
+            if "not found" in msg.lower() or "NotFound" in msg:
+                return None, None
+            return None, (msg.splitlines()[0] if msg else "not found")[:100]
+
+        entries = plan.build_plan(docs, lookup)
+        self.clusterdiff_state = {
+            "path": path, "entries": entries, "lines": plan.plan_lines(entries),
+            "live": live_objects, "scroll": 0, "error": None,
+        }
+        self.screen = SCREEN_CLUSTERDIFF
+        self.modal = None
+
+    def clusterdiff_key(self, key):
+        st = self.clusterdiff_state or {}
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self.open_library()
+            return
+        if key == "r":
+            self.open_cluster_diff(st.get("path"))
+            self.say("cluster diff refreshed")
+            return
+        if key == "a":
+            path = st.get("path") or ""
+            self._start_apply(path, SCREEN_LIBRARY)
+            return
+        if key == "i":
+            live = list((st.get("live") or {}).values())
+            if not live:
+                self.say("no live objects to import")
+                return
+            path = st.get("path") or ""
+            try:
+                if os.path.isfile(path):
+                    manifestlib.snapshot_file(path, self._versions_root())
+                with open(path, "w", encoding="utf-8") as fh:
+                    yaml.safe_dump_all(live, fh, sort_keys=False)
+            except OSError as exc:
+                self.say(f"could not write live object: {exc}")
+                return
+            self.open_cluster_diff(path)
+            self.say(f"replaced {os.path.basename(path)} with the live object(s)")
+            return
+        if key == UP:
+            st["scroll"] = max(0, st.get("scroll", 0) - 1)
+        elif key == DOWN:
+            st["scroll"] = st.get("scroll", 0) + 1
+        elif key == PAGEUP:
+            st["scroll"] = max(0, st.get("scroll", 0) - 10)
+        elif key == PAGEDOWN:
+            st["scroll"] = st.get("scroll", 0) + 10
+
+    def _commit_resource_label(self):
+        m = self.modal
+        st = self.resource_state
+        if m is None or st is None:
+            return
+        text = (m.input or "").strip()
+        if "=" not in text:
+            m.error = "use key=value"
+            return
+        lkey, lval = text.split("=", 1)
+        lkey, lval = lkey.strip(), lval.strip()
+        if not lkey or not lval:
+            m.error = "use key=value"
+            return
+        kind = st.get("kind") or ""
+        rows = st.get("rows") or []
+        selected = st.setdefault("selected", set())
+        targets = [s for s in selected if s[0] == kind]
+        if not targets and rows:
+            row = rows[min(st.get("sel", 0), len(rows) - 1)]
+            targets = [(kind, row.get("namespace") or "", row.get("name") or "")]
+        if not targets:
+            m.error = "nothing selected"
+            return
+        done = 0
+        for _k, sns, sname in sorted(targets):
+            res = cluster.label_resource(self.kube_context or None, kind, sname,
+                                         sns or None, lkey, lval)
+            if res.ok:
+                done += 1
+        self.modal = None
+        self._reload_resources()
+        self.say(f"labelled {done}/{len(targets)} {kind} with {lkey}={lval}")
+
+    # ---- plugins
+
+    def open_plugins(self):
+        directory = os.path.expanduser(self.config.get("plugin_dir", "plugins") or "plugins")
+        res = plugins.load_plugins(directory)
+        self.plugins_state = {"dir": directory, "actions": res["actions"],
+                              "errors": res["errors"], "sel": 0}
+        self.screen = SCREEN_PLUGINS
+        self.modal = None
+
+    def plugins_key(self, key):
+        st = self.plugins_state or {}
+        actions = st.get("actions") or []
+        n = max(len(actions), 1)
+        st["sel"] = min(st.get("sel", 0), n - 1)
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self._menu_back(("plugins",))
+            return
+        if key == "r":
+            self.open_plugins()
+            self.say("plugins reloaded")
+            return
+        if key == UP:
+            st["sel"] = (st.get("sel", 0) + n - 1) % n
+            return
+        if key == DOWN:
+            st["sel"] = (st.get("sel", 0) + 1) % n
+            return
+        if key == ENTER and actions:
+            action = actions[st["sel"]]
+            cmd = action.get("command") or ""
+            if self.run_shell is not None:
+                self.say(f"running plugin action: {action.get('name')}")
+                self.run_shell(cmd)
+                self.needs_clear = True
+            else:
+                from .kubectl import copy_to_clipboard
+                ok, err = copy_to_clipboard(cmd + "\n")
+                self.say("✓ copied plugin command" if ok else f"copy failed: {err}")
+
+    # ---- profiles
+
+    def open_profiles(self):
+        directory = os.path.expanduser(self.config.get("profile_dir", "profiles") or "profiles")
+        self.profiles_state = {
+            "dir": directory, "profiles": profiles.list_profiles(directory),
+            "sel": 0, "confirm": None, "error": None,
+        }
+        self.screen = SCREEN_PROFILES
+        self.modal = None
+
+    def profiles_key(self, key):
+        st = self.profiles_state or {}
+        items = st.get("profiles") or []
+        n = max(len(items), 1)
+        st["sel"] = min(st.get("sel", 0), n - 1)
+        if self.modal is not None:
+            self._handle_modal_key(key)
+            return
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self._menu_back(("profiles",))
+            return
+        if key == "r":
+            self.open_profiles()
+            self.say("profiles reloaded")
+            return
+        if key == "s":
+            m = TextModal(
+                title="Save profile",
+                desc=["Save the current config as a shareable profile file.",
+                      "Enter a profile name. Example: prod-baseline"],
+                info=f"folder: {st.get('dir')} · Enter: save · Esc: cancel",
+                input="", cursor=0, edit=EditKind("text"), path=[],
+                error=None, cel=False, snippet=0, multiline=False,
+            )
+            m.profile_save = True
+            self.modal = m
+            return
+        if key == UP:
+            st["sel"] = (st.get("sel", 0) + n - 1) % n
+            st["confirm"] = None
+            return
+        if key == DOWN:
+            st["sel"] = (st.get("sel", 0) + 1) % n
+            st["confirm"] = None
+            return
+        if not items:
+            return
+        row = items[st["sel"]]
+        if key == "d":
+            if st.get("confirm") != row["path"]:
+                st["confirm"] = row["path"]
+                self.say(f"press d again to delete profile {row['name']}")
+                return
+            ok, err = profiles.delete_profile(row["path"])
+            if ok:
+                self.open_profiles()
+                self.say(f"deleted profile {row['name']}")
+            else:
+                st["error"] = err
+            return
+        st["confirm"] = None
+        if key == ENTER:
+            res = profiles.apply_profile(row["path"])
+            if not res["ok"]:
+                st["error"] = res["error"]
+                self.say(f"profile load failed: {res['error']}")
+                return
+            self.config = res.get("config") or config_mod.load_safe()
+            new_ctx = res["values"].get("kube_context")
+            if isinstance(new_ctx, str):
+                self.kube_context = new_ctx
+                self.cluster_data = None
+            self.comments = bool(self.config.get("comments", True))
+            self.helm_dir = self.config.get("helm_dir", self.helm_dir)
+            self.say(f"loaded profile {row['name']}")
+
+    def _commit_profile_save(self):
+        m = self.modal
+        st = self.profiles_state
+        if m is None or st is None:
+            return
+        name = (m.input or "").strip()
+        if not name:
+            m.error = "enter a profile name"
+            return
+        res = profiles.save_profile(st.get("dir"), name, self.config,
+                                    context=self.kube_context or "")
+        if not res["ok"]:
+            m.error = res["error"]
+            return
+        self.modal = None
+        self.open_profiles()
+        self.say(f"saved profile {os.path.basename(res['path'])}")
+
+    # ---- network policy builder
+
+    def open_netpol(self):
+        values = {key: default for key, _label, default in netpol.FIELDS}
+        self.netpol_state = {"values": values, "sel": 0, "error": None}
+        self.screen = SCREEN_NETPOL
+        self.modal = None
+
+    def netpol_key(self, key):
+        st = self.netpol_state or {}
+        if self.modal is not None:
+            self._handle_modal_key(key)
+            return
+        fields = netpol.FIELDS
+        n = max(len(fields), 1)
+        st["sel"] = max(0, min(st.get("sel", 0), n - 1))
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self._menu_back(("netpol",))
+            return
+        if key == UP:
+            st["sel"] = (st.get("sel", 0) + n - 1) % n
+            return
+        if key == DOWN:
+            st["sel"] = (st.get("sel", 0) + 1) % n
+            return
+        if key == "r":
+            self.open_netpol()
+            self.say("network policy form reset")
+            return
+        if key == ENTER:
+            field, label, _default = fields[st["sel"]]
+            cur = str((st.get("values") or {}).get(field) or "")
+            m = TextModal(
+                title=f"NetworkPolicy — {label}",
+                desc=[label, "Enter a value, or leave empty to use no selector/rule."],
+                info="Enter: set value · Esc: cancel",
+                input=cur, cursor=len(cur), edit=EditKind("text"), path=[],
+                error=None, cel=False, snippet=0, multiline=False,
+            )
+            m.netpol_field = field
+            self.modal = m
+            return
+        text = netpol.policy_yaml(st.get("values") or {})
+        if key == "c":
+            from .kubectl import copy_to_clipboard
+            ok, err = copy_to_clipboard(text)
+            self.say("✓ copied NetworkPolicy YAML" if ok else f"copy failed: {err}")
+            return
+        if key in ("w", "g"):
+            vals = st.get("values") or {}
+            directory = os.path.expanduser(self.config.get("save_dir", ".") or ".")
+            fname = f"netpol-{str(vals.get('name') or 'policy').replace('/', '-')}.yaml"
+            path = os.path.join(directory, fname)
+            try:
+                os.makedirs(directory, exist_ok=True)
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+            except OSError as exc:
+                st["error"] = str(exc)
+                self.say(f"could not write {path}: {exc}")
+                return
+            self._finish_done({
+                "title": "✓ NetworkPolicy written", "path": path,
+                "output": text, "ok": True, "action": "save",
+            }, SCREEN_NETPOL)
+            return
+
+    def _commit_netpol_field(self):
+        m = self.modal
+        st = self.netpol_state
+        if m is None or st is None:
+            return
+        field = getattr(m, "netpol_field", "")
+        st.setdefault("values", {})[field] = (m.input or "").strip()
+        self.modal = None
+
+    def export_security_report(self, fmt="md"):
+        data = report.build_report_data(self.kube_context or None)
+        text = report.html(data) if fmt == "html" else report.markdown(data)
+        directory = os.path.expanduser(self.config.get("report_dir", "reports") or "reports")
+        try:
+            os.makedirs(directory, exist_ok=True)
+            path = os.path.join(directory, "cluster-report-" + time.strftime("%Y%m%d-%H%M%S") + "." + fmt)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        except OSError as exc:
+            self.say(f"could not write report: {exc}")
+            return
+        self.say(f"saved report {path}")
+
+    def open_helm_rendered(self):
+        rel = str(self.helm_release.get("Name") or "my-release")
+        ns = str(self.helm_release.get("Namespace") or
+                 self.config.get("helm_namespace") or "default")
+        res = helmmod.render_chart(self.helm_dir, rel, ns,
+                                   context=self.kube_context or None)
+        if res.get("ok"):
+            items = res.get("items") or []
+            lines = [f"{it['kind']}/{it['name']}" for it in items]
+            output = "\n".join(lines) if lines else "No manifests in chart output."
+            title = f"Rendered manifest list — {len(items)} item(s)"
+        else:
+            title = "✗ Helm template failed"
+            output = res.get("error") or "helm template failed"
+        self._finish_done({
+            "title": title, "path": self.helm_dir, "output": output,
+            "ok": bool(res.get("ok")), "action": "helm-render",
+        }, SCREEN_HELM)
 
     # ---- kubectl wiring
 
@@ -3671,14 +4808,212 @@ class App:
             if c not in cands:
                 cands.append(c)
 
-    def _update_autocomplete(self, m):
+    def _annotation_items(self, crd, labels=False):
+        from . import annotations as ann_mod
+        if labels:
+            return ann_mod.labels_for_crd(crd)
+        return ann_mod.for_crd(crd)
+
+    def _annotation_key_for_value(self, m, key):
+        for item in self._annotation_items(m.annotation_crd,
+                                         getattr(m, "annotation_labels", False)):
+            if item["key"] == key:
+                return item
+        return None
+
+    def _update_annotation_suggestions(self, m):
+        if m is None or getattr(m, "annotation_crd", None) is None:
+            return
+        stage = m.stage if m.stage else ("idle",)
+        token = ""
+        cands = []
+        if stage[0] == "add_key":
+            token = (m.input or "")
+            existing = {k for k, _ in m.items}
+            for item in self._annotation_items(m.annotation_crd,
+                                               getattr(m, "annotation_labels", False)):
+                key = item["key"]
+                if key in existing:
+                    continue
+                if token.lower() in key.lower():
+                    cands.append(key)
+        elif stage[0] in ("add_value", "edit_value"):
+            if stage[0] == "add_value":
+                key = stage[1] if len(stage) > 1 else ""
+            else:
+                idx = stage[1] if len(stage) > 1 else -1
+                key = m.items[idx][0] if 0 <= idx < len(m.items) else ""
+            token = (m.input or "")
+            item = self._annotation_key_for_value(m, key)
+            if item:
+                for val in item.get("values") or []:
+                    if token.lower() in val.lower():
+                        cands.append(val)
+        cands.sort(key=lambda c: (not c.lower().startswith(token.lower()), c.lower()))
+        # Prefix matches first, then alphabetical. Preserve catalog order for
+        # an empty token if the list is short.
+        if not token:
+            if stage[0] == "add_key":
+                ordered = []
+                existing = {k for k, _ in m.items}
+                for item in self._annotation_items(m.annotation_crd,
+                                                   getattr(m, "annotation_labels", False)):
+                    key = item["key"]
+                    if key not in existing and key not in ordered:
+                        ordered.append(key)
+                cands = ordered
+            else:
+                item = self._annotation_key_for_value(
+                    m, stage[1] if stage[0] == "add_value" and len(stage) > 1
+                    else (m.items[stage[1]][0] if stage[0] == "edit_value"
+                          and len(stage) > 1 and 0 <= stage[1] < len(m.items) else ""))
+                cands = list((item or {}).get("values") or [])
+        m.suggestions = cands[:30]
+        if stage[0] == "add_key" and not token:
+            m.sug_sel = 0
+        else:
+            m.sug_sel = min(getattr(m, "sug_sel", 0),
+                            max(0, len(m.suggestions) - 1))
+        sig = (stage, m.input)
+        if getattr(m, "_sug_sig", None) != sig:
+            m.sug_sel = 0
+            m._sug_sig = sig
+
+    def _helm_annotation_context(self, m, before):
+        """Detect an annotations:/labels: block in Helm values or templates."""
+        if not (getattr(m, "helm_values", False)
+                or getattr(m, "helm_raw_edit", False)
+                or getattr(m, "helm_tpl_edit", False)):
+            return None
+        if getattr(m, "helm_chart_edit", False) or getattr(m, "helm_release_edit", False):
+            return None
+        line_start = before.rfind("\n") + 1
+        line = before[line_start:]
+        if line.lstrip(" \t").startswith("#"):
+            return None
+        indent = len(line) - len(line.lstrip(" \t"))
+        stripped = line.lstrip(" \t")
+        prev_lines = before[:line_start].splitlines()
+
+        def last_nonempty():
+            for raw in reversed(prev_lines):
+                if raw.strip() and not raw.lstrip().startswith("#"):
+                    return raw
+            return None
+
+        # Directly on a map header such as "    annotations:".
+        if stripped and ":" in stripped:
+            kpart, rest = stripped.split(":", 1)
+            if kpart.strip() in ("annotations", "labels") and not rest.strip():
+                return {"map_kind": kpart.strip(), "mode": "key", "key": "",
+                        "token": "", "start": m.cursor, "indent": indent + 2}
+        effective = indent
+        map_kind = None
+        if not stripped:
+            prev = last_nonempty()
+            if prev is not None:
+                pind = len(prev) - len(prev.lstrip(" \t"))
+                pst = prev.strip()
+                if ":" in pst and pst.split(":", 1)[0].strip() in ("annotations", "labels") \
+                        and not pst.split(":", 1)[1].strip():
+                    if indent >= pind:
+                        token_start = line_start + len(line)
+                        return {"map_kind": pst.split(":", 1)[0].strip(),
+                                "mode": "key", "key": "", "token": "",
+                                "start": token_start, "indent": pind + 2}
+                if effective <= pind:
+                    effective = pind + 1
+        for raw in reversed(prev_lines):
+            if not raw.strip() or raw.lstrip().startswith("#"):
+                continue
+            ind = len(raw) - len(raw.lstrip(" \t"))
+            if ind < effective:
+                st = raw.strip()
+                if ":" in st:
+                    k = st.split(":", 1)[0].strip()
+                    if k in ("annotations", "labels"):
+                        map_kind = k
+                break
+        if map_kind is None:
+            return None
+        if ":" in stripped:
+            kpart, _ = stripped.split(":", 1)
+            key = kpart.strip()
+            if "{{" in key:
+                return None
+            colon_idx = line.find(":")
+            after = line[colon_idx + 1:]
+            skip = len(after) - len(after.lstrip(" \t"))
+            start = line_start + colon_idx + 1 + skip
+            if m.cursor <= line_start + colon_idx:
+                tok = stripped[:max(0, m.cursor - line_start - indent)]
+                return {"map_kind": map_kind, "mode": "key", "key": "",
+                        "token": tok, "start": line_start + indent, "indent": indent}
+            if m.cursor < start:
+                start = m.cursor
+                token = ""
+            else:
+                token = m.input[start:m.cursor]
+            return {"map_kind": map_kind, "mode": "value", "key": key,
+                    "token": token, "start": start, "indent": indent}
+        token = m.input[line_start + indent:m.cursor] if m.cursor >= line_start + indent else ""
+        return {"map_kind": map_kind, "mode": "key", "key": "", "token": token,
+                "start": line_start + indent, "indent": indent}
+
+    def _update_autocomplete(self, m, force=False):
         before = m.input[:m.cursor]
+        if force:
+            m.ac_force = True
         idx = before.rfind("{{")
         in_template = idx >= 0
         if in_template and "}}" in before[idx + 2:]:
             in_template = False
         if not in_template:
-            m.autocomplete = []
+            ctx = self._helm_annotation_context(m, before)
+            if ctx is not None:
+                labels = ctx["map_kind"] == "labels"
+                items = ann_mod.all_label_items() if labels else ann_mod.all_annotation_items()
+                token = ctx["token"] or ""
+                if ctx["mode"] == "key":
+                    cands = [item["key"] for item in items]
+                else:
+                    item = ann_mod.find_item(ctx["key"], labels=labels)
+                    cands = list(item.get("values") or []) if item else []
+                if token:
+                    filtered = [c for c in cands if token.lower() in c.lower()]
+                    filtered.sort(key=lambda c: (not c.lower().startswith(token.lower()), c.lower()))
+                else:
+                    filtered = cands
+                m.autocomplete = filtered[:30]
+                m.ac_mode = "yaml_" + ctx["mode"]
+                m.ac_start = ctx["start"]
+                m.ac_ctx_kind = ctx["map_kind"]
+            elif force or getattr(m, "ac_force", False):
+                line = before[before.rfind("\n") + 1:]
+                token = line.lstrip(" \t")
+                start = m.cursor - len(token)
+                if start < 0:
+                    start = m.cursor
+                    token = ""
+                cands = [item["key"] for item in ann_mod.all_annotation_items()]
+                if token:
+                    filtered = [c for c in cands if token.lower() in c.lower()]
+                else:
+                    filtered = cands
+                m.autocomplete = filtered[:30]
+                m.ac_mode = "yaml_key"
+                m.ac_start = start
+                m.ac_ctx_kind = "annotations"
+            else:
+                m.autocomplete = []
+                m.ac_mode = ""
+                return
+            sig = (getattr(m, "ac_mode", ""), getattr(m, "ac_start", 0),
+                   m.input, m.cursor)
+            if getattr(m, "_ac_sig", None) != sig:
+                m.ac_sel = 0
+                m._ac_sig = sig
+            m.ac_sel = min(m.ac_sel, max(0, len(m.autocomplete) - 1))
             return
         expr = before[idx + 2:]
         expr = expr.lstrip()
@@ -3766,6 +5101,7 @@ class App:
         else:
             filtered = cands
         m.autocomplete = filtered[:30]
+        m.ac_mode = "template"
         sig = (token, m.input, m.cursor)
         if getattr(m, "_ac_sig", None) != sig:
             m.ac_sel = 0
@@ -3871,6 +5207,12 @@ class App:
             return
         if key == "M":
             self.open_diagram(SCREEN_HELM)
+            return
+        if key == "V":
+            self.open_helm_ops()
+            return
+        if key == "L":
+            self.open_helm_rendered()
             return
         if key == "d":
             if self.helm_sel < len(ents):

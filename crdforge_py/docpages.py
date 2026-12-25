@@ -243,6 +243,11 @@ RAW_PAGES += [
           CLI Tools → root. At the top menu it quits.
         - `/` searches on the menu and in the browser.
         - `F1` opens the key-binding helper anywhere. `?` opens it when not typing.
+        - Cluster shortcuts: `k` security check, `n` node health and drain,
+          `t` ingress and certificates, `v` PVCs and storage, `r` RBAC.
+        - Offline lint: `crdforge lint FILE...` checks YAML style and schema.
+        - Image puller: `L` credentials, `N` SSH nodes, `t` pull status,
+          `S` run over SSH; Helm screen `V` shows values diff and rollback.
         - `q` quits from most screens.
 
         ## Layout
@@ -2873,18 +2878,27 @@ RAW_PAGES += [
         helm_widget(),
     ),
     (
-        "helm-autocomplete", "Helm builder", "Template autocomplete (Tab)",
-        "Get suggestions inside {{ ... }} and accept them with Tab.",
+        "helm-autocomplete", "Helm builder", "Template and annotation autocomplete (Ctrl+Space)",
+        "Get suggestions inside {{ ... }}, in annotations: blocks, and with Ctrl+Space.",
         """
         ## Usage
 
         Type inside `{{ ... }}` in a template modal. Suggestions open after a
         token, pipe, parenthesis, or `{{-`.
 
+        In `values.yaml` and raw templates, type an `annotations:` or `labels:`
+        block. Suggestions open automatically under that key and after each
+        annotation key for its values. Any custom key or value is still allowed.
+
+        Press `Ctrl+Space` in a Helm values or template editor to show
+        annotation suggestions yourself at any time. In the terminal you can
+        also send Ctrl+@ (NUL) for the same key.
+
         | Key | Action |
         | --- | --- |
         | `↑` / `↓` | Move through suggestions |
         | `Tab` | Accept the selected suggestion |
+        | `Ctrl+Space` | Show annotation suggestions / templates now |
 
         ## What is suggested
 
@@ -2894,18 +2908,35 @@ RAW_PAGES += [
         - `.Release.*` and `.Chart.*` values.
         - Functions such as `quote`, `upper`, `default`, `toYaml`, `nindent`.
         - `if`, `with`, `range`, and inside an open block, `end` and `else`.
+        - Annotation keys under `annotations:`: Argo CD, Helm, cert-manager,
+          ingress controllers, Kubernetes keys, and more.
+        - Annotation values after a known key, such as `sync-wave` (`-5`, `-1`,
+          `0`, `1`, `5`) or `pod-security.kubernetes.io/enforce` (`privileged`,
+          `baseline`, `restricted`).
+        - Label keys under `labels:` such as `app.kubernetes.io/component`.
 
         Field inputs in the CRD browser use the `with`/`range`/`$var` block that
         encloses the field in the raw template, so its items come first and
         `.Values` and other root names stay available.
 
-        ## Example
+        ## Examples
 
         ```yaml
         replicas: {{ .Val<Tab> }}
         ```
 
         Accepting `.Values.replicas` gives `{{ .Values.replicas }}`.
+
+        ```yaml
+        ingress:
+          metadata:
+            name: something
+            annotations:
+              argocd.argoproj.io/sync-wave: <Tab>
+        ```
+
+        The key step suggests annotations. The value step suggests `-1`, `0`,
+        and other common values.
         """,
         demo("Accepting a .Values suggestion", [
             ("Tab", [
@@ -3081,6 +3112,12 @@ RAW_PAGES += [
         | `image_pull_images` | kubeadm images + metrics-server | Images to pull and re-tag |
         | `image_namespace` | `"k8s.io"` | containerd namespace for image pulls and tags |
         | `image_source_registry` | `"registry.k8s.io"` | Registry used for short image names |
+        | `image_registry_credentials` | `[]` | Mirror logins as `registry=user:password` |
+        | `image_pull_nodes` | `[]` | Nodes for per-node pulls over SSH |
+        | `image_pin_digest` | `false` | Also tag pulled images by digest when ctr reports one |
+        | `plugin_dir` | `"plugins"` | Local folder for plugin action files |
+        | `profile_dir` | `"profiles"` | Local folder for config profiles |
+        | `report_dir` | `"reports"` | Folder for exported cluster reports |
 
         ## Validation rules
 
@@ -3508,17 +3545,23 @@ RAW_PAGES += [
         | `emit.py` | YAML writer, formatting, validation |
         | `editors.py` | Text, enum, and list/map modal editors |
         | `cluster.py` | Live cluster helpers: contexts, dashboard, logs, resources, actions, events, port-forward, dry-run, import, apply, diff, helm apply |
-        | `nodeconfig.py` | Native TOML/JSON/unit/sysctl exports for node config builders |
+        | `nodeconfig.py` | Native TOML/JSON/unit/sysctl exports with import metadata |
         | `secret.py` | Secret base64 helper, type keys, and decoded Secret view |
         | `validate.py` | Offline manifest schema check against bundled CRD schemas |
         | `manifestlib.py` | Saved manifest listing and delete for the library screen |
         | `backup.py` | Backup archives and safe restore |
         | `history.py` | Persistent CLI command history |
         | `diagram.py` | Deployment model, Mermaid text, ASCII boxes, and pure-Python PNG writer |
-        | `helm.py` | Chart scaffold, `.tpl` loading, template renderer, write |
+        | `helm.py` | Chart scaffold, `.tpl` loading, template renderer, write, render list |
+        | `annotations.py` | Known annotations and labels plus suggestions per bundled CRD |
+        | `plan.py` | Apply plan preview and object field diff |
+        | `netpol.py` | NetworkPolicy builder and YAML preview |
+        | `plugins.py` | Local YAML/JSON/Python plugin action loader |
+        | `profiles.py` | Shareable config profiles |
+        | `report.py` | Cluster report export (Markdown and HTML) |
         | `kubectl.py` | Shared CLI command wizard, flags, JSONPath, command text |
         | `clitools.py` | Tool specs and actions for cilium, vault, cnpg, argo, longhornctl, velero, ctr, crictl, etcdctl, and helm |
-        | `import.py` | Import existing YAML into values |
+        | `import.py` | Import YAML manifests and native node files into values |
         | `refresh.py` | Download CRD schemas (maintainer task) |
         | `render.py` | Draw every screen, modal, and preview |
         | `tui.py` | Event loop and shell handoff |
@@ -3973,3 +4016,682 @@ RAW_PAGES += [
     ),
 ]
 
+
+RAW_PAGES += [
+    (
+        "tutorial-bind9-dns", "Start here", "Tutorial: BIND9 DNS in a local cluster",
+        "Create DNS zones and records with the BIND9 builder and use them in a local cluster.",
+        """
+        ## What you need
+
+        - A local cluster (for example kind, k3d, or kubeadm).
+        - `dig` or `nslookup` on your machine.
+        - A free IP for the DNS service, or a NodePort.
+
+        ## Steps
+
+        1. Run `crdforge` and open **CRDs → Node Configurations → Bind9Configuration**.
+        2. Set `listen_on` (for example `any`), `allow_query` (for example `any`),
+           and `forwarders` (for example `1.1.1.1`).
+        3. Add a zone in `zones`: name `lab.local`, type `master`.
+        4. Add records to the zone:
+           - `www` A `10.0.0.20`
+           - `api` A `10.0.0.21`
+           - `db` CNAME `www`
+           - `mail` MX `10 mail.lab.local` (add an A record for `mail` too)
+           - `txt` TXT `"v=spf1 -all"`
+        5. Press `g` to save. crdforge writes `named.conf` and `db.lab.local`
+           in the save folder.
+        6. Serve DNS on the node:
+           ```sh
+           sudo cp named.conf /etc/bind/named.conf.local   # adjust include paths
+           sudo cp db.lab.local /etc/bind/db.lab.local
+           sudo named-checkconf && sudo named-checkzone lab.local /etc/bind/db.lab.local
+           sudo systemctl restart named
+           ```
+        7. Test from your machine:
+           ```sh
+           dig @<node-ip> www.lab.local A
+           dig @<node-ip> db.lab.local CNAME
+           ```
+        8. For pods, create a ConfigMap from the zone file and mount it in a
+           CoreDNS pod, or set the cluster DNS to forward `lab.local` to the node IP.
+
+        ## Notes
+
+        - Save one `db.<zone>` file per zone. Keep the trailing dot optional;
+          BIND treats names in the zone file as relative to the zone.
+        - Use `S` in the browser for a manifest security scan before you apply
+          cluster objects.
+        """,
+        demo("Building a BIND9 zone", [
+            ("Enter", [
+                " crdforge │ Node Configurations                  ",
+                " ▸ Bind9Configuration  BIND9 named.conf + zones ",
+                "   HaproxyConfiguration  HAProxy config         ",
+                " ↑↓ select ecosystem · Enter open · Esc back     ",
+            ]),
+            ("Enter", [
+                " crdforge · zones[0].records[0]                  ",
+                " ▸ name    www                                   ",
+                " ▸ type    A                                     ",
+                " ▸ value   10.0.0.20                             ",
+                " ↑↓ move · Enter edit · g gen · S scan · q quit  ",
+            ]),
+            ("g", [
+                " ✓ Manifest written                             ",
+                " saved named.conf                               ",
+                " Also wrote zone file(s): db.lab.local          ",
+                " r: back · q: quit                              ",
+            ]),
+        ]),
+        None,
+    ),
+]
+
+RAW_PAGES += [
+    (
+        "annotations-suggestions", "Start here", "Annotations and labels suggestions",
+        "Known controller annotations and Kubernetes labels appear while you edit metadata.",
+        """
+        The Browser screen suggests keys and values in the
+        `metadata.annotations` and `metadata.labels` maps. The behavior
+        matches the Helm template suggestions: press `a` to add an item,
+        type to filter, use `↑`/`↓` to pick, and `Tab` to insert.
+
+        ## How it works
+
+        - `argocd.argoproj.io/sync-wave`, `argocd.argoproj.io/hook`,
+          `argocd.argoproj.io/sync-options`, and `argocd.argoproj.io/compare-options`
+          are available on every kind.
+        - Helm hooks and policies: `helm.sh/hook`, `helm.sh/hook-weight`,
+          `helm.sh/hook-delete-policy`, `helm.sh/resource-policy`.
+        - Velero: `velero.io/exclude-from-backup`, `velero.io/change-cause`.
+        - Ecosystem annotations come from the CRD group and kind:
+          cert-manager, external-secrets, KEDA, Longhorn, Strimzi,
+          CloudNativePG, Kyverno, Prometheus Operator, MetalLB, Traefik,
+          Istio, Cilium, KubeVirt, and Argo CD.
+        - Kubernetes annotations include `kubernetes.io/change-cause`,
+          `kubernetes.io/description`, `kubectl.kubernetes.io/restartedAt`,
+          `kubectl.kubernetes.io/default-container`,
+          `deployment.kubernetes.io/revision`, seccomp and AppArmor keys,
+          and workload annotations.
+        - Labels include the `app.kubernetes.io/*` set
+          (`name`, `instance`, `version`, `component`, `part-of`,
+          `managed-by`, `created-by`), Pod Security Admission labels
+          (`pod-security.kubernetes.io/enforce`, `audit`, `warn`, and
+          `-version`), topology and node-role labels, RBAC aggregation
+          labels, and `env`, `team`, and `tier`.
+
+        > Pod Security Admission and `app.kubernetes.io/component` are labels.
+        > Put them in `metadata.labels`. The annotation map can still find
+        > them, but Kubernetes reads them as labels.
+
+        ## Example: Pod Security on a Namespace
+
+        1. Open `Namespace` in Native Kubernetes.
+        2. Open `metadata.labels`.
+        3. Press `a`, type `pod-security`, and press `Tab`.
+        4. Press `a`, type `enforce`, press `Tab` on
+           `pod-security.kubernetes.io/enforce`.
+        5. Press `Tab` on `restricted`, then `Esc` to close the map.
+        6. Press `g` to save.
+
+        ## Values
+
+        When a key has common values, the value step suggests them. For
+        example, `argocd.argoproj.io/sync-wave` suggests `-5`, `-1`, `0`,
+        `1`, and `5`; `pod-security.kubernetes.io/enforce` suggests
+        `privileged`, `baseline`, and `restricted`.
+        """,
+        demo("Adding a sync-wave annotation", [
+            ("a", [
+                " crdforge · metadata.annotations                 ",
+                "   (empty)                                       ",
+                " a: add · e: edit · d: delete · Esc: done         ",
+                " >                                               ",
+                " ↑↓: choose · Tab: insert suggestion · Enter      ",
+            ]),
+            ("Tab", [
+                " crdforge · metadata.annotations                 ",
+                "   (empty)                                       ",
+                " > argocd.argoproj.io/sync-wave                  ",
+                "   argocd.argoproj.io/sync-options                ",
+                " ↑↓: choose · Tab: insert suggestion · Enter      ",
+            ]),
+            ("Enter, Tab", [
+                " crdforge · metadata.annotations                 ",
+                "   argocd.argoproj.io/sync-wave: -1              ",
+                " Enter: confirm · Esc: cancel                     ",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "node-native-import", "Start here", "Import and edit node configuration files",
+        "Node configuration files carry a metadata comment so crdforge edit can load them again.",
+        """
+        Node configuration builders write native files such as `named.conf`,
+        `haproxy.cfg`, `chrony.conf`, `etcd.yaml`, `containerd.toml`,
+        `crio.conf`, systemd units, sysctl files, kernel module files, and
+        CNI conflists. These files are not YAML manifests.
+
+        ## Metadata comment
+
+        crdforge adds one header line to the native text:
+
+        ```text
+        # crdforge-meta: eyJhcGlWZXJzaW9uIjoi...
+        ```
+
+        The base64 token holds the CRD key, API version, kind, and your
+        values. For a CNI conflist (JSON has no comments), crdforge adds a
+        top-level `_crdforge` key with the same token.
+
+        ## Edit a saved node file
+
+        ```sh
+        crdforge edit named.conf
+        ```
+
+        `crdforge edit` reads the metadata, opens the matching schema, and
+        fills the tree with the saved values. You can change fields, add
+        zones or records, and press `g` to save the same native file.
+        Saving again refreshes the metadata.
+
+        ## Notes
+
+        - Keep the metadata line at the top of the file. Remove it only if
+          you no longer want to edit the file with crdforge.
+        - Avoid removing `_crdforge` from a CNI conflist if you want to edit
+          it later.
+        - For BIND 9, the zone files (`db.<zone>`) are regenerated on save
+          from the values stored in `named.conf`.
+        - Files without crdforge metadata still open as plain YAML if they
+          are valid manifests.
+        """,
+        demo("Round trip a BIND 9 file", [
+            ("$ ", [
+                "$ head -1 named.conf",
+                "# crdforge-meta: eyJhcGlWZXJzaW9uIjoiYmluZDku...",
+            ]),
+            ("$ ", [
+                "$ crdforge edit named.conf",
+                "loaded Bind9Configuration from named.conf",
+                "editing metadata, options, and zones",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "node-services", "Start here", "Node services and admin add-ons",
+        "What you can configure on cluster nodes and what admins often add to a cluster.",
+        """
+        ## Node configurations already in crdforge
+
+        | Kind | File written | Use on a node |
+        | --- | --- | --- |
+        | `Bind9Configuration` | `named.conf` + `db.<zone>` | DNS server and zones |
+        | `HaproxyConfiguration` | `haproxy.cfg` | API server load balancer or TCP/HTTP proxy |
+        | `ChronyConfiguration` | `chrony.conf` | NTP time sync |
+        | `EtcdConfiguration` | `etcd.yaml` | etcd member settings |
+        | `ContainerdConfiguration` | `containerd.toml` | containerd runtime and mirrors |
+        | `CrioConfiguration` | `crio.conf` | CRI-O runtime |
+        | `CNIConfiguration` | `10-crdforge.conflist` | Pod network plugin config |
+        | `KernelModules` | `kubernetes.conf` | Modules and blacklists |
+        | `SysctlParameters` | `99-kubernetes.conf` | Kernel network and security tuning |
+        | `SystemdUnit` | `kubelet.service` | kubelet or another node service |
+        | `KubeletConfiguration`, `KubeProxyConfiguration`, `KubeSchedulerConfiguration`, `KubeControllerManagerConfiguration` | YAML | Component config files |
+        | `Kubeadm` kinds | YAML | Bootstrap and upgrade configs |
+
+        ## Services admins often add to cluster nodes
+
+        These are common helpers. They are not all built-in CRDs yet; install
+        them with Helm or the vendor manifest, then manage their resources
+        with crdforge when CRDs are bundled.
+
+        - **VIP and failover**: Keepalived, kube-vip, or HAProxy + a virtual IP
+          for the API endpoint.
+        - **DNS**: BIND 9, dnsmasq, or CoreDNS with forwarding to BIND.
+        - **Time**: chrony or systemd-timesyncd.
+        - **Container runtime**: containerd or CRI-O plus a CNI plugin
+          (Calico, Cilium, Flannel, Multus).
+        - **Storage on nodes**: Longhorn, Rook/Ceph, OpenEBS, local-path,
+          NFS client, iSCSI tools, and CSI drivers.
+        - **Ingress and edge**: NGINX Ingress, Traefik, Contour, Gateway API,
+          MetalLB.
+        - **Certificates and secrets**: cert-manager, External Secrets,
+          HashiCorp Vault Secrets Operator.
+        - **Observability**: Prometheus Operator, Grafana, Loki, Jaeger,
+          OpenTelemetry, node-exporter, kube-state-metrics.
+        - **Policy and security**: Kyverno, Gatekeeper, Pod Security Admission
+          labels on namespaces, audit log shipping.
+        - **Backup**: Velero or Longhorn backups.
+        - **Autoscaling and events**: KEDA, metrics-server.
+        - **Logging**: Fluent Bit, Fluentd, Vector, or Promtail.
+        - **Node maintenance**: systemd unit drop-ins, kernel modules,
+          sysctl tuning, and `kubectl drain` handled by the node health screen.
+
+        Use the annotation and label suggestions when you apply these
+        controllers' resources. For example, add
+        `pod-security.kubernetes.io/enforce=restricted` as a label on a
+        `Namespace`, and use `argocd.argoproj.io/sync-wave` to order resources.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-applyplan", "TUI screens", "Apply plan preview",
+        "See what apply will create or change before you touch the cluster.",
+        """
+        Open a kind, build values, then press `g` to reach the Generate
+        screen. Press `P` to open the apply plan.
+
+        The plan compares each document with the live object:
+
+        - `[CREATE]` — the object does not exist yet.
+        - `[UPDATE]` — the object exists and fields differ; changed, added
+          (`+`), and removed (`-`) fields are listed.
+        - `[NO CHANGE]` — live object matches the manifest.
+
+        Press `Esc` to return to Generate. Generate also keeps `A` (apply),
+        `D` (diff), `V` (schema check), `S` (security scan), and `M`
+        (diagram).
+
+        This uses `kubectl get`, so it needs a reachable cluster context.
+        """,
+        demo("Previewing an apply plan", [
+            ("P", [
+                " Apply plan preview — 2 document(s)                ",
+                " [CREATE] ConfigMap/app-config                    ",
+                " [UPDATE] Deployment/web                          ",
+                "     ~ spec.replicas: 1 → 2                      ",
+                "     + metadata.labels.team: platform            ",
+                " ↑↓ scroll · Esc back                              ",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "screen-versions", "TUI screens", "Saved manifest versions",
+        "Restore an older copy of a saved manifest from the library.",
+        """
+        Each time crdforge overwrites an existing manifest, it stores the old
+        copy under `versions/` next to `config.toml`.
+
+        From the root menu open **Saved manifest library** and press `v`.
+        The Versions screen lists saved copies for the selected file.
+
+        - `↑` / `↓` pick a version.
+        - `Enter` restores the version into the current manifest.
+        - `d` deletes the selected version.
+        - `r` reloads the list.
+        - `Esc` returns to the library.
+
+        Versions are local files. They do not need a cluster connection.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-clusterdiff", "TUI screens", "Cluster diff screen",
+        "Compare a saved manifest with the live object and choose a side.",
+        """
+        Open **Saved manifest library** and press `C`. crdforge fetches the
+        live object and shows a field-level diff below the saved manifest.
+
+        - Press `a` to apply the saved manifest (with the normal dry-run
+          setting).
+        - Press `i` to import the live object into the local file. Use this
+          when the cluster has changes you want to keep.
+        - `Esc` returns to the library without a change.
+
+        `D` in the library still runs the normal `kubectl diff` view.
+        """,
+        demo("Choosing the live object", [
+            ("C", [
+                " Cluster diff — Deployment/web                    ",
+                " Saved: replicas: 1  image: web:v1               ",
+                " Live:  replicas: 2  image: web:v2               ",
+                " ~ spec.replicas: 1 → 2                          ",
+                " ~ spec.template...image: web:v1 → web:v2        ",
+                " a: apply saved · i: import live · Esc: back     ",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "screen-resources-multi", "TUI screens", "Multi-select resource actions",
+        "Delete, restart, or label several resources at once.",
+        """
+        Open **Cluster resources** and pick a resource kind.
+
+        - `Space` marks or unmarks the selected row.
+        - Marked rows show `[x]` in front of the name.
+        - Press `X` once to arm delete, then `X` again to delete all marked
+          rows.
+        - Press `T` to restart all marked workloads (Deployments, StatefulSets,
+          DaemonSets, and similar).
+        - Press `L` to add a label (`key=value`) to all marked rows.
+        - `Esc` clears marks or leaves the screen.
+
+        With no marks, the per-row actions (`Enter`, `d`, `l`, `R`) still
+        work as before.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-netpol", "TUI screens", "NetworkPolicy builder",
+        "Build an ingress or egress NetworkPolicy with a live YAML preview.",
+        """
+        Open **CRDs → Node Configurations → NetworkPolicy builder** or press
+        `y` on the root menu. The screen has a small form and a YAML preview.
+
+        Fields:
+
+        - `name`, `namespace`
+        - `pod_selector` — labels such as `app=web`
+        - `policy_types` — `Ingress`, `Egress`, or `Ingress, Egress`
+        - `allow_ingress` — peers such as `from_namespace=prod,pod=app=client`
+          or `cidr=10.0.0.0/8`
+        - `allow_egress` — peers such as `to_namespace=db,pod=app=postgres`
+          or `cidr=0.0.0.0/0`
+        - `ports` — ports such as `TCP:80,443`
+
+        Keys: `↑`/`↓` pick a field, `Enter` edit, `c` copy YAML, `w` write
+        the manifest to `save_dir`, `r` reset, `Esc` back.
+        """,
+        demo("Previewing a NetworkPolicy", [
+            ("w", [
+                " NetworkPolicy builder                            ",
+                " name: web-allow                                  ",
+                " namespace: app                                   ",
+                " pod_selector: app=web                            ",
+                " policy_types: Ingress                            ",
+                " c: copy YAML · w: save YAML · r: reset · Esc     ",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "screen-plugins", "TUI screens", "Plugins screen",
+        "Run local YAML, JSON, or Python actions from the TUI.",
+        """
+        Open **System → Plugins** or press `u` on the root menu. crdforge
+        reads files in `plugin_dir`.
+
+        Supported files:
+
+        - `.yaml` / `.yml` / `.json` with an `actions` list. Each action has
+          `name`, `command`, and an optional `description`.
+        - `.py` files with an `actions()` function that returns the same
+          list. Python files run local code. Install only trusted files.
+
+        Keys: `↑`/`↓` pick an action, `Enter` runs or copies the command,
+        `r` reloads files, `Esc` back.
+        """,
+        demo("Listing plugin actions", [
+            ("Enter", [
+                " Plugins — 2 action(s) from plugins               ",
+                " ▸ node-disk   df -h /var/lib/containerd          ",
+                "   kube-ps1    kubectl get pods -A                ",
+                " ↑↓ pick · Enter run/copy action · r reload       ",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "screen-profiles", "TUI screens", "Profiles screen",
+        "Save and load config profiles for different clusters or teams.",
+        """
+        Open **System → Profiles** or press `m` on the root menu. Profiles
+        are small TOML files in `profile_dir` that list changed config keys.
+
+        - `s` saves the current config as a named profile.
+        - `Enter` loads the selected profile into `config.toml`.
+        - `d` deletes the selected profile.
+        - `r` reloads the folder.
+        - `Esc` returns to the menu.
+
+        Share a profile by copying its file into another user's
+        `profile_dir`.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-security", "TUI screens", "Security checks and reports",
+        "Scan manifests, pods, and nodes, then export a Markdown or HTML report.",
+        """
+        Open **Cluster → Security** (shortcut `k`) or press `S` on the
+        Generate screen to scan the current manifest.
+
+        The screen shows findings with severity, target, message, and a fix
+        hint. It covers privileged containers, host namespaces, root users,
+        missing limits, mutable image tags, Secret env vars, risky RBAC, and
+        other checks.
+
+        Keys:
+
+        - `↑`/`↓` move through findings.
+        - `r` reloads the scan.
+        - `e` writes a Markdown report to `report_dir`.
+        - `H` writes an HTML report to `report_dir`.
+        - `Esc` returns to the previous screen.
+
+        Reports include cluster overview, security findings, node health,
+        ingress and certificate expiry, storage, and RBAC summary.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-nodes", "TUI screens", "Node health, cordon, and drain",
+        "Check node readiness, pressure, taints, and drain a node safely.",
+        """
+        Open **Cluster → Nodes** or press `n` on the root menu. The screen
+        lists nodes with readiness, roles, versions, CPU and memory use, and
+        taints.
+
+        Keys: `↑`/`↓` select, `Enter` details, `c` cordon or uncordon the
+        node, `d` drain (asks for confirmation), `r` reload, `Esc` back.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-ingress-storage-rbac", "TUI screens", "Ingress, certificates, storage, and RBAC",
+        "Inspect cluster traffic, volumes, TLS expiry, and permissions.",
+        """
+        From the root menu:
+
+        - `t` / **Cluster → Ingress & certificates** lists Ingress hosts,
+          classes, TLS Secrets, and certificate expiry.
+        - `v` / **Cluster → Storage** lists PVCs, PVs, StorageClasses, and
+          volume state.
+        - `r` / **Cluster → RBAC** shows Roles, ClusterRoles, bindings, and
+          risky rules such as wildcard verbs.
+        - `k` / **Cluster → Security** runs the security scan and exports
+          reports.
+
+        These screens read the live cluster with `kubectl`. Use `r` to reload
+        and `Esc` to go back.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-image-puller", "TUI screens", "Image puller",
+        "Pull, retag, mirror, copy, and SSH-push node images.",
+        """
+        Open **Tools → Image puller**. Configure images, mirrors, credentials,
+        and SSH nodes, then preview the generated script.
+
+        Keys:
+
+        - `p` / `P` build or run pulls for selected/all images locally.
+        - `a` add an image.
+        - `m` edit mirrors.
+        - `L` edit registry credentials (masked in the screen).
+        - `N` edit SSH node list.
+        - `t` check which images exist on this node with `ctr`.
+        - `S` run pulls on every configured SSH node.
+        - `C` copy the SSH script.
+        - `g` toggle digest pinning. When `ctr` reports a digest, the script
+          also tags `<image>@sha256:...` so the tag cannot change silently.
+        - `s` / `d` save or clear the script selection.
+
+        Scripts are text and can be copied or run in a shell. SSH runs only
+        when you press `S`.
+        """,
+        demo("Checking images and pinning by digest", [
+            ("t", [
+                " Image puller — node status                       ",
+                " ✓ registry.k8s.io/kube-apiserver:v1.32.13        ",
+                " ✗ registry.k8s.io/coredns:v1.11.3               ",
+                " present 1 of 8 · digest pinned                   ",
+                " p run · g digest pin · S ssh run · Esc back      ",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "screen-backups", "TUI screens", "Backups and restore test",
+        "Archive manifests, charts, node files, and diagrams; test a restore.",
+        """
+        Open **System → Backups**.
+
+        Keys:
+
+        - `b` create a backup archive in `backup_dir`.
+        - `r` reload the list.
+        - `Enter` restore into a new folder.
+        - `t` test a restore: extract into a temporary folder, verify the
+          archive, then remove the temporary folder.
+        - `v` verify the selected archive.
+        - `Esc` back.
+
+        A restore test does not change your files. It tells you if the archive
+        is readable and complete.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-helm-diff-render", "TUI screens", "Helm diff, rollback, and rendered list",
+        "Compare values with a release, roll back a revision, and list rendered manifests.",
+        """
+        In the Helm screen:
+
+        - `V` opens the values diff and revision history. It compares your
+          local `values.yaml` with live release values. Pick a revision and
+          press `B` twice to roll back.
+        - `L` renders the chart with `helm template` and shows the rendered
+          manifest list. This needs the `helm` command on your PATH.
+        - `L` works on a chart folder or on the current stage of the Helm
+          builder.
+
+        The same render is available on the command line:
+
+        ```sh
+        crdforge helm render CHART_DIR --release NAME --namespace NS
+        ```
+        """,
+        None,
+        None,
+    ),
+    (
+        "cmd-lint", "CLI commands", "crdforge lint",
+        "Lint YAML manifests offline for schema and style problems.",
+        """
+        ```sh
+        crdforge lint FILE...
+        crdforge lint --strict FILE...
+        ```
+
+        `crdforge lint` checks each document without a cluster:
+
+        - Unknown kinds and missing `apiVersion` / `kind`.
+        - Schema warnings where the schema allows checking.
+        - Style warnings: missing namespace on namespaced resources,
+          privileged containers, `latest` image tags, missing labels, and
+          deprecated API versions.
+
+        Exit code is 1 when an error is found, or when `--strict` is set and
+        warnings are found. Otherwise it is 0.
+        """,
+        demo("Linting a manifest", [
+            ("$ ", [
+                "$ crdforge lint deployment.yaml",
+                "deployment.yaml: OK — 0 error(s), 1 warning(s)",
+                "  warning: image uses the latest tag",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "cmd-report", "CLI commands", "crdforge report",
+        "Export a cluster report as Markdown or HTML.",
+        """
+        ```sh
+        crdforge report
+        crdforge report --format html
+        crdforge report --format md --out report.md
+        crdforge report --context prod
+        ```
+
+        The report includes cluster overview, security findings, node health,
+        ingress and certificate expiry, storage, and RBAC summary. Without
+        `--out`, crdforge writes the report into `report_dir`.
+        """,
+        demo("Exporting an HTML report", [
+            ("$ ", [
+                "$ crdforge report --format html --out cluster.html",
+                "saved report to cluster.html",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "cmd-helm-render", "CLI commands", "crdforge helm render",
+        "Render a downloaded Helm chart and list its manifests.",
+        """
+        ```sh
+        crdforge helm render CHART_DIR
+        crdforge helm render CHART_DIR --release web --namespace prod
+        crdforge helm render CHART_DIR --values extra.yaml
+        ```
+
+        This runs `helm template` and prints a short list of rendered
+        manifests, then the full YAML. It needs the `helm` command.
+        """,
+        demo("Rendering a chart", [
+            ("$ ", [
+                "$ crdforge helm render ./web --release web",
+                "rendered 2 manifest(s) from ./web",
+                "  ConfigMap/web-config",
+                "  Deployment/web",
+            ]),
+        ]),
+        None,
+    ),
+    (
+        "opt-new-dirs", "Configuration", "Image pin, plugin, profile, and report folders",
+        "New config keys for digest pinning, plugins, profiles, and reports.",
+        """
+        | Key | Default | Meaning |
+        | --- | --- | --- |
+        | `image_pin_digest` | `false` | Also tag pulled images by digest when `ctr` reports one |
+        | `plugin_dir` | `"plugins"` | Folder for local plugin action files |
+        | `profile_dir` | `"profiles"` | Folder for saved config profiles |
+        | `report_dir` | `"reports"` | Folder for Markdown and HTML cluster reports |
+
+        Change them with `crdforge config edit`, or edit
+        `~/.config/crdforge/config.toml`. The configuration overview page
+        lists every key.
+        """,
+        None,
+        None,
+    ),
+]

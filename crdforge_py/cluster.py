@@ -6,11 +6,14 @@ missing binary.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shlex
+import ssl
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass
 
 
@@ -686,3 +689,494 @@ def start_port_forward(context, kind, name, namespace, local_port, remote_port):
                 "error": str(exc)}
     return {"ok": True, "pid": proc.pid, "command": command, "log": log,
             "error": None}
+
+
+def _raw_text(args, context=None, timeout=20):
+    return run(list(args) + _ctx_args(context), timeout=timeout)
+
+
+def _parse_cert_metrics(text, source):
+    """Parse Prometheus certificate expiry metrics into rows."""
+    rows = []
+    now = time.time()
+    for raw in str(text or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        metric = parts[0]
+        base = metric.split("{", 1)[0]
+        low = base.lower()
+        if "cert" not in low:
+            continue
+        if not any(tok in low for tok in ("expir", "ttl", "not_after", "notafter")):
+            continue
+        try:
+            value = float(parts[1])
+        except ValueError:
+            continue
+        if value <= 0:
+            continue
+        label = base
+        if "{" in metric:
+            inside = metric.split("{", 1)[1].rsplit("}", 1)[0]
+            for piece in inside.split(","):
+                if "=" in piece:
+                    k, v = piece.split("=", 1)
+                    if k.strip() in ("name", "cn", "common_name", "issuer", "dns"):
+                        label = v.strip().strip('"') or label
+                        break
+        if "ttl" in low:
+            expiry = now + value
+            exp_text = time.strftime("%Y-%m-%d", time.gmtime(expiry))
+            days = int(value // 86400)
+        elif value > 1_000_000_000:
+            expiry = value
+            exp_text = time.strftime("%Y-%m-%d", time.gmtime(expiry))
+            days = int((expiry - now) // 86400)
+        else:
+            continue
+        rows.append({"source": source, "name": label, "days": days,
+                     "expires": exp_text})
+    return rows
+
+
+def certificate_expiry(context=None):
+    """Check API server and kubelet certificate expiry from metrics."""
+    certs = []
+    errors = []
+    api = _raw_text(["get", "--raw", "/metrics"], context)
+    if api.ok:
+        certs += [c for c in _parse_cert_metrics(api.out, "apiserver")
+                  if c["source"] == "apiserver"]
+    else:
+        errors.append(api.err or "could not read API server metrics")
+    r = run(["get", "nodes", "-o", "name"] + _ctx_args(context))
+    node_names = []
+    if r.ok:
+        for line in r.out.splitlines():
+            line = line.strip()
+            if line.startswith("node/"):
+                node_names.append(line.split("/", 1)[1])
+    else:
+        data, r2 = _json(["get", "nodes", "-o", "json"] + _ctx_args(context))
+        if data:
+            node_names = [str((i.get("metadata") or {}).get("name") or "")
+                          for i in data.get("items", []) if isinstance(i, dict)]
+            node_names = [n for n in node_names if n]
+        else:
+            errors.append(r2.err or r.err or "could not list nodes")
+    for name in node_names:
+        path = "/api/v1/nodes/" + name + "/proxy/metrics/certificates"
+        res = _raw_text(["get", "--raw", path], context)
+        if res.ok:
+            certs += _parse_cert_metrics(res.out, name)
+        else:
+            errors.append(f"{name}: {res.err or 'kubelet certificate metrics unavailable'}")
+    # De-duplicate and sort by urgency.
+    seen = set()
+    uniq = []
+    for c in certs:
+        key = (c.get("source"), c.get("name"), c.get("expires"))
+        if key in seen:
+            continue
+        seen.add(key)
+        uniq.append(c)
+    uniq.sort(key=lambda c: (c.get("days") is None, c.get("days", 99999)))
+    return {"certs": uniq, "error": "; ".join(errors[:3]) if errors and not uniq else None,
+            "errors": errors}
+
+
+def parse_pem_expiry(pem):
+    """Return (days_left, notAfter_text) for a PEM certificate or (None, '')."""
+    text = str(pem or "")
+    begin = text.find("-----BEGIN CERTIFICATE-----")
+    if begin < 0:
+        return None, ""
+    end = text.find("-----END CERTIFICATE-----", begin)
+    if end < 0:
+        return None, ""
+    cert = text[begin:end + len("-----END CERTIFICATE-----")] + "\n"
+    path = None
+    try:
+        fd, path = tempfile.mkstemp(prefix="crdforge-cert-", suffix=".pem")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(cert)
+        decoded = ssl._ssl._test_decode_cert(path)
+        not_after = decoded.get("notAfter") or ""
+        ts = ssl.cert_time_to_seconds(not_after)
+        days = int((ts - time.time()) // 86400)
+        return days, not_after
+    except Exception:
+        return None, ""
+    finally:
+        if path:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
+def ingress_certificates(context=None):
+    """List Ingress hosts and TLS certificate expiry data."""
+    ctx = _ctx_args(context)
+    out = {"ingresses": [], "certificates": [], "tls_secrets": [],
+           "error": None, "cert_error": None}
+    data, r = _json(["get", "ingresses", "-A", "-o", "json"] + ctx)
+    if data is None:
+        out["error"] = r.err or "could not list ingresses"
+    else:
+        for item in data.get("items", []) or []:
+            if not isinstance(item, dict):
+                continue
+            meta = item.get("metadata") or {}
+            spec = item.get("spec") or {}
+            hosts, backends = [], []
+            for rule in spec.get("rules") or []:
+                if not isinstance(rule, dict):
+                    continue
+                host = str(rule.get("host") or "*")
+                hosts.append(host)
+                http = rule.get("http") or {}
+                for path in http.get("paths") or []:
+                    if not isinstance(path, dict):
+                        continue
+                    backend = path.get("backend") or {}
+                    svc = backend.get("service") or {}
+                    port = svc.get("port") or {}
+                    name = svc.get("name") or (backend.get("serviceName") or "")
+                    pnum = port.get("number") or port.get("name") or ""
+                    if name:
+                        backends.append(f"{name}:{pnum}" if pnum else str(name))
+            default = spec.get("defaultBackend") or {}
+            if default:
+                svc = default.get("service") or {}
+                if svc.get("name"):
+                    backends.append(f"{svc['name']} (default)")
+            tls = []
+            for t in spec.get("tls") or []:
+                if isinstance(t, dict):
+                    secret = str(t.get("secretName") or "")
+                    for h in t.get("hosts") or []:
+                        tls.append(f"{h} → {secret}" if secret else str(h))
+            out["ingresses"].append({
+                "name": meta.get("name", ""), "namespace": meta.get("namespace", ""),
+                "class": str(spec.get("ingressClassName") or
+                             meta.get("annotations", {}).get("kubernetes.io/ingress.class") or ""),
+                "hosts": hosts, "tls": tls, "backends": sorted(set(backends)),
+            })
+    cm, r = _json(["get", "certificates.cert-manager.io", "-A", "-o", "json"] + ctx)
+    if cm is not None:
+        for item in cm.get("items", []) or []:
+            if not isinstance(item, dict):
+                continue
+            meta = item.get("metadata") or {}
+            spec = item.get("spec") or {}
+            status = item.get("status") or {}
+            ready = False
+            for cond in status.get("conditions") or []:
+                if isinstance(cond, dict) and cond.get("type") == "Ready" \
+                        and str(cond.get("status")) == "True":
+                    ready = True
+            expiry = str(status.get("notAfter") or status.get("renewalTime") or "")
+            days = None
+            if expiry:
+                try:
+                    from datetime import datetime, timezone
+                    txt = expiry.replace("Z", "+00:00")
+                    ts = datetime.fromisoformat(txt).timestamp()
+                    days = int((ts - time.time()) // 86400)
+                except Exception:
+                    days = None
+            out["certificates"].append({
+                "name": meta.get("name", ""), "namespace": meta.get("namespace", ""),
+                "dns": list(spec.get("dnsNames") or []),
+                "issuer": str((spec.get("issuerRef") or {}).get("name") or ""),
+                "ready": ready, "expires": expiry[:10], "days": days,
+            })
+    else:
+        out["cert_error"] = r.err or "cert-manager certificates not available"
+    secrets, r = _json(["get", "secrets", "-A", "-o", "json"] + ctx)
+    if secrets is not None:
+        for item in secrets.get("items", []) or []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("type") != "kubernetes.io/tls":
+                continue
+            meta = item.get("metadata") or {}
+            raw = (item.get("data") or {}).get("tls.crt") or ""
+            pem = ""
+            try:
+                pem = base64.b64decode(raw).decode("utf-8", "replace")
+            except Exception:
+                pem = ""
+            days, not_after = parse_pem_expiry(pem)
+            out["tls_secrets"].append({
+                "name": meta.get("name", ""), "namespace": meta.get("namespace", ""),
+                "days": days, "not_after": not_after,
+            })
+    return out
+
+
+def storage_overview(context=None):
+    """PVCs, StorageClasses, and Longhorn volumes for the storage screen."""
+    ctx = _ctx_args(context)
+    out = {"pvcs": [], "classes": [], "volumes": [], "error": None,
+           "volume_error": None}
+    data, r = _json(["get", "pvc", "-A", "-o", "json"] + ctx)
+    if data is None:
+        out["error"] = r.err or "could not list PVCs"
+    else:
+        for item in data.get("items", []) or []:
+            if not isinstance(item, dict):
+                continue
+            meta = item.get("metadata") or {}
+            spec = item.get("spec") or {}
+            status = item.get("status") or {}
+            cap = (status.get("capacity") or {}).get("storage") or \
+                  (spec.get("resources") or {}).get("requests", {}).get("storage") or ""
+            out["pvcs"].append({
+                "name": meta.get("name", ""), "namespace": meta.get("namespace", ""),
+                "phase": str(status.get("phase") or ""),
+                "capacity": str(cap), "class": str(spec.get("storageClassName") or ""),
+                "volume": str(spec.get("volumeName") or ""),
+                "modes": ",".join(str(m) for m in (spec.get("accessModes") or [])),
+            })
+    data, r = _json(["get", "storageclasses", "-o", "json"] + ctx)
+    if data is not None:
+        for item in data.get("items", []) or []:
+            if not isinstance(item, dict):
+                continue
+            meta = item.get("metadata") or {}
+            out["classes"].append({
+                "name": meta.get("name", ""),
+                "provisioner": str(item.get("provisioner") or ""),
+                "reclaim": str(item.get("reclaimPolicy") or "Delete"),
+                "binding": str(item.get("volumeBindingMode") or "Immediate"),
+                "expands": bool(item.get("allowVolumeExpansion")),
+            })
+    vols, r = _json(["get", "volumes.longhorn.io", "-A", "-o", "json"] + ctx)
+    if vols is not None:
+        for item in vols.get("items", []) or []:
+            if not isinstance(item, dict):
+                continue
+            meta = item.get("metadata") or {}
+            spec = item.get("spec") or {}
+            status = item.get("status") or {}
+            out["volumes"].append({
+                "name": meta.get("name", ""), "namespace": meta.get("namespace", ""),
+                "state": str(status.get("state") or ""),
+                "robustness": str(status.get("robustness") or ""),
+                "size": str(spec.get("size") or ""),
+                "actual": str(status.get("actualSize") or ""),
+                "node": str(status.get("currentNodeID") or ""),
+            })
+    else:
+        out["volume_error"] = r.err or "longhorn volumes not available"
+    return out
+
+
+def rbac_overview(context=None):
+    """Summarise RBAC bindings and flag broad permissions."""
+    ctx = _ctx_args(context)
+    out = {"bindings": [], "roles": [], "findings": [], "error": None,
+           "summary": {"bindings": 0, "cluster_admin": 0, "wildcards": 0}}
+    crs, r = _json(["get", "clusterroles", "-o", "json"] + ctx)
+    crbs, r2 = _json(["get", "clusterrolebindings", "-o", "json"] + ctx)
+    roles, r3 = _json(["get", "roles", "-A", "-o", "json"] + ctx)
+    rbs, r4 = _json(["get", "rolebindings", "-A", "-o", "json"] + ctx)
+    if crs is None and crbs is None:
+        out["error"] = r.err or "could not list RBAC objects"
+        return out
+    role_rules = {}
+    for item in (crs or {}).get("items", []) or []:
+        if not isinstance(item, dict):
+            continue
+        meta = item.get("metadata") or {}
+        name = str(meta.get("name") or "")
+        rules = item.get("rules") or []
+        role_rules[("", name)] = rules
+        verbs, resources, groups, wild = set(), set(), set(), False
+        for rule in rules:
+            if not isinstance(rule, dict):
+                continue
+            vr = rule.get("verbs") or []
+            rs = rule.get("resources") or []
+            gr = rule.get("apiGroups") or []
+            verbs.update(str(x) for x in vr)
+            resources.update(str(x) for x in rs)
+            groups.update(str(x) for x in gr)
+            if "*" in vr or "*" in rs:
+                wild = True
+        if wild:
+            out["summary"]["wildcards"] += 1
+            out["roles"].append({"name": name, "scope": "cluster",
+                                 "wildcard": True, "rules": len(rules),
+                                 "verbs": sorted(verbs), "resources": sorted(resources)})
+            if name != "cluster-admin":
+                out["findings"].append({
+                    "code": "rbac-wildcard", "severity": "medium",
+                    "target": f"ClusterRole/{name}",
+                    "message": "ClusterRole grants wildcard verbs or resources",
+                    "hint": "Limit verbs and resources to what the role needs."})
+    for item in (roles or {}).get("items", []) or []:
+        if not isinstance(item, dict):
+            continue
+        meta = item.get("metadata") or {}
+        ns = str(meta.get("namespace") or "")
+        name = str(meta.get("name") or "")
+        role_rules[(ns, name)] = item.get("rules") or []
+
+    def add_binding(kind, item, scope):
+        meta = item.get("metadata") or {}
+        name = str(meta.get("name") or "")
+        role = item.get("roleRef") or {}
+        rname = str(role.get("name") or "")
+        ns = str(meta.get("namespace") or scope)
+        subjects = []
+        for s in item.get("subjects") or []:
+            if isinstance(s, dict):
+                subjects.append({"kind": str(s.get("kind") or ""),
+                                 "name": str(s.get("name") or ""),
+                                 "namespace": str(s.get("namespace") or "")})
+        rows = role_rules.get(("" if scope == "cluster" else ns, rname), [])
+        wild = any("*" in (rule.get("verbs") or []) or "*" in (rule.get("resources") or [])
+                   for rule in rows if isinstance(rule, dict))
+        admin = scope == "cluster" and rname == "cluster-admin"
+        if admin:
+            out["summary"]["cluster_admin"] += 1
+            out["findings"].append({
+                "code": "rbac-cluster-admin", "severity": "high",
+                "target": f"{kind}/{name}",
+                "message": "cluster-admin binding to " + ", ".join(
+                    f"{s['kind']}/{s['name']}" for s in subjects) if subjects else "cluster-admin binding",
+                "hint": "Use a narrower ClusterRole for users and service accounts."})
+        out["bindings"].append({
+            "kind": kind, "name": name, "scope": scope,
+            "namespace": "" if scope == "cluster" else ns,
+            "role": rname, "role_kind": str(role.get("kind") or ""),
+            "subjects": subjects, "wildcard": wild, "admin": admin,
+            "rules": len(rows),
+        })
+
+    for item in (crbs or {}).get("items", []) or []:
+        if isinstance(item, dict):
+            add_binding("ClusterRoleBinding", item, "cluster")
+    for item in (rbs or {}).get("items", []) or []:
+        if isinstance(item, dict):
+            add_binding("RoleBinding", item, "namespace")
+    out["summary"]["bindings"] = len(out["bindings"])
+    out["bindings"].sort(key=lambda b: (not b["admin"], not b["wildcard"], b["name"]))
+    return out
+
+
+def node_health(context=None):
+    """Node conditions, pressure, usage, and certificate expiry."""
+    ctx = _ctx_args(context)
+    out = {"nodes": [], "error": None, "summary": {"total": 0, "ready": 0,
+           "pressure": 0, "cordoned": 0}, "certs": [], "cert_error": None}
+    data, r = _json(["get", "nodes", "-o", "json"] + ctx)
+    if data is None:
+        out["error"] = r.err or "could not list nodes"
+        return out
+    usage = {}
+    top = run(["top", "nodes"] + ctx)
+    if top.ok:
+        for row in _parse_node_usage(top.out):
+            usage[row["name"]] = row
+    certs = certificate_expiry(context)
+    cert_rows = certs.get("certs") or []
+    out["certs"] = cert_rows
+    out["cert_error"] = certs.get("error")
+    for item in data.get("items", []) or []:
+        if not isinstance(item, dict):
+            continue
+        row = _node_row(item)
+        conds = {}
+        for cond in (item.get("status") or {}).get("conditions", []) or []:
+            if isinstance(cond, dict) and cond.get("type"):
+                conds[str(cond["type"])] = str(cond.get("status") or "")
+        row["conditions"] = conds
+        row["schedulable"] = not row.get("unschedulable")
+        u = usage.get(row["name"])
+        row["cpu_pct"] = u.get("cpu_pct") if u else None
+        row["cpu_text"] = u.get("cpu_text") if u else ""
+        row["mem_pct"] = u.get("mem_pct") if u else None
+        row["mem_text"] = u.get("mem_text") if u else ""
+        node_certs = [c for c in cert_rows if c.get("source") == row["name"]]
+        row["cert_days"] = min((c["days"] for c in node_certs
+                                if c.get("days") is not None), default=None)
+        out["nodes"].append(row)
+        out["summary"]["total"] += 1
+        if row.get("ready"):
+            out["summary"]["ready"] += 1
+        if row.get("pressure"):
+            out["summary"]["pressure"] += 1
+        if row.get("unschedulable"):
+            out["summary"]["cordoned"] += 1
+    return out
+
+
+def cordon_node(context, name, unschedulable=True):
+    verb = "cordon" if unschedulable else "uncordon"
+    return run([verb, name] + _ctx_args(context), timeout=60)
+
+
+def drain_node(context, name, force=False):
+    args = ["drain", name, "--ignore-daemonsets", "--delete-emptydir-data"]
+    if force:
+        args.append("--force")
+    return run(args + _ctx_args(context), timeout=300)
+
+
+def _helm(args, context=None, timeout=30):
+    argv = list(args)
+    if context:
+        argv += ["--kube-context", context]
+    return _run("helm", argv, timeout=timeout)
+
+
+def helm_history(context, release, namespace="default"):
+    r = _helm(["history", release, "-n", namespace, "-o", "json"], context)
+    if not r.ok:
+        return {"revisions": [], "error": r.err or "helm history failed"}
+    try:
+        data = json.loads(r.out or "[]")
+    except ValueError as exc:
+        return {"revisions": [], "error": f"could not parse helm history: {exc}"}
+    rows = []
+    for item in data if isinstance(data, list) else []:
+        if not isinstance(item, dict):
+            continue
+        rows.append({
+            "revision": int(item.get("revision") or 0),
+            "updated": str(item.get("updated") or ""),
+            "status": str(item.get("status") or ""),
+            "chart": str(item.get("chart") or ""),
+            "app_version": str(item.get("app_version") or ""),
+            "description": str(item.get("description") or ""),
+        })
+    rows.sort(key=lambda x: x["revision"], reverse=True)
+    return {"revisions": rows, "error": None}
+
+
+def helm_values(context, release, revision=None, namespace="default"):
+    args = ["get", "values", release, "-n", namespace, "-o", "yaml"]
+    if revision:
+        args += ["--revision", str(revision)]
+    return _helm(args, context, timeout=40)
+
+
+def helm_rollback(context, release, revision, namespace="default"):
+    args = ["rollback", release, str(revision), "-n", namespace]
+    return _helm(args, context, timeout=120)
+
+
+
+def label_resource(context, kind, name, namespace, key, value):
+    args = ["label", kind, name, f"{key}={value}", "--overwrite"]
+    if namespace:
+        args += ["-n", namespace]
+    return run(args + _ctx_args(context), timeout=60)

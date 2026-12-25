@@ -19,6 +19,9 @@ With no command, `crdforge` opens the interactive TUI menu.
 | `crdforge config edit` | Create (if needed) and open `~/.config/crdforge/config.toml` in an editor, then validate it. |
 | `crdforge doc` | Browse the documentation in the terminal. |
 | `crdforge doc --web` | Start the interactive docs website on port 8999 (`web_port`) and open it. |
+| `crdforge lint FILE...` | Lint YAML manifests offline (errors, warnings, notes; `--strict` fails on warnings too). |
+| `crdforge report [--format md\|html] [--out FILE]` | Export a cluster report (resources, health, security, RBAC). |
+| `crdforge helm render DIR [--release NAME]` | Render a downloaded Helm chart with `helm template` and list manifests. |
 | `crdforge --version` | Print the version. |
 | `crdforge --help` | Show the command list. Each subcommand also has `--help`. |
 
@@ -94,6 +97,14 @@ The app has these screens:
 | `e` | Open cluster events. |
 | `d` | Open the deployment diagram. |
 | `p` | Open the image puller. |
+| `k` | Open the cluster security check. |
+| `n` | Open node health, cordon, and drain. |
+| `t` | Open ingress and certificate expiry view. |
+| `v` | Open PVC and storage view. |
+| `r` | Open the RBAC visualizer. |
+| `y` | Open the NetworkPolicy builder. |
+| `u` | Open plugins. |
+| `m` | Open config profiles. |
 | `F1` | Open the scrollable key-binding helper (works everywhere; `?` works when not typing). |
 | `s` | Open the queued-document picker. |
 | `f` | Toggle wide and centered layout. |
@@ -110,6 +121,12 @@ closes search.
 | `↑` / `↓` | Move between images. |
 | `a` | Add an image to pull and re-tag. |
 | `d` | Delete the selected image (press twice). |
+| `L` | Edit registry login credentials (`image_registry_credentials`). |
+| `N` | Edit nodes for SSH pulls (`image_pull_nodes`). |
+| `t` | Pull status report for local images. |
+| `c` / `C` | Copy the local / SSH pull script. |
+| `S` | Run pulls on every configured node over SSH. |
+| `g` | Toggle digest pinning for pulled images. |
 | `m` | Edit mirror registries; saved to `image_mirrors`. |
 | `c` | Copy the full pull script. |
 | `y` | Copy commands for the selected image. |

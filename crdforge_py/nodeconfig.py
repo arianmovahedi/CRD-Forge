@@ -8,12 +8,16 @@ plus one zone file per zone (db.<zone>).
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
 import time
 
 import yaml
+
+META_PREFIX = "# crdforge-meta: "
+JSON_META_KEY = "_crdforge"
 
 EXPORT_KEYS = {
     "containerdconfiguration", "crioconfiguration", "cniconfiguration",
@@ -575,29 +579,102 @@ def zone_files(crd_key, values):
     return out
 
 
+def _metadata_record(crd_key, values):
+    from .schema import BUNDLED
+    b = next((x for x in BUNDLED if x.key == crd_key), None)
+    return {
+        "key": crd_key,
+        "apiVersion": b.api_version if b else "",
+        "kind": b.label if b else "",
+        "values": values if isinstance(values, dict) else {},
+    }
+
+
+def metadata_token(crd_key, values):
+    """Encode a node configuration as one base64 metadata token."""
+    raw = json.dumps(_metadata_record(crd_key, values), sort_keys=True,
+                     ensure_ascii=False).encode("utf-8")
+    return base64.b64encode(raw).decode("ascii")
+
+
+def metadata_comment(crd_key, values):
+    return META_PREFIX + metadata_token(crd_key, values) + "\n"
+
+
+def extract_metadata(text):
+    """Read the crdforge metadata token back from a native node file.
+
+    Returns a dict with ``key``, ``apiVersion``, ``kind``, and ``values``, or
+    None when the text has no crdforge metadata.
+    """
+    if not isinstance(text, str):
+        return None
+    token = None
+    for line in text.splitlines()[:5]:
+        if line.startswith(META_PREFIX):
+            token = line[len(META_PREFIX):].strip()
+            break
+    if token is None:
+        stripped = text.lstrip()
+        if stripped.startswith("{"):
+            try:
+                obj = json.loads(text)
+            except Exception:
+                obj = None
+            if isinstance(obj, dict) and isinstance(obj.get(JSON_META_KEY), str):
+                token = obj[JSON_META_KEY]
+    if not token:
+        return None
+    try:
+        raw = base64.b64decode(token.encode("ascii")).decode("utf-8")
+        meta = json.loads(raw)
+    except Exception:
+        return None
+    if not isinstance(meta, dict) or not isinstance(meta.get("key"), str):
+        return None
+    return meta
+
+
+def embed_metadata(crd_key, text, values):
+    """Add the import metadata to a native file."""
+    if crd_key == "cniconfiguration":
+        try:
+            obj = json.loads(text)
+        except Exception:
+            return text
+        if isinstance(obj, dict):
+            obj[JSON_META_KEY] = metadata_token(crd_key, values)
+            return json.dumps(obj, indent=2) + "\n"
+        return text
+    return metadata_comment(crd_key, values) + text
+
+
 def export_text(crd_key, values):
     """Return the native text for a node configuration kind, or None."""
     if crd_key not in EXPORT_KEYS:
         return None
     v = _clean(values)
+    text = None
     if crd_key == "containerdconfiguration":
-        return _containerd_toml(values)
-    if crd_key == "crioconfiguration":
-        return _crio_toml(values)
-    if crd_key == "cniconfiguration":
-        return json.dumps(v, indent=2) + "\n"
-    if crd_key == "kernelmodules":
-        return _kernelmodules(v)
-    if crd_key == "sysctlparameters":
-        return _sysctl(v)
-    if crd_key == "systemdunit":
-        return _systemd_unit(values)
-    if crd_key == "chronyconfiguration":
-        return _chrony(values)
-    if crd_key == "etcdconfiguration":
-        return _etcd_yaml(v)
-    if crd_key == "haproxyconfiguration":
-        return _haproxy(values)
-    if crd_key == "bind9configuration":
-        return _bind9_conf(values)
-    return None
+        text = _containerd_toml(values)
+    elif crd_key == "crioconfiguration":
+        text = _crio_toml(values)
+    elif crd_key == "cniconfiguration":
+        text = json.dumps(v, indent=2) + "\n"
+    elif crd_key == "kernelmodules":
+        text = _kernelmodules(v)
+    elif crd_key == "sysctlparameters":
+        text = _sysctl(v)
+    elif crd_key == "systemdunit":
+        text = _systemd_unit(values)
+    elif crd_key == "chronyconfiguration":
+        text = _chrony(values)
+    elif crd_key == "etcdconfiguration":
+        text = _etcd_yaml(v)
+    elif crd_key == "haproxyconfiguration":
+        text = _haproxy(values)
+    elif crd_key == "bind9configuration":
+        text = _bind9_conf(values)
+    if text is None:
+        return None
+    return embed_metadata(crd_key, text, values)

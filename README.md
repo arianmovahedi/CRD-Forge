@@ -42,10 +42,23 @@ repo root: `crdforge_py/`, `pyproject.toml`, `docs/`, and the Docker files.
 - Live helpers: resource list with delete/restart/scale/logs/port-forward,
   dashboard gauges and node details, events view, server dry-run before apply,
   offline schema check (`V`), Secret decode view with type-specific keys,
-  backups and restore, command history, log/event search with metrics, and a
-  colored deployment diagram that saves Mermaid `.mmd` and PNG files.
+  backups and restore, command history, log/event search with metrics,
+  cluster security checks, node health with cordon/drain, ingress and
+  certificate expiry views, PVC/storage and RBAC views, Helm values diff and
+  rollback, and a colored deployment diagram that saves Mermaid `.mmd` and PNG
+  files.
 - Image puller: pulls images from configured mirror registries, re-tags them
-  back to their original names, and can copy or run the pull script on a node.
+  back to their original names, checks pull status, and can run the script on
+  nodes over SSH with registry credentials.
+- Offline YAML lint: `crdforge lint FILE` checks schema, style, and deprecated
+  API versions without a cluster.
+- Apply plan preview (`P` on Generate), manifest version history (`v` in the
+  library), a cluster diff screen (`C` in the library with apply/import
+  choices), multi-select resource actions, NetworkPolicy builder, local
+  plugins, shareable config profiles, cluster report export (`crdforge report`
+  or `e`/`H` in Security), backup restore tests (`t` in Backups), Helm
+  rendered manifest list (`L` in Helm or `crdforge helm render`), and digest
+  pinning for pulled images.
 - Interactive command builders for `kubectl`, `cilium`, `vault`, `cnpg`,
   `argo` (Argo CD `argocd` commands plus `kubectl argo rollouts`),
   `longhornctl`, `velero`, `ctr` (containerd), `crictl`, `etcdctl`, and `helm`, with flags, validation
@@ -125,7 +138,7 @@ folder to `/work` to keep generated manifests and charts. See
 `crdforge config` prints the active settings and the file path. `crdforge
 config edit` creates and opens `~/.config/crdforge/config.toml`. Keys: `indent`,
 `save_dir`, `helm_dir`, `comments`, `wrap`, `refresh_dir`, `web_port`,
-`kube_context`, `helm_namespace`, `log_tail`, `server_dry_run`, `backup_dir`, `diagram_dir`, `history_size`, `image_mirrors`, `image_pull_images`, `image_namespace`, and `image_source_registry`.
+`kube_context`, `helm_namespace`, `log_tail`, `server_dry_run`, `backup_dir`, `diagram_dir`, `history_size`, `image_mirrors`, `image_pull_images`, `image_namespace`, `image_source_registry`, `image_registry_credentials`, `image_pull_nodes`, `image_pin_digest`, `plugin_dir`, `profile_dir`, and `report_dir`.
 
 ## Testing
 

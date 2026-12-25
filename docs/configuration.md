@@ -43,6 +43,12 @@ and defaults, opens it, then loads it again and reports TOML errors.
 | `image_pull_images` | list | kubeadm v1.32.13 images plus `registry.k8s.io/metrics-server/metrics-server:v0.7.2` | Images the image puller pulls from mirrors and re-tags with their original names. |
 | `image_namespace` | string | `"k8s.io"` | containerd namespace for image pulls and tags (`ctr -n`). |
 | `image_source_registry` | string | `"registry.k8s.io"` | Registry added to short image names that have no registry part. |
+| `image_registry_credentials` | list | `[]` | Mirror logins as `registry=user:password`; passed to `ctr images pull --user`. Stored in `config.toml`. |
+| `image_pull_nodes` | list | `[]` | Node names or `user@host` entries for per-node pulls over SSH. |
+| `image_pin_digest` | boolean | `false` | Also tag a pulled image by its digest when `ctr images ls` reports one. |
+| `plugin_dir` | string | `"plugins"` | Local folder for plugin action files (YAML, JSON, trusted Python). |
+| `profile_dir` | string | `"profiles"` | Local folder for shareable config profiles. |
+| `report_dir` | string | `"reports"` | Folder for exported Markdown/HTML cluster reports. |
 
 ## Default file
 
@@ -107,6 +113,24 @@ image_namespace = "k8s.io"
 
 # registry used for short image names
 image_source_registry = "registry.k8s.io"
+
+# mirror logins as registry=user:password (kept in this file)
+image_registry_credentials = []
+
+# nodes for per-node image pulls over SSH
+image_pull_nodes = []
+
+# also tag pulled images by digest when ctr reports one
+image_pin_digest = false
+
+# local folder for plugin action files
+plugin_dir = "plugins"
+
+# local folder for shareable config profiles
+profile_dir = "profiles"
+
+# folder for exported cluster reports
+report_dir = "reports"
 ```
 
 ## Behavior notes
@@ -156,6 +180,12 @@ image_source_registry = "registry.k8s.io"
   Adding or deleting images there writes this key. `image_namespace` sets the
   containerd namespace and `image_source_registry` fills in missing registries
   for short image names.
+- `image_registry_credentials` maps mirror registry hosts to logins. The image
+  puller adds `--user user:password` to pulls for matching mirrors. The screen
+  shows only hosts and user names; passwords stay in `config.toml` and in the
+  generated pull script. Keep the file private.
+- `image_pull_nodes` lists nodes for `S` in the image puller. The generated
+  script runs the pull script on each node with `ssh -o BatchMode=yes`.
 - `web_port` is read by `crdforge doc --web`. The `--port` flag overrides it
   for one run. In Docker, `CRDFORGE_WEB_PORT` sets the docs port.
 - The docs web server binds to `127.0.0.1` unless `--host` says otherwise.

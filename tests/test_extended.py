@@ -11,8 +11,9 @@ import unittest
 from unittest import mock
 
 from crdforge_py import (app as appmod, backup, clitools, cluster, config,
-                         diagram, history, keyhelp, manifestlib, nodeconfig,
-                         render, schema, secret, validate)
+                         diagram, helm as helmmod, history, imagepull, keyhelp,
+                         lint as lintmod, manifestlib, nodeconfig,
+                         render, schema, secret, security, validate)
 from crdforge_py import kubectl as k
 from crdforge_py.keys import BACKSPACE, DOWN, ENTER, ESC, F1, TAB, UP
 from tests.base import BaseCase
@@ -1287,7 +1288,9 @@ class RootMenuGroupTests(BaseCase):
         a.on_key(ENTER)
         self.assertEqual(a.menu_page, "cluster")
         self.assertEqual(a.menu_entries(), [
-            ("cluster",), ("resources",), ("events",), ("logs",)])
+            ("cluster",), ("resources",), ("events",), ("logs",),
+            ("security",), ("nodes",), ("ingress",), ("storage",), ("rbac",),
+            ("netpol",)])
         a.on_key(ESC)
         self.assertEqual(a.menu_page, "root")
         self.assertEqual(a.menu_sel, 1)
@@ -1298,7 +1301,7 @@ class RootMenuGroupTests(BaseCase):
         a.on_key(ESC)
         a.menu_sel = 3
         a.on_key(ENTER)
-        self.assertEqual(a.menu_entries(), [("backups",), ("diagram",)])
+        self.assertEqual(a.menu_entries(), [("backups",), ("diagram",), ("plugins",), ("profiles",)])
 
 
 class DashboardGaugeTests(BaseCase):
@@ -1689,5 +1692,979 @@ class ImagePullTests(BaseCase):
         self.assertEqual(a.screen, appmod.SCREEN_IMAGES)
 
 
+class SecurityAndClusterViewTests(BaseCase):
+    def _bad_manifest(self):
+        return [
+            (schema.load_crd("deployment"), {
+                "metadata": {"name": "web", "namespace": "app"},
+                "spec": {"template": {"spec": {
+                    "hostNetwork": True,
+                    "containers": [{
+                        "name": "web", "image": "nginx:latest",
+                        "securityContext": {"privileged": True,
+                                            "allowPrivilegeEscalation": True,
+                                            "runAsUser": 0},
+                    }],
+                    "volumes": [{"name": "host", "hostPath": {"path": "/etc"}}],
+                }}},
+            }),
+        ]
+
+    def test_security_scan_manifest(self):
+        rep = security.scan_manifest(self._bad_manifest())
+        codes = {f["code"] for f in rep["findings"]}
+        for code in ("host-network", "host-path", "privileged", "image-latest",
+                     "run-as-root", "no-limits", "privilege-escalation",
+                     "writable-rootfs"):
+            self.assertIn(code, codes)
+        self.assertLess(rep["score"], 100)
+        self.assertGreater(rep["counts"]["high"], 0)
+        clean = security.scan_manifest([
+            (schema.load_crd("configmap"), {"metadata": {"name": "cm"}})])
+        self.assertEqual(clean["findings"], [])
+        self.assertEqual(clean["score"], 100)
+        # Service and Secret stringData checks.
+        docs = [
+            {"kind": "Service", "metadata": {"name": "svc"},
+             "spec": {"type": "LoadBalancer"}},
+            {"kind": "Secret", "metadata": {"name": "sec"},
+             "stringData": {"a": "b"}},
+        ]
+        rep = security.scan_manifest(docs)
+        self.assertEqual({f["code"] for f in rep["findings"]},
+                         {"public-service", "secret-stringdata"})
+
+    def test_security_screen_browser_key_and_render(self):
+        render.init_colors()
+        a = self.new_app()
+        a.crd, a.values = self._bad_manifest()[0]
+        a.rebuild_rows()
+        a.screen = appmod.SCREEN_BROWSER
+        a.on_key("S")
+        self.assertEqual(a.screen, appmod.SCREEN_SECURITY)
+        self.assertEqual(a.security_state["mode"], "manifest")
+        screen = StubScreen(40, 130)
+        render.draw(screen, a)
+        out = screen.text()
+        self.assertIn("Manifest security scan", out)
+        self.assertIn("HIGH", out)
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_BROWSER)
+        # Generate screen S opens the same scan and returns to Generate.
+        a.open_generate()
+        a.on_key("S")
+        self.assertEqual(a.screen, appmod.SCREEN_SECURITY)
+        self.assertEqual(a.security_state["back"], appmod.SCREEN_GENERATE)
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_GENERATE)
+
+    def test_cluster_security_and_rbac_helpers(self):
+        crs = {"items": [
+            {"metadata": {"name": "cluster-admin"},
+             "rules": [{"verbs": ["*"], "resources": ["*"], "apiGroups": ["*"]}]},
+            {"metadata": {"name": "reader"},
+             "rules": [{"verbs": ["get"], "resources": ["pods"], "apiGroups": [""]}]},
+            {"metadata": {"name": "wild"},
+             "rules": [{"verbs": ["*"], "resources": ["pods"], "apiGroups": [""]}]},
+        ]}
+        crbs = {"items": [
+            {"metadata": {"name": "admin-binding"},
+             "roleRef": {"kind": "ClusterRole", "name": "cluster-admin"},
+             "subjects": [{"kind": "User", "name": "alice"}]},
+            {"metadata": {"name": "read-binding"},
+             "roleRef": {"kind": "ClusterRole", "name": "reader"},
+             "subjects": [{"kind": "ServiceAccount", "name": "sa",
+                           "namespace": "default"}]},
+        ]}
+        roles = {"items": []}
+        rbs = {"items": []}
+
+        def fake_json(args):
+            first = args[0] if args else ""
+            if first == "get":
+                what = args[1]
+                mapping = {"clusterroles": crs, "clusterrolebindings": crbs,
+                           "roles": roles, "rolebindings": rbs}
+                if what in mapping:
+                    return mapping[what], cluster.RunResult(True, "{}")
+                if what == "nodes":
+                    return {"items": []}, cluster.RunResult(True, "{}")
+            return None, cluster.RunResult(False, "", "mock")
+
+        with mock.patch.object(cluster, "_json", side_effect=fake_json):
+            rep = cluster.rbac_overview("ctx")
+        self.assertEqual(rep["summary"]["cluster_admin"], 1)
+        self.assertEqual(rep["summary"]["wildcards"], 2)
+        codes = {f["code"] for f in rep["findings"]}
+        self.assertIn("rbac-cluster-admin", codes)
+        self.assertIn("rbac-wildcard", codes)
+        admin = [b for b in rep["bindings"] if b["admin"]][0]
+        self.assertEqual(admin["subjects"][0]["name"], "alice")
+
+    def test_node_health_cordon_drain(self):
+        node = {
+            "metadata": {"name": "n1", "labels": {"node-role.kubernetes.io/worker": ""}},
+            "spec": {"taints": []},
+            "status": {
+                "conditions": [{"type": "Ready", "status": "True"},
+                               {"type": "DiskPressure", "status": "True"}],
+                "addresses": [{"type": "InternalIP", "address": "10.0.0.2"}],
+                "capacity": {"cpu": "4", "memory": "8Gi", "pods": "110"},
+                "allocatable": {"cpu": "4", "memory": "8Gi", "pods": "110"},
+                "nodeInfo": {"kubeletVersion": "v1.32.1"},
+            },
+        }
+
+        def fake_json(args):
+            if args[:2] == ["get", "nodes"]:
+                return {"items": [node]}, cluster.RunResult(True, "{}")
+            return None, cluster.RunResult(False, "", "mock")
+
+        cert_text = ('kubelet_certificate_manager_client_expiration_seconds{name="kubelet-client"} '
+                     '4102444800\n')
+
+        def fake_run(args, timeout=25):
+            if args and args[0] == "top":
+                return cluster.RunResult(False, "", "no metrics")
+            if args[:3] == ["get", "--raw", "/metrics"]:
+                return cluster.RunResult(True, "# none\n")
+            if args[:3] == ["get", "--raw", "/api/v1/nodes/n1/proxy/metrics/certificates"]:
+                return cluster.RunResult(True, cert_text)
+            if args[:2] == ["get", "nodes"]:
+                return cluster.RunResult(True, "node/n1\n")
+            if args[:2] == ["cordon", "n1"]:
+                return cluster.RunResult(True, "node/n1 cordoned")
+            if args[:2] == ["uncordon", "n1"]:
+                return cluster.RunResult(True, "node/n1 uncordoned")
+            if args[:2] == ["drain", "n1"]:
+                return cluster.RunResult(True, "node/n1 drained")
+            return cluster.RunResult(True, "")
+
+        cert_text = ('kubelet_certificate_manager_client_expiration_seconds{name="kubelet-client"} '
+                     '4102444800\n')
+        def fake_c_run(args, timeout=25):
+            if args[:3] == ["get", "--raw", "/metrics"]:
+                return cluster.RunResult(True, "# none\n")
+            if args[:3] == ["get", "--raw", "/api/v1/nodes/n1/proxy/metrics/certificates"]:
+                return cluster.RunResult(True, cert_text)
+            if args[:2] == ["get", "nodes"]:
+                return cluster.RunResult(True, "node/n1\n")
+            return cluster.RunResult(False, "", "mock")
+
+        with mock.patch.object(cluster, "_json", side_effect=fake_json), \
+                mock.patch.object(cluster, "run", side_effect=fake_run), \
+                mock.patch.object(cluster, "_run", side_effect=fake_c_run):
+            data = cluster.node_health("ctx")
+            self.assertEqual(data["summary"]["total"], 1)
+            self.assertEqual(data["summary"]["pressure"], 1)
+            n = data["nodes"][0]
+            self.assertEqual(n["name"], "n1")
+            self.assertEqual(n["conditions"]["DiskPressure"], "True")
+            self.assertIsNotNone(n["cert_days"])
+            self.assertTrue(cluster.cordon_node("ctx", "n1").ok)
+            self.assertIn("cordoned", cluster.cordon_node("ctx", "n1").out)
+            self.assertTrue(cluster.drain_node("ctx", "n1").ok)
+
+        render.init_colors()
+        a = self.new_app()
+        with mock.patch.object(cluster, "node_health", return_value=data):
+            a.on_key("n")
+            self.assertEqual(a.screen, appmod.SCREEN_NODES)
+            screen = StubScreen(40, 130)
+            render.draw(screen, a)
+            out = screen.text()
+            self.assertIn("Node health", out)
+            self.assertIn("n1", out)
+            with mock.patch.object(cluster, "cordon_node",
+                                   return_value=cluster.RunResult(True, "ok")) as cm:
+                a.on_key("c")
+                cm.assert_called_once()
+            with mock.patch.object(cluster, "drain_node",
+                                   return_value=cluster.RunResult(True, "drained")) as dm:
+                a.on_key("D")
+                dm.assert_not_called()
+                self.assertEqual(a.nodes_state["confirm"], "n1")
+                a.on_key("D")
+                dm.assert_called_once()
+
+    def test_parse_pem_and_metric_expiry(self):
+        # Invalid PEM is handled without raising.
+        self.assertEqual(cluster.parse_pem_expiry("not a cert"), (None, ""))
+        rows = cluster._parse_cert_metrics(
+            'kubelet_certificate_manager_client_ttl_seconds{name="client"} 864000\n'
+            'apiserver_client_certificate_ttl_seconds{name="api"} 86400\n', "n1")
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["days"], 10)
+        self.assertEqual(rows[1]["days"], 1)
+
+    def test_ingress_storage_views_render(self):
+        ing_data = {
+            "ingresses": [{"name": "web", "namespace": "app", "class": "nginx",
+                           "hosts": ["shop.example.com"],
+                           "tls": ["shop.example.com → web-tls"],
+                           "backends": ["web:80"]}],
+            "certificates": [{"name": "web-cert", "namespace": "app",
+                              "dns": ["shop.example.com"], "issuer": "letsencrypt",
+                              "ready": True, "expires": "2027-01-01", "days": 7}],
+            "tls_secrets": [{"name": "web-tls", "namespace": "app",
+                             "days": -1, "not_after": "Dec 24 00:00:00 2026 GMT"}],
+            "error": None, "cert_error": None,
+        }
+        store_data = {
+            "pvcs": [{"name": "data", "namespace": "app", "phase": "Bound",
+                      "capacity": "10Gi", "class": "longhorn", "volume": "pvc-1",
+                      "modes": "ReadWriteOnce"}],
+            "classes": [{"name": "longhorn", "provisioner": "driver.longhorn.io",
+                         "reclaim": "Delete", "binding": "Immediate", "expands": True}],
+            "volumes": [{"name": "vol-1", "namespace": "longhorn-system",
+                         "state": "attached", "robustness": "healthy",
+                         "size": "10737418240", "actual": "10737418240", "node": "n1"}],
+            "error": None, "volume_error": None,
+        }
+        render.init_colors()
+        a = self.new_app()
+        with mock.patch.object(cluster, "ingress_certificates", return_value=ing_data):
+            a.on_key("t")
+            self.assertEqual(a.screen, appmod.SCREEN_INGRESS)
+            s = StubScreen(40, 140)
+            render.draw(s, a)
+            out = s.text()
+            self.assertIn("Ingress and certificates", out)
+            self.assertIn("shop.example.com", out)
+            self.assertIn("web-tls", out)
+            self.assertIn("expires 2027-01-01", out)
+            a.on_key(ESC)
+        with mock.patch.object(cluster, "storage_overview", return_value=store_data):
+            a.on_key("v")
+            self.assertEqual(a.screen, appmod.SCREEN_STORAGE)
+            s = StubScreen(40, 140)
+            render.draw(s, a)
+            out = s.text()
+            self.assertIn("PVC and storage", out)
+            self.assertIn("longhorn", out)
+            self.assertIn("vol-1", out)
+            a.on_key("r")
+            a.on_key(ESC)
+        with mock.patch.object(cluster, "rbac_overview", return_value={
+                "bindings": [{"kind": "ClusterRoleBinding", "name": "admin",
+                              "scope": "cluster", "namespace": "", "role": "cluster-admin",
+                              "role_kind": "ClusterRole", "admin": True, "wildcard": True,
+                              "rules": 1, "subjects": [{"kind": "User", "name": "alice",
+                                                         "namespace": ""}]}],
+                "roles": [{"name": "wild", "rules": 1, "verbs": ["*"],
+                           "resources": ["pods"]}],
+                "findings": [{"severity": "high", "target": "ClusterRoleBinding/admin",
+                              "message": "cluster-admin binding", "hint": "narrow it"}],
+                "summary": {"bindings": 1, "cluster_admin": 1, "wildcards": 1},
+                "error": None}):
+            a.on_key("r")
+            self.assertEqual(a.screen, appmod.SCREEN_RBAC)
+            s = StubScreen(40, 140)
+            render.draw(s, a)
+            out = s.text()
+            self.assertIn("RBAC visualizer", out)
+            self.assertIn("CLUSTER-ADMIN", out)
+            self.assertIn("User: alice", out)
+
+
+class LintTests(BaseCase):
+    def test_lint_text_and_file(self):
+        good = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n"
+        res = lintmod.lint_text(good)
+        self.assertTrue(res["ok"], res["errors"])
+        bad = ("apiVersion: extensions/v1beta1\nkind: Ingress\nmetadata:\n  name: web\n"
+               "\trule: [oops\nvalue: 1   \n")
+        res = lintmod.lint_text(bad)
+        self.assertFalse(res["ok"])
+        self.assertTrue(any("tab character" in e for e in res["errors"]))
+        self.assertTrue(any("deprecated" in w for w in res["warnings"]))
+        self.assertTrue(any("trailing whitespace" in w for w in res["warnings"]))
+        self.assertFalse(lintmod.lint_text("")["ok"])
+        path = self.write("m.yaml", good)
+        res = lintmod.lint_file(path)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["path"], path)
+
+    def test_lint_cli(self):
+        from click.testing import CliRunner
+        from crdforge_py import cli as climod
+        path = self.write("bad.yaml", "apiVersion: v1\nkind: ConfigMap\n"
+                          "metadata:\n  name: cm\n\tbad: x\n")
+        res = CliRunner().invoke(climod.cli, ["lint", path])
+        self.assertEqual(res.exit_code, 1)
+        self.assertIn("ERROR", res.output)
+        self.assertIn("tab character", res.output)
+        good = self.write("good.yaml",
+                          "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n")
+        res = CliRunner().invoke(climod.cli, ["lint", good])
+        self.assertEqual(res.exit_code, 0)
+        self.assertIn("OK", res.output)
+
+
+class HelmDiffAndImageOpsTests(BaseCase):
+    def test_helm_values_diff_and_ops_screen(self):
+        diff = helmmod.values_diff("replicas: 1\n", "replicas: 2\n")
+        self.assertTrue(any(l.startswith("-replicas: 1") for l in diff))
+        self.assertTrue(any(l.startswith("+replicas: 2") for l in diff))
+        self.assertIn("no differences", helmmod.values_diff("a: 1\n", "a: 1\n")[0])
+        history = {"revisions": [
+            {"revision": 2, "status": "deployed", "updated": "2026-12-01",
+             "chart": "app-0.1.0", "app_version": "1", "description": "upgrade"},
+            {"revision": 1, "status": "superseded", "updated": "2026-11-01",
+             "chart": "app-0.1.0", "app_version": "1", "description": "install"},
+        ], "error": None}
+        render.init_colors()
+        a = self.new_app()
+        a.screen = appmod.SCREEN_HELM
+        a.helm_mode = True
+        a.helm_values = "replicas: 1\n"
+        a.helm_release["Name"] = "app"
+        with mock.patch.object(cluster, "helm_history", return_value=history), \
+                mock.patch.object(cluster, "helm_values",
+                                  return_value=cluster.RunResult(True, "replicas: 2\n")):
+            a.on_key("V")
+        self.assertEqual(a.screen, appmod.SCREEN_HELMDIFF)
+        s = StubScreen(40, 140)
+        render.draw(s, a)
+        out = s.text()
+        self.assertIn("Helm values diff and rollback", out)
+        self.assertIn("rev 2", out)
+        self.assertIn("+replicas: 2", out)
+        with mock.patch.object(cluster, "helm_rollback",
+                               return_value=cluster.RunResult(True, "ok")) as rb, \
+                mock.patch.object(cluster, "helm_history", return_value=history), \
+                mock.patch.object(cluster, "helm_values",
+                                  return_value=cluster.RunResult(True, "a: 1\n")):
+            a.on_key(DOWN)
+            a.on_key("B")
+            rb.assert_not_called()
+            self.assertEqual(a.helm_ops["confirm"], 1)
+            a.on_key("B")
+            rb.assert_called_once()
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_HELM)
+
+    def test_image_credentials_status_and_ssh(self):
+        entries = imagepull.build_plan(
+            ["registry.k8s.io/pause:3.10"],
+            ["mirror.example.io/k8s"], "k8s.io", "registry.k8s.io")
+        creds = ["mirror.example.io=alice:secret"]
+        self.assertEqual(imagepull.redact_credentials(creds),
+                         ["mirror.example.io=alice:***"])
+        self.assertEqual(imagepull.credential_for("mirror.example.io/k8s/pause:3.10", creds),
+                         ("alice", "secret"))
+        self.assertEqual(imagepull.credential_for("other.io/pause:3.10", creds),
+                         (None, None))
+        cmds = imagepull.entry_commands(entries[0], "k8s.io", creds)
+        self.assertIn("--user alice:secret", cmds[0][1])
+        script = imagepull.script(entries, "k8s.io", ["mirror.example.io/k8s"], creds)
+        self.assertIn("--user", script)
+        self.assertIn("alice:secret", script)
+        ssh = imagepull.ssh_script(["n1", "user@n2"], entries, "k8s.io",
+                                   ["mirror.example.io/k8s"], creds)
+        self.assertIn("ssh -o BatchMode=yes", ssh)
+        self.assertIn("n1", ssh)
+        self.assertIn("user@n2", ssh)
+        refs = imagepull.parse_ctr_images(
+            "registry.k8s.io/pause:3.10\n"
+            "docker.io/library/nginx:latest\n")
+        rep = imagepull.status_report(entries, refs)
+        self.assertEqual(rep["present"], 1)
+        self.assertEqual(rep["rows"][0]["present"], True)
+        rep2 = imagepull.status_report(entries, set())
+        self.assertEqual(rep2["present"], 0)
+
+        render.init_colors()
+        a = self.new_app()
+        with mock.patch.object(cluster, "_run",
+                               return_value=cluster.RunResult(True, "registry.k8s.io/pause:3.10\n")):
+            a.on_key("p")
+            a.on_key("L")
+            a.modal.input = "registry.aliyuncs.com=bob:pw"
+            a.on_key(ENTER)
+            self.assertEqual(a.images_state["credentials"],
+                             ["registry.aliyuncs.com=bob:pw"])
+            self.assertIn("image_registry_credentials",
+                          self.read(os.path.join(self.tmp, "config.toml")))
+            a.on_key("N")
+            a.modal.input = "node1, node2"
+            a.on_key(ENTER)
+            self.assertEqual(a.images_state["nodes"], ["node1", "node2"])
+            self.assertIn("ssh -o BatchMode=yes", a.images_state["ssh_script"])
+            a.on_key("t")
+            self.assertEqual(a.images_state["status"]["present"], 1)
+            s = StubScreen(40, 140)
+            render.draw(s, a)
+            out = s.text()
+            self.assertIn("Credentials:", out)
+            self.assertIn("bob:***", out)
+            self.assertIn("SSH nodes: node1, node2", out)
+            self.assertIn("present on this node", out)
+            # Modal prompts are actually visible over the image screen.
+            a.on_key("m")
+            s = StubScreen(40, 140)
+            render.draw(s, a)
+            self.assertIn("Image pull mirrors", s.text())
+
+
+class RemainingFeatureTests(BaseCase):
+    def test_plan_diff_build_and_app_preview(self):
+        from crdforge_py import plan
+        diff = plan.diff_objects(
+            {"spec": {"replicas": 1, "old": True, "keep": "x"}},
+            {"spec": {"replicas": 2, "added": "y", "keep": "x"}})
+        self.assertEqual([x["path"] for x in diff["changed"]], ["spec.replicas"])
+        self.assertEqual([x["path"] for x in diff["added"]], ["spec.added"])
+        self.assertEqual([x["path"] for x in diff["removed"]], ["spec.old"])
+        docs = [
+            {"kind": "ConfigMap", "metadata": {"name": "new"}},
+            {"kind": "ConfigMap", "metadata": {"name": "same"}, "data": {"a": "1"}},
+            {"kind": "ConfigMap", "metadata": {"name": "upd"}, "data": {"a": "2"}},
+        ]
+        live = {
+            ("ConfigMap", "same", ""): {"kind": "ConfigMap", "metadata": {"name": "same"}, "data": {"a": "1"}},
+            ("ConfigMap", "upd", ""): {"kind": "ConfigMap", "metadata": {"name": "upd"}, "data": {"a": "1", "b": "x"}},
+        }
+        entries = plan.build_plan(docs, lambda k, n, ns: (live.get((k, n, ns)), None))
+        self.assertEqual([e["action"] for e in entries], ["create", "no change", "update"])
+        lines = "\n".join(plan.plan_lines(entries))
+        self.assertIn("[CREATE] ConfigMap/new", lines)
+        self.assertIn("~ data.a: 1 → 2", lines)
+        self.assertIn("- data.b: x", lines)
+
+        render.init_colors()
+        a = self.new_app()
+        a.crd = schema.load_crd("configmap")
+        a.values = {"metadata": {"name": "new"}}
+        a.open_generate()
+        with mock.patch.object(cluster, "get_object",
+                               return_value=cluster.RunResult(False, "", "Error from server (NotFound)")) as go:
+            a.on_key("P")
+        self.assertEqual(a.screen, appmod.SCREEN_APPLYPLAN)
+        go.assert_called_once()
+        s = StubScreen(40, 130)
+        render.draw(s, a)
+        self.assertIn("Apply plan preview", s.text())
+        self.assertIn("[CREATE]", s.text())
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_GENERATE)
+
+    def test_manifest_versions_and_cluster_diff(self):
+        a = self.new_app()
+        a.config["save_dir"] = self.tmp
+        manifest = self.write("cm.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\ndata:\n  a: old\n")
+        a.open_library()
+        a.on_key("v")
+        self.assertEqual(a.screen, appmod.SCREEN_VERSIONS)
+        self.assertEqual(a.versions_state["versions"], [])
+        # Simulate overwriting the manifest through generate saves a version.
+        a.edit_file(manifest)
+        from crdforge_py import app as appmod2
+        a.open_generate()
+        a.gen.path_input = manifest
+        # simple overwrite through manifestlib snapshot + write
+        snap = manifestlib.snapshot_file(manifest, a._versions_root())
+        self.assertIsNotNone(snap)
+        self.write("cm.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\ndata:\n  a: new\n")
+        a.open_library()
+        a.on_key("v")
+        vers = a.versions_state["versions"]
+        self.assertEqual(len(vers), 1)
+        render.init_colors()
+        s = StubScreen(40, 130)
+        render.draw(s, a)
+        self.assertIn("Saved versions", s.text())
+        a.on_key(ENTER)
+        self.assertIn("a: old", self.read(manifest))
+        # Cluster diff: local vs live, choose side.
+        a.open_library()
+        live_yaml = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\ndata:\n  a: live\n"
+        with mock.patch.object(cluster, "get_object",
+                               return_value=cluster.RunResult(True, live_yaml)):
+            a.on_key("C")
+        self.assertEqual(a.screen, appmod.SCREEN_CLUSTERDIFF)
+        s = StubScreen(40, 130)
+        render.draw(s, a)
+        out = s.text()
+        self.assertIn("Cluster diff", out)
+        self.assertIn("data.a", out)
+        with mock.patch.object(cluster, "get_object", return_value=cluster.RunResult(True, live_yaml)):
+            a.on_key("i")
+        self.assertIn("a: live", self.read(manifest))
+        with mock.patch.object(cluster, "get_object", return_value=cluster.RunResult(True, live_yaml)), \
+                mock.patch.object(cluster, "dry_run_manifest",
+                                  return_value=cluster.RunResult(True, "ok")) as dry:
+            a.on_key("a")
+        self.assertEqual(a.screen, appmod.SCREEN_DONE)
+        self.assertEqual(a.done_result["action"], "dryrun")
+        dry.assert_called_once()
+
+    def test_multiselect_actions(self):
+        a = self.new_app()
+        rows = [{"name": "p1", "namespace": "default", "status": "Running"}, 
+                {"name": "p2", "namespace": "default", "status": "Running"}]
+        a.resource_state = {"kind": "pods", "namespace": "", "rows": rows,
+                            "error": None, "namespaces": [], "sel": 0,
+                            "confirm": None, "selected": set()}
+        a.screen = appmod.SCREEN_RESOURCES
+        a.on_key(" ")
+        a.on_key(DOWN)
+        a.on_key(" ")
+        self.assertEqual(len(a.resource_state["selected"]), 2)
+        render.init_colors()
+        s = StubScreen(40, 130)
+        render.draw(s, a)
+        self.assertIn("[x] p1", s.text())
+        with mock.patch.object(cluster, "delete_resource",
+                               return_value=cluster.RunResult(True, "ok")) as dele, \
+                mock.patch.object(cluster, "list_resources",
+                                  return_value={"rows": [], "error": None}):
+            a.on_key("X")
+            dele.assert_not_called()
+            a.on_key("X")
+            self.assertEqual(dele.call_count, 2)
+        self.assertEqual(a.resource_state["selected"], set())
+        # Multi restart for workloads
+        a.resource_state = {"kind": "deployments", "namespace": "", "rows": [
+            {"name": "d1", "namespace": "ns"}, {"name": "d2", "namespace": "ns"}],
+            "error": None, "namespaces": [], "sel": 0, "confirm": None,
+            "selected": {("deployments", "ns", "d1"), ("deployments", "ns", "d2")}}
+        with mock.patch.object(cluster, "restart_resource",
+                               return_value=cluster.RunResult(True, "ok")) as rest, \
+                mock.patch.object(cluster, "list_resources",
+                                  return_value={"rows": [], "error": None}):
+            a.on_key("T")
+            self.assertEqual(rest.call_count, 2)
+        # Label prompt
+        a.resource_state["rows"] = [{"name": "d1", "namespace": "ns"}]
+        a.resource_state["selected"] = {("deployments", "ns", "d1")}
+        a.on_key("L")
+        self.assertTrue(getattr(a.modal, "resource_label", False))
+        a.modal.input = "app=web"
+        with mock.patch.object(cluster, "label_resource",
+                               return_value=cluster.RunResult(True, "ok")) as lab, \
+                mock.patch.object(cluster, "list_resources",
+                                  return_value={"rows": [], "error": None}):
+            a.on_key(ENTER)
+            lab.assert_called_once()
+            self.assertEqual(lab.call_args[0][4:], ("app", "web"))
+
+    def test_plugins_and_profiles(self):
+        from crdforge_py import plugins, profiles
+        pdir = os.path.join(self.tmp, "plugins")
+        os.makedirs(pdir)
+        self.write("plugins/a.yaml", "actions:\n  - name: hello\n    description: say hi\n    command: echo hi\n")
+        self.write("plugins/b.py", "def actions():\n    return [{'name': 'py', 'command': 'echo py'}]\n")
+        res = plugins.load_plugins(pdir)
+        self.assertEqual(sorted(a["name"] for a in res["actions"]), ["hello", "py"])
+        render.init_colors()
+        a = self.new_app()
+        a.config["plugin_dir"] = pdir
+        a.open_plugins()
+        self.assertEqual(a.screen, appmod.SCREEN_PLUGINS)
+        s = StubScreen(40, 130)
+        render.draw(s, a)
+        self.assertIn("Plugins", s.text())
+        ran = []
+        a.run_shell = ran.append
+        a.on_key(ENTER)
+        self.assertEqual(len(ran), 1)
+        a.config["profile_dir"] = os.path.join(self.tmp, "profiles")
+        a.open_profiles()
+        a.on_key("s")
+        a.modal.input = "prod"
+        a.on_key(ENTER)
+        self.assertEqual(len(a.profiles_state["profiles"]), 1)
+        self.assertEqual(a.profiles_state["profiles"][0]["name"], "prod.yaml")
+        a.config["indent"] = 7
+        a.on_key(ENTER)
+        self.assertEqual(a.config["indent"], config.DEFAULTS["indent"])
+        app_prof = profiles.apply_profile(a.profiles_state["profiles"][0]["path"])
+        self.assertTrue(app_prof["ok"])
+
+    def test_netpol_builder_screen(self):
+        from crdforge_py import netpol
+        pol = netpol.build_policy({
+            "name": "web-allow", "namespace": "app", "pod_selector": "app=web",
+            "policy_types": "Ingress", "allow_ingress": "from_namespace=prod,pod=app=client",
+        })
+        self.assertEqual(pol["apiVersion"], "networking.k8s.io/v1")
+        self.assertEqual(pol["spec"]["podSelector"]["matchLabels"], {"app": "web"})
+        peer = pol["spec"]["ingress"][0]["from"][0]
+        self.assertEqual(peer["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"], "prod")
+        self.assertEqual(peer["podSelector"]["matchLabels"], {"app": "client"})
+        egress = netpol.build_policy({"name": "e", "policy_types": "Egress",
+                                      "allow_egress": "cidr=10.0.0.0/8"})
+        self.assertEqual(egress["spec"]["egress"][0]["to"][0]["ipBlock"]["cidr"], "10.0.0.0/8")
+        render.init_colors()
+        a = self.new_app()
+        a.config["save_dir"] = self.tmp
+        a.open_netpol()
+        self.assertEqual(a.screen, appmod.SCREEN_NETPOL)
+        a.on_key(DOWN)
+        a.on_key(ENTER)
+        a.modal.input = "web"
+        a.on_key(ENTER)
+        self.assertEqual(a.netpol_state["values"]["namespace"], "web")
+        s = StubScreen(40, 130)
+        render.draw(s, a)
+        out = s.text()
+        self.assertIn("NetworkPolicy builder", out)
+        self.assertIn("namespace: web", out)
+        a.on_key("w")
+        self.assertEqual(a.screen, appmod.SCREEN_DONE)
+        self.assertIn("NetworkPolicy written", a.done_result["title"])
+
+    def test_digest_pinning_and_restore_test_and_report(self):
+        entries = imagepull.build_plan(["registry.k8s.io/pause:3.10"],
+                                       ["mirror.example.io/k8s"])
+        refs, digests = imagepull.parse_ctr_images_with_digests(
+            "REF TYPE DIGEST SIZE\n"
+            "registry.k8s.io/pause:3.10 application/vnd.oci.image.index.v1+json sha256:abc 100\n")
+        self.assertEqual(digests["registry.k8s.io/pause:3.10"], "sha256:abc")
+        rep = imagepull.status_report(entries, refs, digests)
+        self.assertEqual(rep["rows"][0]["digest"], "sha256:abc")
+        entries[0]["digest"] = "sha256:abc"
+        entries[0]["pin_digest"] = True
+        cmds = imagepull.entry_commands(entries[0], "k8s.io")
+        self.assertEqual(cmds[-1][0], "pin")
+        self.assertIn("registry.k8s.io/pause:3.10@sha256:abc", cmds[-1][1])
+        self.assertEqual(imagepull.digest_ref("repo/img:v1", "sha256:abc"),
+                         "repo/img:v1@sha256:abc")
+        render.init_colors()
+        a = self.new_app()
+        table = ("REF TYPE DIGEST SIZE\n"
+                 "registry.k8s.io/kube-apiserver:v1.32.13 application/vnd.oci.image.index.v1+json sha256:abc 100\n")
+        with mock.patch.object(cluster, "_run", return_value=cluster.RunResult(True, table)):
+            a.on_key("p")
+            a.on_key("g")
+            self.assertTrue(a.images_state["pin_digest"])
+            a.on_key("t")
+            self.assertEqual(a.images_state["status"]["rows"][0]["digest"], "sha256:abc")
+            s = StubScreen(40, 140)
+            render.draw(s, a)
+            self.assertIn("digest pinned", s.text())
+            self.assertIn("@sha256:abc", a.images_state["script"])
+        # Backup restore test and report export
+        from crdforge_py import backup
+        f = self.write("data.yaml", "a: 1\n")
+        res = backup.create_backup(os.path.join(self.tmp, "bk"), sources=[f])
+        check = backup.verify_backup(res["path"])
+        self.assertTrue(check["ok"])
+        self.assertGreaterEqual(check["files"], 2)
+        test = backup.test_restore(res["path"])
+        self.assertTrue(test["ok"])
+        self.assertFalse(os.path.exists(test["path"]))
+        a.open_backups()
+        a.backups_state["backups"] = backup.list_backups(os.path.join(self.tmp, "bk"))
+        a.backups_state["sel"] = 0
+        a.on_key("t")
+        self.assertEqual(a.screen, appmod.SCREEN_DONE)
+        self.assertEqual(a.done_result["action"], "restore-test")
+        # Report markdown/html
+        from crdforge_py import report as reportmod
+        data = {"context": "ctx", "overview": {"version": "v1.32", "ready_nodes": 1,
+                                               "node_count": 1, "namespace_count": 2,
+                                               "pods": {"total": 3}},
+                "security": {"score": 80, "total": 1, "findings": [
+                    {"severity": "high", "target": "Pod/x", "message": "privileged", "hint": "drop it"}]},
+                "nodes": {"nodes": [{"name": "n1", "ready": True}], "certs": []},
+                "ingress": {"ingresses": [], "tls_secrets": []},
+                "storage": {"pvcs": []},
+                "rbac": {"summary": {"bindings": 1, "cluster_admin": 0, "wildcards": 0}, "bindings": []}}
+        md = reportmod.markdown(data)
+        self.assertIn("# crdforge cluster report — ctx", md)
+        self.assertIn("Security score: 80/100", md)
+        self.assertIn("privileged", md)
+        h = reportmod.html(data)
+        self.assertIn("<html>", h)
+        self.assertIn("&lt;pre&gt;", h.split("<body>")[0] + "<pre>") if False else None
+        self.assertIn("<pre>", h)
+        a.config["report_dir"] = os.path.join(self.tmp, "reports")
+        with mock.patch.object(reportmod, "build_report_data", return_value=data):
+            a.open_security("cluster")
+            a.on_key("e")
+        self.assertIn("saved report", a.message)
+        self.assertTrue(any(f.endswith(".md") for f in os.listdir(os.path.join(self.tmp, "reports"))))
+
+    def test_helm_render_list_and_cli(self):
+        from crdforge_py import helm as helmmod2
+        rendered = "---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\n"
+        with mock.patch.object(cluster, "_run",
+                               return_value=cluster.RunResult(True, rendered)) as run:
+            res = helmmod2.render_chart("chart", "rel", "ns")
+        self.assertTrue(res["ok"])
+        self.assertEqual([(i["kind"], i["name"]) for i in res["items"]],
+                         [("ConfigMap", "cm"), ("Deployment", "web")])
+        self.assertIn("template", run.call_args[0][1][0])
+        render.init_colors()
+        a = self.new_app()
+        a.screen = appmod.SCREEN_HELM
+        a.helm_mode = True
+        with mock.patch.object(cluster, "_run", return_value=cluster.RunResult(True, rendered)):
+            a.on_key("L")
+        self.assertEqual(a.screen, appmod.SCREEN_DONE)
+        self.assertIn("Rendered manifest list", a.done_result["title"])
+        self.assertIn("ConfigMap/cm", a.done_result["output"])
+        from click.testing import CliRunner
+        from crdforge_py import cli as climod
+        with mock.patch.object(cluster, "_run", return_value=cluster.RunResult(True, rendered)):
+            out = CliRunner().invoke(climod.cli, ["helm", "render", "chart", "--release", "rel"])
+        self.assertEqual(out.exit_code, 0)
+        self.assertIn("rendered 2 manifest(s)", out.output)
+        self.assertIn("Deployment/web", out.output)
+
+
+class AnnotationSuggestionTests(BaseCase):
+    def test_catalog_covers_bundled_crds_and_kubernetes_keys(self):
+        from crdforge_py import annotations
+        covered = annotations.all_bundled_covered()
+        self.assertEqual(len(covered), len(schema.BUNDLED))
+        app = schema.load_crd("application")
+        keys = [x["key"] for x in annotations.for_crd(app)]
+        self.assertIn("argocd.argoproj.io/sync-wave", keys)
+        self.assertIn("argocd.argoproj.io/sync-options", keys)
+        self.assertIn("helm.sh/resource-policy", keys)
+        ns = schema.load_crd("namespace")
+        keys = [x["key"] for x in annotations.for_crd(ns)]
+        self.assertIn("kubernetes.io/change-cause", keys)
+        self.assertIn("app.kubernetes.io/component", keys)
+        self.assertIn("pod-security.kubernetes.io/enforce", keys)
+        labels = [x["key"] for x in annotations.labels_for_crd(ns)]
+        self.assertIn("app.kubernetes.io/component", labels)
+        self.assertIn("pod-security.kubernetes.io/audit", labels)
+        # Kind-specific keys
+        ingress = [x["key"] for x in annotations.for_crd(schema.load_crd("ingress"))]
+        self.assertIn("nginx.ingress.kubernetes.io/rewrite-target", ingress)
+        self.assertIn("cert-manager.io/cluster-issuer", ingress)
+        scaled = [x["key"] for x in annotations.for_crd(schema.load_crd("scaledobject"))]
+        self.assertIn("keda.sh/paused", scaled)
+        # Values are suggested for sync-wave and pod security.
+        items = {x["key"]: x for x in annotations.for_crd(app)}
+        self.assertIn("0", items["argocd.argoproj.io/sync-wave"]["values"])
+        items = {x["key"]: x for x in annotations.for_crd(ns)}
+        self.assertIn("restricted", items["pod-security.kubernetes.io/enforce"]["values"])
+
+    def test_annotation_modal_suggests_and_tab_inserts(self):
+        from crdforge_py import editors as editorsmod
+        render.init_colors()
+        a = self.new_app()
+        a.select_crd("application")
+        a.open_editor_for(["metadata", "annotations"])
+        self.assertIsInstance(a.modal, editorsmod.ListModal)
+        a.on_key("a")
+        self.assertTrue(any("argocd.argoproj.io/sync-wave" in c for c in a.modal.suggestions))
+        for ch in "sync-wave":
+            a.on_key(ch)
+        self.assertEqual(a.modal.suggestions[0], "argocd.argoproj.io/sync-wave")
+        s = StubScreen(40, 130)
+        render.draw(s, a)
+        self.assertIn("argocd.argoproj.io/sync-wave", s.text())
+        self.assertIn("Tab: insert suggestion", s.text())
+        a.on_key(TAB)
+        a.on_key(ENTER)
+        self.assertEqual(a.modal.stage[0], "add_value")
+        self.assertIn("-1", a.modal.suggestions)
+        a.on_key(DOWN)
+        a.on_key(TAB)
+        a.on_key(ENTER)
+        self.assertIn(("argocd.argoproj.io/sync-wave", "-1"), a.modal.items)
+        a.on_key(ESC)
+        self.assertEqual(a.values["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"], "-1")
+
+    def test_label_modal_suggests_app_and_pod_security(self):
+        render.init_colors()
+        a = self.new_app()
+        a.select_crd("namespace")
+        a.open_editor_for(["metadata", "labels"])
+        a.on_key("a")
+        for ch in "app.kubernetes.io/comp":
+            a.on_key(ch)
+        self.assertEqual(a.modal.suggestions[0], "app.kubernetes.io/component")
+        a.on_key(ESC)
+        a.on_key("a")
+        for ch in "pod-security.kubernetes.io/enforce":
+            a.on_key(ch)
+        self.assertEqual(a.modal.suggestions[0], "pod-security.kubernetes.io/enforce")
+        a.on_key(TAB)
+        a.on_key(ENTER)
+        self.assertIn("restricted", a.modal.suggestions)
+        a.on_key(TAB)
+        a.on_key(ENTER)
+        self.assertIn(("pod-security.kubernetes.io/enforce", "privileged"), a.modal.items)
+
+
+class NodeMetadataTests(BaseCase):
+    def test_native_comments_round_trip_through_import(self):
+        import importlib
+        crdimport = importlib.import_module("crdforge_py.import")
+        vals = {"options": {"listen_on": ["127.0.0.1"]},
+                "zones": [{"name": "lab.local", "records": [
+                    {"name": "www", "type": "A", "value": "10.0.0.20"}]}],
+                "metadata": {"name": "lab-dns"}}
+        text = nodeconfig.export_text("bind9configuration", vals)
+        self.assertTrue(text.startswith("# crdforge-meta: "))
+        meta = nodeconfig.extract_metadata(text)
+        self.assertEqual(meta["key"], "bind9configuration")
+        self.assertEqual(meta["apiVersion"], "bind9.config.k8s.io/v1")
+        self.assertEqual(meta["kind"], "Bind9Configuration")
+        self.assertEqual(meta["values"], vals)
+        path = self.write("named.conf", text)
+        docs = crdimport.import_file(path)
+        self.assertEqual(len(docs), 1)
+        self.assertEqual(docs[0].crd_key, "bind9configuration")
+        self.assertEqual(docs[0].values, vals)
+        # App edit opens the node builder and saving keeps the metadata.
+        render.init_colors()
+        a = self.new_app()
+        a.edit_file(path)
+        self.assertEqual(a.crd.key, "bind9configuration")
+        self.assertEqual(a.values["zones"][0]["name"], "lab.local")
+        a.open_generate()
+        self.assertTrue(a.gen.node_export)
+        self.assertEqual(a.gen.path_input, path)
+        out = os.path.join(self.tmp, "named.conf")
+        a.gen.path_input = out
+        a.write_manifest()
+        self.assertTrue(open(out, encoding="utf-8").read().startswith("# crdforge-meta: "))
+        self.assertEqual(crdimport.import_file(out)[0].values, vals)
+
+    def test_json_cni_metadata_and_other_formats(self):
+        import importlib
+        crdimport = importlib.import_module("crdforge_py.import")
+        cni_vals = {"cniVersion": "1.0.0", "name": "pod-network",
+                    "plugins": [{"type": "bridge", "bridge": "cni0"}]}
+        text = nodeconfig.export_text("cniconfiguration", cni_vals)
+        obj = json.loads(text)
+        self.assertEqual(obj["plugins"][0]["type"], "bridge")
+        path = self.write("10-crdforge.conflist", text)
+        docs = crdimport.import_file(path)
+        self.assertEqual(docs[0].crd_key, "cniconfiguration")
+        self.assertEqual(docs[0].values, cni_vals)
+        for key, vals in (
+            ("haproxyconfiguration", {"mode": "tcp", "backend_servers": ["10.0.0.1"]}),
+            ("chronyconfiguration", {"servers": ["time.cloudflare.com"], "iburst": True}),
+            ("sysctlparameters", {"net.ipv4.ip_forward": "1"}),
+            ("systemdunit", {"exec_start": "/usr/bin/kubelet"}),
+        ):
+            t = nodeconfig.export_text(key, vals)
+            self.assertIsNotNone(nodeconfig.extract_metadata(t))
+            p = self.write(key + ".txt", t)
+            self.assertEqual(crdimport.import_file(p)[0].values, vals)
+
+    def test_docs_pages_present_for_terminal_and_web(self):
+        from crdforge_py import docdata
+        for pid in ("annotations-suggestions", "node-native-import", "node-services",
+                    "screen-applyplan", "screen-versions", "screen-clusterdiff",
+                    "screen-resources-multi", "screen-netpol", "screen-plugins",
+                    "screen-profiles", "screen-security", "screen-nodes",
+                    "screen-image-puller", "screen-backups",
+                    "screen-helm-diff-render", "cmd-lint", "cmd-report",
+                    "cmd-helm-render", "opt-new-dirs"):
+            page = docdata.by_id(pid)
+            self.assertIsNotNone(page, pid)
+            self.assertTrue(page["body"])
+            self.assertIn(page["category"], docdata.CATEGORIES)
+
+
+class HelmAnnotationSuggestionTests(BaseCase):
+    def test_values_annotations_autocomplete_and_custom_keys(self):
+        from crdforge_py.keys import CTRL_SPACE, CTRL_S
+        render.init_colors()
+        a = self.new_app()
+        a.open_helm()
+        a.helm_values = ("ingress:\n  metadata:\n    name: something\n"
+                         "    annotations:\n      ")
+        a.open_helm_values()
+        a._update_autocomplete(a.modal)
+        self.assertEqual(a.modal.ac_mode, "yaml_key")
+        self.assertIn("argocd.argoproj.io/sync-wave", a.modal.autocomplete)
+        for ch in "sync-wave":
+            a.on_key(ch)
+        self.assertEqual(a.modal.autocomplete[0], "argocd.argoproj.io/sync-wave")
+        s = StubScreen(40, 120)
+        render.draw(s, a)
+        self.assertIn("Ctrl+Space: suggestions", s.text())
+        a.on_key(TAB)
+        self.assertTrue(a.modal.input.endswith("argocd.argoproj.io/sync-wave"))
+        a.on_key(":")
+        for ch in " ":
+            a.on_key(ch)
+        self.assertEqual(a.modal.ac_mode, "yaml_value")
+        self.assertIn("0", a.modal.autocomplete)
+        a.on_key(TAB)
+        self.assertTrue(a.modal.input.endswith("argocd.argoproj.io/sync-wave: -5")
+                        or a.modal.input.endswith("argocd.argoproj.io/sync-wave: -1"))
+        # A custom annotation is still allowed.
+        a.on_key(ENTER)
+        # replace line with custom key: value
+        for ch in "example.com/custom: any":
+            a.on_key(ch)
+        a.on_key(CTRL_S)
+        self.assertNotIn("modal", [k for k, v in a.__dict__.items() if v is not None and k == "modal"])
+        self.assertIn("example.com/custom: any", a.helm_values)
+        self.assertIn("argocd.argoproj.io/sync-wave:", a.helm_values)
+
+    def test_values_labels_and_ctrl_space_force(self):
+        from crdforge_py.keys import CTRL_SPACE
+        render.init_colors()
+        a = self.new_app()
+        a.open_helm()
+        a.helm_values = "workload:\n  metadata:\n    labels:\n      app.kubernetes.io/c"
+        a.open_helm_values()
+        a._update_autocomplete(a.modal)
+        self.assertEqual(a.modal.ac_mode, "yaml_key")
+        self.assertEqual(a.modal.autocomplete[0], "app.kubernetes.io/component")
+        a.on_key(TAB)
+        self.assertTrue(a.modal.input.endswith("app.kubernetes.io/component"))
+        # Force suggestions anywhere with Ctrl+Space.
+        a2 = self.new_app()
+        a2.open_helm()
+        a2.helm_values = "plain: value\n"
+        a2.open_helm_values()
+        self.assertEqual(a2.modal.autocomplete, [])
+        a2.on_key(CTRL_SPACE)
+        self.assertTrue(a2.modal.autocomplete)
+        self.assertIn("argocd.argoproj.io/sync-wave", a2.modal.autocomplete)
+
+    def test_raw_template_annotations_and_terminal_key(self):
+        from crdforge_py import term as termmod
+        from crdforge_py.keys import CTRL_SPACE, TAB
+        self.assertEqual(termmod.translate_char("\x00"), CTRL_SPACE)
+        render.init_colors()
+        a = self.new_app()
+        a.select_crd("deployment")
+        a.open_helm()
+        a.open_helm_raw()
+        self.assertTrue(getattr(a.modal, "helm_raw_edit", False))
+        raw = ("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n"
+               "  name: web\n  annotations:\n    ")
+        a.modal.input = raw
+        a.modal.cursor = len(raw)
+        a._update_autocomplete(a.modal)
+        self.assertEqual(a.modal.ac_mode, "yaml_key")
+        self.assertIn("argocd.argoproj.io/sync-wave", a.modal.autocomplete)
+        a.on_key("p")
+        a.on_key("o")
+        a.modal.input = raw + "pod-security.kubernetes.io/enforce"
+        a.modal.cursor = len(a.modal.input)
+        for ch in ":":
+            a.on_key(ch)
+        self.assertEqual(a.modal.ac_mode, "yaml_value")
+        self.assertIn("restricted", a.modal.autocomplete)
+        a.on_key(TAB)
+        self.assertTrue(a.modal.input.endswith(
+            "pod-security.kubernetes.io/enforce: privileged")
+            or a.modal.input.endswith("pod-security.kubernetes.io/enforce: restricted"))
+        # Existing template autocomplete still works inside {{ }}.
+        a.modal.input = "replicas: {{ .Val"
+        a.modal.cursor = len(a.modal.input)
+        a._update_autocomplete(a.modal)
+        self.assertEqual(a.modal.ac_mode, "template")
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+

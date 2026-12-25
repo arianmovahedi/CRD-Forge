@@ -33,6 +33,14 @@ self-contained: the package, docs, and Docker files all live at the root.
 | [`clitools.py`](modules/clitools.md) | cilium, vault, cnpg, argo, longhornctl, velero, ctr, crictl, etcdctl, and helm builder specs |
 | [`cluster.py`](modules/cluster.md) | Live cluster helpers: contexts, dashboard, logs, resources, actions, events, port-forward, apply, diff |
 | [`nodeconfig.py`](modules/nodeconfig.md) | Native exports for node configuration builders |
+| [`security.py`](modules/security.md) | Manifest and cluster security checks |
+| [`lint.py`](modules/lint.md) | Offline YAML lint helper |
+| [`annotations.py`](modules/annotations.md) | Known annotations/labels and suggestions |
+| [`plan.py`](modules/plan.md) | Apply plan preview and object diff |
+| [`netpol.py`](modules/netpol.md) | NetworkPolicy builder |
+| [`plugins.py`](modules/plugins.md) | Local plugin actions |
+| [`profiles.py`](modules/profiles.md) | Shareable config profiles |
+| [`report.py`](modules/report.md) | Cluster report export |
 | [`secret.py`](modules/secret.md) | Secret base64 helper, type keys, decoded view |
 | [`manifestlib.py`](modules/manifestlib.md) | Saved manifest library helpers |
 | [`validate.py`](modules/validate.md) | Offline manifest schema check |

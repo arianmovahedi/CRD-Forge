@@ -17,7 +17,10 @@ from .app import (HIDDEN, HELP, HOVER, MENU_GROUPS, RENDER, SCREEN_BACKUPS,
                   SCREEN_DONE, SCREEN_EVENTS, SCREEN_GENERATE, SCREEN_HELM,
                   SCREEN_HISTORY, SCREEN_IMAGES, SCREEN_KEYS, SCREEN_KUBECTL,
                   SCREEN_LIBRARY, SCREEN_LOGS, SCREEN_MENU, SCREEN_RESOURCES,
-                  SCREEN_SECRET, path_str)
+                  SCREEN_SECRET, SCREEN_SECURITY, SCREEN_NODES, SCREEN_INGRESS,
+                  SCREEN_STORAGE, SCREEN_RBAC, SCREEN_HELMDIFF,
+                  SCREEN_APPLYPLAN, SCREEN_VERSIONS, SCREEN_CLUSTERDIFF,
+                  SCREEN_PLUGINS, SCREEN_PROFILES, SCREEN_NETPOL, path_str)
 from .editors import EnumModal, ListModal, TextModal, stage_label
 from .keys import (BACKSPACE, DELETE, DOWN, END, ENTER, ESC, HOME, LEFT,
                    PAGEDOWN, PAGEUP, RIGHT, TAB, UP)
@@ -30,7 +33,7 @@ from .schema import FieldKind, section_of, sections
 HINT_BROWSER = ("↑↓ move · Enter edit · g generate · o add doc · v view · "
                 "V secret view · M diagram · F1 keys · q quit")
 HINT_HELM = ("↑↓ move · Enter edit · H vals · C chart · R rel · t raw · "
-             "g write · A apply · M diagram · F1 keys · q quit")
+             "V diff/rollback · g write · A apply · M diagram · F1 keys · q quit")
 HINT_SEARCH = ("type to search (e.g. .spec.instances or instance) · Enter: next "
                "match · Esc: close")
 HINT_RENDER = ("↑↓/PgUp/PgDn scroll the render · Tab/Esc: back to the tree · "
@@ -410,6 +413,33 @@ def draw(stdscr, app):
         draw_keyhelp(stdscr, app)
     elif app.screen == SCREEN_IMAGES:
         draw_images(stdscr, app)
+        draw_modal(stdscr, app)
+    elif app.screen == SCREEN_SECURITY:
+        draw_security(stdscr, app)
+    elif app.screen == SCREEN_NODES:
+        draw_nodes(stdscr, app)
+    elif app.screen == SCREEN_INGRESS:
+        draw_ingress(stdscr, app)
+    elif app.screen == SCREEN_STORAGE:
+        draw_storage(stdscr, app)
+    elif app.screen == SCREEN_RBAC:
+        draw_rbac(stdscr, app)
+    elif app.screen == SCREEN_HELMDIFF:
+        draw_helmdiff(stdscr, app)
+    elif app.screen == SCREEN_APPLYPLAN:
+        draw_applyplan(stdscr, app)
+    elif app.screen == SCREEN_VERSIONS:
+        draw_versions(stdscr, app)
+    elif app.screen == SCREEN_CLUSTERDIFF:
+        draw_clusterdiff(stdscr, app)
+    elif app.screen == SCREEN_PLUGINS:
+        draw_plugins(stdscr, app)
+    elif app.screen == SCREEN_PROFILES:
+        draw_profiles(stdscr, app)
+        draw_modal(stdscr, app)
+    elif app.screen == SCREEN_NETPOL:
+        draw_netpol(stdscr, app)
+        draw_modal(stdscr, app)
 
 
 # ---- docs picker ----------------------------------------------------------
@@ -521,6 +551,10 @@ def draw_menu(stdscr, app):
                         "logs": "Logs", "contexts": "Contexts",
                         "history": "History", "backups": "Backups",
                         "diagram": "Diagram", "imagepull": "Image puller",
+                        "security": "Security", "nodes": "Node health",
+                        "ingress": "Ingress/certs", "storage": "Storage",
+                        "rbac": "RBAC", "netpol": "NetworkPolicy",
+                        "plugins": "Plugins", "profiles": "Profiles",
                     }.get(it[0], str(it[0])))
             blocks.append([
                 [(glabel, A("light_cyan", bold=True)),
@@ -647,6 +681,70 @@ def draw_menu(stdscr, app):
                 [("Image puller (mirrors)", A("light_cyan", bold=True))],
                 [("  pull kubeadm / metrics-server images from configured mirrors", A("dark_gray"))],
                 [("  and re-tag them as the original registry.k8s.io name (p)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "security":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Cluster security check", A("light_cyan", bold=True))],
+                [("  scan pods, services, certs, and RBAC for weak spots (k)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "nodes":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Node health, cordon, drain", A("light_cyan", bold=True))],
+                [("  node conditions, pressure, usage, cert expiry (n)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "ingress":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Ingress and certificates", A("light_cyan", bold=True))],
+                [("  hosts, TLS secrets, cert-manager certs, expiry (t)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "storage":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("PVC and storage", A("light_cyan", bold=True))],
+                [("  PVCs, StorageClasses, Longhorn volumes (v)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "rbac":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("RBAC visualizer", A("light_cyan", bold=True))],
+                [("  who can do what; flag cluster-admin and wildcards (r)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "netpol":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("NetworkPolicy builder", A("light_cyan", bold=True))],
+                [("  fill a small rule form and preview NetworkPolicy YAML (y)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "plugins":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Plugins", A("light_cyan", bold=True))],
+                [("  local YAML/JSON/Python actions from plugin_dir (u)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "profiles":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Shareable profiles", A("light_cyan", bold=True))],
+                [("  save and load config profiles from profile_dir (m)", A("dark_gray"))],
                 [("", 0)],
             ])
         elif e[0] == "helm":
@@ -1299,7 +1397,7 @@ def draw_library(stdscr, app):
     if st.get("confirm"):
         hint = f" press d again to delete {os.path.basename(st['confirm'])} · any other key cancels "
     else:
-        hint = ("↑↓ pick · Enter open · D diff · A apply · d del · F1 keys · Esc back")
+        hint = ("↑↓ · Enter open · D diff · C compare · v versions · A apply · d del · F1 · Esc")
     _draw_message_or_hint(stdscr, app, x, footer_y, w, hint)
 
 
@@ -1325,20 +1423,25 @@ def draw_resources(stdscr, app):
     avail = max(0, footer_y - top - 1)
     sel = max(0, st.get("sel", 0))
     start = _window(sel, len(rows), avail)
+    selected = st.get("selected") or set()
     for i in range(avail):
         idx = start + i
         if idx >= len(rows):
             break
         row = rows[idx]
-        label = (f"{row.get('name', ''):<34} {(row.get('namespace') or '-'):<16} "
+        mark = "[x] " if (kind, row.get("namespace") or "", row.get("name") or "") in selected else "[ ] "
+        label = (f"{mark}{row.get('name', ''):<30} {(row.get('namespace') or '-'):<16} "
                  f"{row.get('status', ''):<14} {row.get('detail', '')}")
         attr = A(rev=True) if idx == sel else 0
         draw_text(stdscr, top + 1 + i, x + 2, label, attr, max_x=x + w - 2)
     if st.get("confirm"):
-        hint = f" press d again to delete {st['confirm']} · any other key cancels "
+        if st.get("confirm") == "MULTI-DELETE":
+            hint = " press X again to delete all marked rows · any other key cancels "
+        else:
+            hint = f" press d again to delete {st['confirm']} · any other key cancels "
     else:
-        hint = ("↑↓ pick · Enter logs · d del · R restart · s scale · p forward · "
-                "k kind · n ns · F1 keys · Esc back")
+        hint = ("↑↓ · Space mark · X del marked · T restart marked · L label · Enter logs · "
+                "d del · R restart · s scale · p forward · k kind · n ns · F1 · Esc")
     _draw_message_or_hint(stdscr, app, x, footer_y, w, hint)
 
 
@@ -1577,10 +1680,22 @@ def draw_images(stdscr, app):
     if entries:
         sel = min(sel, len(entries) - 1)
     blocks = []
+    creds = imagepull.redact_credentials(st.get("credentials") or [])
+    nodes = st.get("nodes") or []
     mirror_txt = ", ".join(mirrors) if mirrors else "(none — press m or set image_mirrors in config.toml)"
+    status = st.get("status")
+    status_txt = "not checked (press t)"
+    if status:
+        status_txt = f"{status['present']} of {status['total']} present on this node"
+    elif st.get("status_error"):
+        status_txt = "error: " + str(st["status_error"])[:60]
     head_rows = [
         (f"Mirrors: {mirror_txt}", A("light_cyan", bold=True)),
         (f"Namespace: {namespace}  ·  source registry: {source}  ·  images: {len(entries)}",
+         A("dark_gray")),
+        (f"Credentials: {', '.join(creds) if creds else '(none — press L)'}  ·  pull status: {status_txt}",
+         A("dark_gray")),
+        (f"SSH nodes: {', '.join(nodes) if nodes else '(none — press N)'}  ·  press S to run on nodes",
          A("dark_gray")),
         ("", 0),
     ]
@@ -1589,16 +1704,23 @@ def draw_images(stdscr, app):
         blocks.append((None, [
             ("(no images configured — press a to add one)", A("dark_gray")),
         ]))
+    status_rows = (status or {}).get("rows") or []
     for i, entry in enumerate(entries):
         target = entry.get("target") or entry.get("input") or "?"
         mark = "▶" if i == sel else " "
-        lines = [(f"{mark} {target}", A("light_green", bold=True))]
+        state = ""
+        if i < len(status_rows):
+            state = "  [✓ present]" if status_rows[i].get("present") else "  [✗ missing]"
+            if status_rows[i].get("digest") and st.get("pin_digest"):
+                state += "  [digest pinned]"
+        lines = [(f"{mark} {target}{state}", A("light_green", bold=True))]
         if entry.get("error"):
             lines.append((f"    ! {entry['error']}", A("red")))
         for j, cand in enumerate(entry.get("candidates") or []):
             label = "mirror  " if j == 0 else "fallback"
             lines.append((f"    {label}: {cand}", A("cyan")))
-        for action, cmd in imagepull.entry_commands(entry, namespace):
+        for action, cmd in imagepull.entry_commands(
+                entry, namespace, st.get("credentials") or []):
             lines.append((f"      {action}: {cmd}", A("dark_gray")))
         lines.append(("", 0))
         blocks.append((i, lines))
@@ -1629,9 +1751,492 @@ def draw_images(stdscr, app):
     if confirm:
         hint = f" press d again to delete {confirm} · any other key cancels"
     else:
-        hint = ("↑↓ pick · a add · d delete · m mirrors · c script · y selected cmds"
-                " · P pull all · p pull selected · r reload · F1 keys · Esc back")
+        hint = ("↑↓ · a add · d del · m mirrors · L creds · N nodes · t status · g pin"
+                " · c/C copy · S SSH · y cmds · P/p pull · r reload · F1 · Esc")
     _draw_message_or_hint(stdscr, app, x, footer_y, w, hint)
+
+
+def _scroll_draw(stdscr, app, x, y, w, footer_y, lines, scroll, sel_line=None,
+                 title="", color="cyan"):
+    """Draw a simple scrollable line list in a box."""
+    top = y + 2
+    top = y + 2
+    outer_h = max(1, footer_y - top)
+    if sel_line is not None:
+        scroll = max(0, min(sel_line - outer_h // 3, max(0, len(lines) - outer_h)))
+    else:
+        scroll = max(0, min(scroll, max(0, len(lines) - outer_h)))
+    for i in range(outer_h):
+        idx = scroll + i
+        if idx >= len(lines):
+            break
+        text, attr = lines[idx]
+        if idx == sel_line:
+            attr = A(rev=True)
+        draw_text(stdscr, top + i, x + 2, text, attr, max_x=x + w - 2)
+    return scroll
+
+
+def draw_security(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.security_state or {}
+    rep = st.get("report") or {}
+    mode = st.get("mode") or "cluster"
+    x, y, w, h = shell(app.wide, aw, ah, 96, 94)
+    label = ("Cluster security check" if mode == "cluster"
+             else "Manifest security scan")
+    draw_box(stdscr, x, y, w, h,
+             f" {label} — score {rep.get('score', 100)}/100 · {rep.get('total', 0)} finding(s) ",
+             "cyan", A("cyan", bold=True))
+    counts = rep.get("counts") or {}
+    lines = [
+        (f"Score: {rep.get('score', 100)}/100   high: {counts.get('high', 0)}  "
+         f"medium: {counts.get('medium', 0)}  low: {counts.get('low', 0)}",
+         A("yellow", bold=True)),
+    ]
+    if mode == "cluster" and rep.get("context"):
+        lines.append((f"context: {rep['context']}", A("dark_gray")))
+    for err in rep.get("errors") or []:
+        lines.append((f"! {err}", A("red")))
+    lines.append(("", 0))
+    findings = rep.get("findings") or []
+    if not findings:
+        lines.append(("No findings. Nice.", A("light_green")))
+    for f in findings:
+        sev = str(f.get("severity") or "info").upper()
+        color = {"HIGH": "red", "MEDIUM": "yellow", "LOW": "cyan"}.get(sev, "dark_gray")
+        lines.append((f"[{sev}] {f.get('target', '')}", A(color, bold=True)))
+        lines.append((f"  {f.get('message', '')}", 0))
+        if f.get("hint"):
+            lines.append((f"  → {f['hint']}", A("dark_gray")))
+        lines.append(("", 0))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, st.get("scroll", 0))
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
+                          "↑↓/PgUp/PgDn scroll · m cluster/manifest · r refresh · F1 keys · Esc back")
+
+
+def draw_nodes(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.nodes_state or {}
+    data = st.get("data") or {}
+    nodes = data.get("nodes") or []
+    summary = data.get("summary") or {}
+    x, y, w, h = shell(app.wide, aw, ah, 96, 94)
+    draw_box(stdscr, x, y, w, h,
+             f" Node health — {summary.get('ready', 0)}/{summary.get('total', 0)} ready · "
+             f"pressure {summary.get('pressure', 0)} · cordoned {summary.get('cordoned', 0)} ",
+             "cyan", A("cyan", bold=True))
+    lines = []
+    sel_line = 0
+    sel = max(0, min(st.get("sel", 0), max(len(nodes) - 1, 0)))
+    if data.get("error"):
+        lines.append((f"! {data['error']}", A("red")))
+    if not nodes:
+        lines.append(("(no nodes found)", A("dark_gray")))
+    for i, n in enumerate(nodes):
+        mark = "▶" if i == sel else " "
+        state = "Ready" if n.get("ready") else "NotReady"
+        if n.get("unschedulable"):
+            state += " · cordoned"
+        if n.get("pressure"):
+            state += " · pressure:" + ",".join(n["pressure"])
+        usage = ""
+        if n.get("cpu_pct") is not None:
+            usage = f" · CPU {n.get('cpu_text', '')} MEM {n.get('mem_text', '')}"
+        cert = ""
+        if n.get("cert_days") is not None:
+            cert = f" · cert {n['cert_days']}d"
+        if i == sel:
+            sel_line = len(lines)
+        lines.append((f"{mark} {n.get('name', '')} [{', '.join(n.get('roles') or [])}] {state}{usage}{cert}",
+                      A("light_green") if n.get("ready") else A("red")))
+        if i == sel:
+            conds = n.get("conditions") or {}
+            cond_txt = " ".join(f"{k}={v}" for k, v in sorted(conds.items()))
+            lines.append((f"    IP: {n.get('internal_ip', '') or '-'}  kubelet: {n.get('kubelet', '')}  OS: {n.get('os', '')}",
+                          A("dark_gray")))
+            lines.append((f"    conditions: {cond_txt}", A("dark_gray")))
+            lines.append((f"    taints: {', '.join(n.get('taints') or []) or 'none'}", A("dark_gray")))
+            lines.append((f"    capacity: cpu {n.get('cpu_capacity', '')} mem {n.get('mem_capacity', '')} pods {n.get('pods_capacity', '')}",
+                          A("dark_gray")))
+            if n.get("cert_days") is not None:
+                col = "red" if n["cert_days"] < 0 else ("yellow" if n["cert_days"] <= 30 else "light_green")
+                lines.append((f"    nearest certificate expiry: {n['cert_days']} day(s)", A(col)))
+            lines.append(("", 0))
+    certs = data.get("certs") or []
+    if certs:
+        lines.append(("Certificates expiring soon:", A("yellow", bold=True)))
+        for c in certs[:12]:
+            days = c.get("days")
+            col = "red" if days is not None and days < 0 else ("yellow" if days is not None and days <= 30 else "dark_gray")
+            lines.append((f"  {c.get('source')}  {c.get('name')}  expires {c.get('expires')} ({days} day(s))", A(col)))
+    elif data.get("cert_error"):
+        lines.append((f"certificate expiry: {data['cert_error']}", A("dark_gray")))
+    if st.get("result"):
+        lines.append(("", 0))
+        lines.append((f"result: {st['result']}", A("cyan")))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, 0, sel_line)
+    hint = ("↑↓ node · c cordon/uncordon · D drain (twice to confirm) · r refresh · F1 keys · Esc back")
+    if st.get("confirm"):
+        hint = f"press D again to drain {st['confirm']} · any other key cancels"
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w, hint)
+
+
+def draw_ingress(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.ingress_state or {}
+    data = st.get("data") or {}
+    ing = data.get("ingresses") or []
+    certs = data.get("certificates") or []
+    tls = data.get("tls_secrets") or []
+    x, y, w, h = shell(app.wide, aw, ah, 96, 94)
+    draw_box(stdscr, x, y, w, h,
+             f" Ingress and certificates — {len(ing)} ingress · {len(certs)} cert-manager · {len(tls)} TLS secret(s) ",
+             "cyan", A("cyan", bold=True))
+    lines = []
+    if data.get("error"):
+        lines.append((f"! {data['error']}", A("red")))
+    lines.append(("Ingress", A("light_cyan", bold=True)))
+    if not ing:
+        lines.append(("  (none)", A("dark_gray")))
+    for r in ing:
+        lines.append((f"  {r.get('namespace')}/{r.get('name')}  class: {r.get('class') or '-'}", A("light_green")))
+        lines.append((f"    hosts: {', '.join(r.get('hosts') or []) or '-'}", 0))
+        lines.append((f"    backends: {', '.join(r.get('backends') or []) or '-'}", A("dark_gray")))
+        if r.get("tls"):
+            lines.append((f"    TLS: {', '.join(r['tls'])}", A("cyan")))
+    lines.append(("", 0))
+    lines.append(("Cert-manager Certificates", A("light_cyan", bold=True)))
+    if data.get("cert_error"):
+        lines.append((f"  {data['cert_error']}", A("dark_gray")))
+    if not certs:
+        lines.append(("  (none)", A("dark_gray")))
+    for c in certs:
+        days = c.get("days")
+        col = "red" if days is not None and days < 0 else ("yellow" if days is not None and days <= 30 else "light_green")
+        exp = f"expires {c.get('expires')} ({days} day(s))" if c.get("expires") else "expiry unknown"
+        lines.append((f"  {c.get('namespace')}/{c.get('name')}  ready: {'yes' if c.get('ready') else 'no'}  issuer: {c.get('issuer') or '-'}  {exp}", A(col)))
+        lines.append((f"    dns: {', '.join(c.get('dns') or []) or '-'}", A("dark_gray")))
+    lines.append(("", 0))
+    lines.append(("TLS Secrets (certificate expiry)", A("light_cyan", bold=True)))
+    if not tls:
+        lines.append(("  (no kubernetes.io/tls secrets)", A("dark_gray")))
+    for s in tls:
+        days = s.get("days")
+        if days is None:
+            col, txt = "dark_gray", "expiry unknown"
+        else:
+            col = "red" if days < 0 else ("yellow" if days <= 30 else "light_green")
+            txt = f"{days} day(s) left ({s.get('not_after', '')})"
+        lines.append((f"  {s.get('namespace')}/{s.get('name')}  {txt}", A(col)))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, st.get("scroll", 0))
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
+                          "↑↓/PgUp/PgDn scroll · r refresh · F1 keys · Esc back")
+
+
+def draw_storage(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.storage_state or {}
+    data = st.get("data") or {}
+    pvcs = data.get("pvcs") or []
+    classes = data.get("classes") or []
+    vols = data.get("volumes") or []
+    x, y, w, h = shell(app.wide, aw, ah, 96, 94)
+    draw_box(stdscr, x, y, w, h,
+             f" PVC and storage — {len(pvcs)} PVC · {len(classes)} class(es) · {len(vols)} Longhorn volume(s) ",
+             "cyan", A("cyan", bold=True))
+    lines = []
+    if data.get("error"):
+        lines.append((f"! {data['error']}", A("red")))
+    lines.append(("PersistentVolumeClaims", A("light_cyan", bold=True)))
+    if not pvcs:
+        lines.append(("  (none)", A("dark_gray")))
+    for p in pvcs:
+        col = "yellow" if str(p.get("phase")) != "Bound" else "light_green"
+        lines.append((f"  {p.get('namespace')}/{p.get('name')}  {p.get('phase')}  {p.get('capacity') or '-'}  class: {p.get('class') or '-'}  modes: {p.get('modes') or '-'}  pv: {p.get('volume') or '-'}", A(col)))
+    lines.append(("", 0))
+    lines.append(("StorageClasses", A("light_cyan", bold=True)))
+    if not classes:
+        lines.append(("  (none)", A("dark_gray")))
+    for c in classes:
+        lines.append((f"  {c.get('name')}  provisioner: {c.get('provisioner')}  reclaim: {c.get('reclaim')}  binding: {c.get('binding')}  expand: {'yes' if c.get('expands') else 'no'}", 0))
+    lines.append(("", 0))
+    lines.append(("Longhorn volumes", A("light_cyan", bold=True)))
+    if data.get("volume_error"):
+        lines.append((f"  {data['volume_error']}", A("dark_gray")))
+    if not vols:
+        lines.append(("  (none)", A("dark_gray")))
+    for v in vols:
+        col = "light_green" if str(v.get("robustness")).lower() == "healthy" else "yellow"
+        lines.append((f"  {v.get('namespace')}/{v.get('name')}  state: {v.get('state') or '-'}  robustness: {v.get('robustness') or '-'}  size: {v.get('size') or '-'}  actual: {v.get('actual') or '-'}  node: {v.get('node') or '-'}", A(col)))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, st.get("scroll", 0))
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
+                          "↑↓/PgUp/PgDn scroll · r refresh · F1 keys · Esc back")
+
+
+def draw_rbac(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.rbac_state or {}
+    data = st.get("data") or {}
+    bindings = data.get("bindings") or []
+    roles = data.get("roles") or []
+    summary = data.get("summary") or {}
+    x, y, w, h = shell(app.wide, aw, ah, 96, 94)
+    draw_box(stdscr, x, y, w, h,
+             f" RBAC visualizer — {summary.get('bindings', 0)} binding(s) · "
+             f"{summary.get('cluster_admin', 0)} cluster-admin · {summary.get('wildcards', 0)} wildcard role(s) ",
+             "cyan", A("cyan", bold=True))
+    lines = []
+    if data.get("error"):
+        lines.append((f"! {data['error']}", A("red")))
+    lines.append(("Bindings", A("light_cyan", bold=True)))
+    if not bindings:
+        lines.append(("  (none)", A("dark_gray")))
+    for b in bindings:
+        flags = []
+        if b.get("admin"):
+            flags.append("CLUSTER-ADMIN")
+        if b.get("wildcard"):
+            flags.append("wildcard")
+        flag_txt = ("  ⚠ " + ", ".join(flags)) if flags else ""
+        col = "red" if b.get("admin") else ("yellow" if b.get("wildcard") else "0")
+        scope = "cluster" if b.get("scope") == "cluster" else b.get("namespace", "")
+        lines.append((f"  {b.get('kind')} {scope}/{b.get('name')} → {b.get('role_kind')}/"
+                      f"{b.get('role')} ({b.get('rules', 0)} rules){flag_txt}",
+                      A(col) if col != "0" else 0))
+        for s in b.get("subjects") or []:
+            sub = s.get("name", "")
+            if s.get("namespace"):
+                sub = f"{s['namespace']}/{sub}"
+            lines.append((f"      {s.get('kind')}: {sub}", A("dark_gray")))
+    lines.append(("", 0))
+    lines.append(("Wildcard ClusterRoles", A("light_cyan", bold=True)))
+    if not roles:
+        lines.append(("  (none)", A("dark_gray")))
+    for r in roles:
+        lines.append((f"  {r.get('name')}  rules: {r.get('rules')}  verbs: {', '.join(r.get('verbs') or [])}  resources: {', '.join(r.get('resources') or [])}", A("yellow")))
+    findings = data.get("findings") or []
+    if findings:
+        lines.append(("", 0))
+        lines.append(("Findings", A("light_cyan", bold=True)))
+        for f in findings:
+            lines.append((f"  [{f.get('severity', '').upper()}] {f.get('target')}: {f.get('message')}", A("red" if f.get("severity") == "high" else "yellow")))
+            if f.get("hint"):
+                lines.append((f"      → {f['hint']}", A("dark_gray")))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, st.get("scroll", 0))
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
+                          "↑↓/PgUp/PgDn scroll · r refresh · F1 keys · Esc back")
+
+
+def draw_helmdiff(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    ops = app.helm_ops or {}
+    history = ops.get("history") or {}
+    revs = history.get("revisions") or []
+    x, y, w, h = shell(app.wide, aw, ah, 96, 94)
+    draw_box(stdscr, x, y, w, h,
+             f" Helm values diff and rollback — {ops.get('release')} ({ops.get('namespace')}) ",
+             "cyan", A("cyan", bold=True))
+    lines = []
+    sel = max(0, min(ops.get("sel", 0), max(len(revs) - 1, 0)))
+    lines.append(("Revisions (↑↓ pick, B twice to roll back)", A("light_cyan", bold=True)))
+    if history.get("error"):
+        lines.append((f"  {history['error']}", A("red")))
+    if not revs:
+        lines.append(("  (no revisions available for this release)", A("dark_gray")))
+    for i, r in enumerate(revs):
+        mark = "▶" if i == sel else " "
+        txt = (f"{mark} rev {r.get('revision')}  {r.get('status')}  {r.get('updated')}  "
+               f"chart {r.get('chart')}  {r.get('description')}")
+        lines.append((txt, A("light_green", bold=True) if i == sel else 0))
+    lines.append(("", 0))
+    lines.append(("Values diff (local values.yaml vs live release)", A("light_cyan", bold=True)))
+    if ops.get("values_error"):
+        lines.append((f"  {ops['values_error']}", A("red")))
+    for dl in ops.get("diff") or []:
+        if dl.startswith("+++") or dl.startswith("---"):
+            attr = A("yellow")
+        elif dl.startswith("+"):
+            attr = A("light_green")
+        elif dl.startswith("-"):
+            attr = A("red")
+        elif dl.startswith("@@"):
+            attr = A("cyan")
+        else:
+            attr = 0
+        lines.append((dl, attr))
+    if ops.get("confirm"):
+        hint = f"press B again to roll back to revision {ops['confirm']} · any other key cancels"
+    else:
+        hint = "↑↓ revision · B rollback (twice) · r refresh · F1 keys · Esc back"
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w, hint)
+    top = y + 2
+    outer_h = max(1, (y + h - 2) - top)
+    for i in range(outer_h):
+        if i >= len(lines):
+            break
+        text, attr = lines[i]
+        draw_text(stdscr, top + i, x + 2, text, attr, max_x=x + w - 2)
+
+
+
+def draw_applyplan(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.apply_plan_state or {}
+    lines = st.get("lines") or []
+    x, y, w, h = shell(app.wide, aw, ah, 96, 94)
+    draw_box(stdscr, x, y, w, h,
+             f" Apply plan preview — {len(st.get('entries') or [])} document(s) ", "cyan",
+             A("cyan", bold=True))
+    render_lines = []
+    for line in lines:
+        if line.startswith("["):
+            color = "yellow" if "UPDATE" in line else ("light_green" if "CREATE" in line else "dark_gray")
+            render_lines.append((line, A(color, bold=True)))
+        elif line.strip().startswith("+"):
+            render_lines.append((line, A("light_green")))
+        elif line.strip().startswith("~"):
+            render_lines.append((line, A("yellow")))
+        elif line.strip().startswith("-"):
+            render_lines.append((line, A("red")))
+        else:
+            render_lines.append((line, 0))
+    if not render_lines:
+        render_lines = [("(no documents to plan)", A("dark_gray"))]
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, render_lines, st.get("scroll", 0))
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
+                          "↑↓/PgUp/PgDn scroll · r refresh · F1 keys · Esc back")
+
+
+def draw_versions(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.versions_state or {}
+    versions = st.get("versions") or []
+    x, y, w, h = shell(app.wide, aw, ah, 92, 90)
+    draw_box(stdscr, x, y, w, h,
+             f" Saved versions — {os.path.basename(st.get('path') or '')} ({len(versions)}) ",
+             "cyan", A("cyan", bold=True))
+    lines = []
+    if st.get("error"):
+        lines.append((f"! {st['error']}", A("red")))
+    if not versions:
+        lines.append(("(no saved versions yet — versions are saved when a manifest is overwritten)", A("dark_gray")))
+    sel = max(0, min(st.get("sel", 0), max(len(versions) - 1, 0)))
+    for i, v in enumerate(versions):
+        when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(v.get("mtime", 0)))
+        mark = "▶" if i == sel else " "
+        lines.append((f"{mark} {when}  {v.get('size', 0):>6} B  {v.get('file', '')}",
+                      A("light_green") if i == sel else 0))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, 0, sel)
+    hint = "↑↓ pick · Enter restore · d delete · r reload · F1 keys · Esc back"
+    if st.get("confirm"):
+        hint = "press d again to delete this saved version · any other key cancels"
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w, hint)
+
+
+def draw_clusterdiff(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.clusterdiff_state or {}
+    lines = st.get("lines") or []
+    x, y, w, h = shell(app.wide, aw, ah, 96, 94)
+    draw_box(stdscr, x, y, w, h,
+             f" Cluster diff — {os.path.basename(st.get('path') or '')} vs {app.context_label()} ",
+             "cyan", A("cyan", bold=True))
+    render_lines = []
+    for line in lines:
+        if line.startswith("["):
+            color = "yellow" if "UPDATE" in line else ("light_green" if "CREATE" in line else "dark_gray")
+            render_lines.append((line, A(color, bold=True)))
+        elif line.strip().startswith("+"):
+            render_lines.append((line, A("light_green")))
+        elif line.strip().startswith("~"):
+            render_lines.append((line, A("yellow")))
+        elif line.strip().startswith("-"):
+            render_lines.append((line, A("red")))
+        else:
+            render_lines.append((line, 0))
+    if not render_lines:
+        render_lines = [("(no documents)", A("dark_gray"))]
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, render_lines, st.get("scroll", 0))
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
+                          "a apply saved manifest · i import live into file · r refresh · ↑↓ scroll · F1 · Esc")
+
+
+def draw_plugins(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.plugins_state or {}
+    actions = st.get("actions") or []
+    x, y, w, h = shell(app.wide, aw, ah, 96, 94)
+    draw_box(stdscr, x, y, w, h,
+             f" Plugins — {len(actions)} action(s) from {st.get('dir', '')} ", "cyan",
+             A("cyan", bold=True))
+    lines = []
+    for err in st.get("errors") or []:
+        lines.append((f"! {err}", A("red")))
+    if not actions:
+        lines.append(("(no plugin actions — add YAML/JSON files or trusted Python files with actions() to plugin_dir)", A("dark_gray")))
+    sel = max(0, min(st.get("sel", 0), max(len(actions) - 1, 0)))
+    for i, a in enumerate(actions):
+        mark = "▶" if i == sel else " "
+        lines.append((f"{mark} {a.get('name')}  [{a.get('source')}]", A("light_green") if i == sel else 0))
+        if a.get("description"):
+            lines.append((f"    {a['description']}", A("dark_gray")))
+        lines.append((f"    $ {a.get('command')}", A("cyan")))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, 0, sel)
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
+                          "↑↓ pick · Enter run/copy action · r reload · F1 keys · Esc back")
+
+
+def draw_profiles(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.profiles_state or {}
+    items = st.get("profiles") or []
+    x, y, w, h = shell(app.wide, aw, ah, 92, 90)
+    draw_box(stdscr, x, y, w, h,
+             f" Config profiles — {len(items)} in {st.get('dir', '')} ", "cyan",
+             A("cyan", bold=True))
+    lines = []
+    if st.get("error"):
+        lines.append((f"! {st['error']}", A("red")))
+    if not items:
+        lines.append(("(no profiles — press s to save the current config as a profile)", A("dark_gray")))
+    sel = max(0, min(st.get("sel", 0), max(len(items) - 1, 0)))
+    for i, p in enumerate(items):
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(p.get("mtime", 0)))
+        mark = "▶" if i == sel else " "
+        lines.append((f"{mark} {p.get('name', ''):<36} {p.get('size', 0):>6} B  {when}",
+                      A("light_green") if i == sel else 0))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, 0, sel)
+    hint = "↑↓ pick · Enter load profile · s save current config · d delete · r reload · F1 · Esc"
+    if st.get("confirm"):
+        hint = "press d again to delete this profile · any other key cancels"
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w, hint)
+
+
+def draw_netpol(stdscr, app):
+    from . import netpol as netpolmod
+    ah, aw = stdscr.getmaxyx()
+    st = app.netpol_state or {}
+    values = st.get("values") or {}
+    fields = netpolmod.FIELDS
+    x, y, w, h = shell(app.wide, aw, ah, 96, 94)
+    draw_box(stdscr, x, y, w, h, " NetworkPolicy builder ", "cyan", A("cyan", bold=True))
+    lines = [("Rule form (Enter edits the selected field)", A("light_cyan", bold=True))]
+    sel = max(0, min(st.get("sel", 0), max(len(fields) - 1, 0)))
+    for i, (field, label, _default) in enumerate(fields):
+        mark = "▶" if i == sel else " "
+        val = str(values.get(field) or "")
+        lines.append((f"{mark} {label}: {val or '(empty)'}",
+                      A("rev") if False else (A("light_green") if i == sel else 0)))
+    lines.append(("", 0))
+    lines.append(("Preview", A("light_cyan", bold=True)))
+    for line in netpolmod.policy_yaml(values).rstrip("\n").splitlines():
+        lines.append((line, 0))
+    if st.get("error"):
+        lines.append((f"! {st['error']}", A("red")))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, 0, None)
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
+                          "↑↓ field · Enter edit · c copy YAML · w save YAML · r reset · F1 · Esc")
 
 
 def draw_keyhelp(stdscr, app):
@@ -2228,12 +2833,20 @@ def draw_modal(stdscr, app):
         else:
             footer_y = base + 1
         if footer_y < y + h - 1:
+            ac_now = getattr(m, "autocomplete", None) or []
             if getattr(m, "indent_tab", False) and m.multiline:
                 from . import config as config_mod
-                footer = (f"Enter: new line (auto-indent) · Tab: indent {config_mod.get('indent')} "
-                          "spaces · Ctrl+S: save · Esc: cancel")
+                if ac_now:
+                    footer = ("↑↓: pick · Tab: insert suggestion · Ctrl+Space: suggestions · "
+                              "Ctrl+S: save · Esc: cancel")
+                else:
+                    footer = (f"Enter: new line (auto-indent) · Tab: indent {config_mod.get('indent')} "
+                              "spaces · Ctrl+Space: suggestions · Ctrl+S: save · Esc: cancel")
             elif m.multiline:
-                footer = "Enter: new line · ↑↓: move · Tab: save · Esc: cancel"
+                if ac_now:
+                    footer = "↑↓: pick · Tab: insert suggestion · Enter: new line · Esc: cancel"
+                else:
+                    footer = "Enter: new line · ↑↓: move · Tab: save · Esc: cancel"
             else:
                 footer = "Enter: save (empty clears) · Esc: cancel · starts with |: multi-line"
             draw_text(stdscr, min(y + h - 2, footer_y), ix, footer, A("dark_gray"), max_x=max_x)
@@ -2267,7 +2880,9 @@ def draw_modal(stdscr, app):
             show = min(max(1, m.input.count("\n") + 1), 10)
         else:
             show = 1
-        h = min(desc_h + list_h + 7 + (1 if in_stage else 0) + show - 1,
+        sug = getattr(m, "suggestions", None) or []
+        sug_vis = min(len(sug), 6) if in_stage and sug else 0
+        h = min(desc_h + list_h + 7 + (1 if in_stage else 0) + show - 1 + sug_vis,
                 max(3, ah - 2))
         w = min(70, max(3, aw - 2))
         x, y, w, h = centered_abs(w, h, aw, ah)
@@ -2307,10 +2922,23 @@ def draw_modal(stdscr, app):
                     spans = _split_cursor_spans(m.input, m.cursor, prefix="> ",
                                                 prefix_attr=A("cyan"))
                     draw_spans(stdscr, input_y, ix, spans, max_x=max_x)
-            footer_y = input_y + show + 1
+            ac_y = input_y + show
+            if sug_vis:
+                view = 0
+                if m.sug_sel >= sug_vis:
+                    view = m.sug_sel - sug_vis + 1
+                view = min(view, max(0, len(sug) - sug_vis))
+                for i in range(sug_vis):
+                    c = sug[view + i]
+                    attr = A(rev=True) if (view + i) == m.sug_sel else A("light_cyan")
+                    draw_text(stdscr, ac_y + i, ix, f"  {c}", attr, max_x=max_x)
+                ac_y += sug_vis
+            footer_y = ac_y + 1
             if footer_y < y + h - 1:
                 if m.multiline:
                     footer = "Enter: new line · ↑↓: move · Tab: save · Esc: discard"
+                elif sug_vis:
+                    footer = "↑↓: choose · Tab: insert suggestion · Enter: confirm · Esc: cancel"
                 else:
                     footer = "Enter: confirm · Esc: discard · starts with |: multi-line"
                 draw_text(stdscr, min(y + h - 2, footer_y), ix, footer,

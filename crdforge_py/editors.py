@@ -78,6 +78,9 @@ class ListModal:
     stage: tuple = ("idle",)
     item: EditKind = field(default_factory=lambda: EditKind("text"))
     multiline: bool = False
+    suggestions: List[str] = field(default_factory=list)
+    sug_sel: int = 0
+    annotation_crd: object = None
 
 
 class ModalNone:
@@ -352,6 +355,20 @@ def list_key(app, m, key):
         m.input = ""
         m.cursor = 0
         m.multiline = False
+        m.suggestions = []
+        return m, False
+    if key == TAB and not m.multiline and getattr(m, "suggestions", None):
+        cand = m.suggestions[m.sug_sel]
+        m.input = cand
+        m.cursor = len(cand)
+        return m, False
+    if key in (UP, DOWN) and not m.multiline and getattr(m, "suggestions", None):
+        n = len(m.suggestions)
+        if n:
+            if key == UP:
+                m.sug_sel = (m.sug_sel + n - 1) % n
+            else:
+                m.sug_sel = (m.sug_sel + 1) % n
         return m, False
     if key == ENTER and m.multiline:
         _insert(m, "\n")

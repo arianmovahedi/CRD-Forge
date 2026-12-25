@@ -1019,7 +1019,7 @@
     let dead = false;
     const defaults = state.data.defaultConfig;
     const docs = state.data.configDocs;
-    const order = ["indent", "save_dir", "helm_dir", "comments", "wrap", "refresh_dir", "web_port", "kube_context", "helm_namespace", "log_tail", "server_dry_run", "backup_dir", "diagram_dir", "history_size", "image_mirrors", "image_pull_images", "image_namespace", "image_source_registry"];
+    const order = ["indent", "save_dir", "helm_dir", "comments", "wrap", "refresh_dir", "web_port", "kube_context", "helm_namespace", "log_tail", "server_dry_run", "backup_dir", "diagram_dir", "history_size", "image_mirrors", "image_pull_images", "image_namespace", "image_source_registry", "image_registry_credentials", "image_pull_nodes", "image_pin_digest", "plugin_dir", "profile_dir", "report_dir"];
     const cur = clone(defaults);
     const emitState = { yaml: "# loading…", warns: [] };
     const grid = h("div", { class: "form-grid" });

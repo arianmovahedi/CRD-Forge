@@ -19,7 +19,12 @@ names.
 - `build_plan(images, mirrors, namespace="k8s.io", default_registry=...)` —
   one entry per image with `input`, `target`, `candidates`, and `error`.
 - `entry_commands(entry, namespace="k8s.io")` — flat `(action, command)` pairs.
-- `script(entries, namespace="k8s.io", mirrors=None)` — Bash script with a
+- `parse_credentials(entries)`, `credential_for(ref, entries)`, and
+  `redact_credentials(entries)` — handle `registry=user:password` logins.
+- `parse_ctr_images(output)` and `status_report(entries, present)` — check
+  which targets are present via `ctr images ls -q`.
+- `ssh_script(nodes, entries, ...)` — runs the pull script on nodes via SSH.
+- `script(entries, namespace="k8s.io", mirrors=None, credentials=None)` — Bash script with a
   `pull_retag` helper that tries each mirror and tags the first working pull
   back to the original reference.
 
@@ -35,6 +40,7 @@ names.
 ## TUI
 
 Root menu shortcut `p`, or **Tools → Image puller**. Keys: `a` add image,
-`d` delete (press twice), `m` edit mirrors, `c` copy script, `y` copy selected
-commands, `p`/`P` run selected/all, `r` reload config. Adding, deleting, and
+`d` delete (press twice), `m` edit mirrors, `L` credentials, `N` SSH nodes,
+`t` pull status, `c`/`C` copy local/SSH script, `y` copy selected commands,
+`p`/`P` run selected/all locally, `S` run over SSH, `r` reload config. Adding, deleting, and
 mirror edits are saved to `config.toml` with `config.set_values`.

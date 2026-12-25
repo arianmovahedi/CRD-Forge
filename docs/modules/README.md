@@ -17,6 +17,14 @@ Each file in `crdforge_py/` has a page here.
 | [`clitools.py`](clitools.md) | Tool specs and actions for cilium, vault, cnpg, argo, longhornctl, velero, ctr, crictl, etcdctl, and helm builders. |
 | [`cluster.py`](cluster.md) | Live cluster helpers: contexts, dashboard, logs, resources, actions, events, port-forward, dry-run, apply, diff, helm apply. |
 | [`nodeconfig.py`](nodeconfig.md) | Native exports for node configuration builders. |
+| [`security.py`](security.md) | Manifest security scan and live cluster security report. |
+| [`lint.py`](lint.md) | Offline YAML lint helper (schema, style, deprecated APIs). |
+| [`annotations.py`](annotations.md) | Known annotations/labels and suggestion catalog for bundled CRDs. |
+| [`plan.py`](plan.md) | Apply plan preview and object diff helpers. |
+| [`netpol.py`](netpol.md) | NetworkPolicy builder and YAML preview. |
+| [`plugins.py`](plugins.md) | Local YAML/JSON/Python plugin action loader. |
+| [`profiles.py`](profiles.md) | Shareable config profiles. |
+| [`report.py`](report.md) | Cluster report export (Markdown/HTML). |
 | [`secret.py`](secret.md) | Secret base64 helper, type keys, and decoded Secret view. |
 | [`manifestlib.py`](manifestlib.md) | Saved manifest listing and delete. |
 | [`validate.py`](validate.md) | Offline manifest schema check. |

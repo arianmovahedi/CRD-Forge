@@ -97,8 +97,59 @@ def mirror_candidates(ref, mirrors, default_registry="registry.k8s.io"):
     return out
 
 
-def ctr_pull(ref, namespace="k8s.io"):
-    return f"ctr -n {shlex.quote(namespace)} images pull {shlex.quote(ref)}"
+def _ref_host(ref):
+    raw = str(ref or "").strip()
+    if "/" not in raw:
+        return ""
+    first = raw.split("/", 1)[0]
+    if first == "localhost" or "." in first or ":" in first:
+        return first
+    return ""
+
+
+def parse_credentials(entries):
+    """Parse 'registry=user:password' entries into (host, user, password) rows."""
+    rows = []
+    for raw in entries or []:
+        item = str(raw or "").strip()
+        if "=" not in item:
+            continue
+        host, cred = item.split("=", 1)
+        host = host.strip()
+        if not host or not cred:
+            continue
+        if ":" in cred:
+            user, password = cred.split(":", 1)
+        else:
+            user, password = cred, ""
+        rows.append((host, user, password))
+    return rows
+
+
+def credential_for(ref, entries):
+    """Return (user, password) for the registry host of ref, or (None, None)."""
+    host = _ref_host(ref)
+    for chost, user, password in parse_credentials(entries):
+        if host == chost or host.endswith("." + chost):
+            return user, password
+    return None, None
+
+
+def redact_credentials(entries):
+    """Show hosts and user names without passwords."""
+    out = []
+    for host, user, password in parse_credentials(entries):
+        out.append(f"{host}={user}:***" if password else f"{host}={user}")
+    return out
+
+
+def ctr_pull(ref, namespace="k8s.io", credentials=None):
+    cmd = f"ctr -n {shlex.quote(namespace)} images pull"
+    user, password = credential_for(ref, credentials)
+    if user:
+        pair = f"{user}:{password}" if password else user
+        cmd += f" --user {shlex.quote(pair)}"
+    return f"{cmd} {shlex.quote(ref)}"
 
 
 def ctr_tag(source, target, namespace="k8s.io"):
@@ -131,17 +182,27 @@ def build_plan(images, mirrors, namespace="k8s.io",
     return entries
 
 
-def entry_commands(entry, namespace="k8s.io"):
+def digest_ref(target, digest):
+    """Return target@sha256:... when a digest is known."""
+    if not digest:
+        return target
+    return str(target).split("@", 1)[0] + "@" + str(digest)
+
+
+def entry_commands(entry, namespace="k8s.io", credentials=None):
     """Flat list of (action, command) pairs for one plan entry."""
     target = entry.get("target") or ""
     commands = []
     for cand in entry.get("candidates") or []:
-        commands.append(("pull", ctr_pull(cand, namespace)))
+        commands.append(("pull", ctr_pull(cand, namespace, credentials)))
         commands.append(("tag", ctr_tag(cand, target, namespace)))
+    if entry.get("pin_digest") and entry.get("digest"):
+        commands.append(("pin", ctr_tag(
+            target, digest_ref(target, entry["digest"]), namespace)))
     return commands
 
 
-def script(entries, namespace="k8s.io", mirrors=None):
+def script(entries, namespace="k8s.io", mirrors=None, credentials=None):
     """Bash script that pulls each image from the first working mirror and tags it."""
     lines = ["#!/bin/bash", "set -euo pipefail", "",
              f"CTR_NS={shlex.quote(namespace)}", ""]
@@ -151,9 +212,18 @@ def script(entries, namespace="k8s.io", mirrors=None):
     lines += [
         "pull_retag() {",
         '  target="$1"; shift',
-        '  for cand in "$@"; do',
+        '  for spec in "$@"; do',
+        '    cand="${spec%%|*}"',
+        '    user=""',
+        '    case "$spec" in *"|"*) user="${spec#*|}" ;; esac',
         '    echo "Pulling $cand ..."',
-        '    if ctr -n "$CTR_NS" images pull "$cand"; then',
+        '    if [ -n "$user" ]; then',
+        '      if ctr -n "$CTR_NS" images pull --user "$user" "$cand"; then',
+        '        echo "Tagging $cand as $target ..."',
+        '        ctr -n "$CTR_NS" images tag "$cand" "$target"',
+        "        return 0",
+        "      fi",
+        "    elif ctr -n \"$CTR_NS\" images pull \"$cand\"; then",
         '      echo "Tagging $cand as $target ..."',
         '      ctr -n "$CTR_NS" images tag "$cand" "$target"',
         "      return 0",
@@ -173,8 +243,95 @@ def script(entries, namespace="k8s.io", mirrors=None):
         if not cands:
             lines.append(f"# skipped {entry.get('target')}: no mirror candidates")
             continue
-        args = " ".join(shlex.quote(c) for c in cands)
-        lines.append(f"pull_retag {shlex.quote(entry['target'])} {args}")
+        args = []
+        for cand in cands:
+            user, password = credential_for(cand, credentials)
+            if user:
+                pair = f"{user}:{password}" if password else user
+                args.append(f"{shlex.quote(cand)}|{shlex.quote(pair)}")
+            else:
+                args.append(shlex.quote(cand))
+        lines.append(f"pull_retag {shlex.quote(entry['target'])} " + " ".join(args))
+        if entry.get("pin_digest") and entry.get("digest"):
+            lines.append(
+                'ctr -n "$CTR_NS" images tag '
+                f"{shlex.quote(entry['target'])} "
+                f"{shlex.quote(digest_ref(entry['target'], entry['digest']))}")
     lines += ["", 'echo "=== Verify ==="',
               'ctr -n "$CTR_NS" images list']
     return "\n".join(lines) + "\n"
+
+
+def ssh_script(nodes, entries, namespace="k8s.io", mirrors=None,
+               credentials=None, user=None):
+    """Script that runs the pull script on each listed node over SSH."""
+    payload = script(entries, namespace, mirrors, credentials)
+    # The payload must not contain the heredoc marker.
+    marker = "CRDFORGE_REMOTE_EOF"
+    while marker in payload:
+        marker += "_"
+    node_list = [str(n).strip() for n in (nodes or []) if str(n).strip()]
+    if not node_list:
+        node_list = [""]
+    lines = ["#!/bin/bash", "set -u", ""]
+    for node in node_list:
+        target = node if not user or "@" in node else f"{user}@{node}"
+        lines.append(f'echo "=== node: {target or "local"} ==="')
+        if not target:
+            lines.append(f"bash -s <<'{marker}'")
+        else:
+            lines.append(f"ssh -o BatchMode=yes -o ConnectTimeout=10 {shlex.quote(target)} 'bash -s' <<'{marker}'")
+        lines.append(payload.rstrip("\n"))
+        lines.append(marker)
+        lines.append('echo "exit code: $?"')
+        lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+def parse_ctr_images(output):
+    """Return the set of image references from 'ctr images ls -q' output."""
+    refs = set()
+    for raw in str(output or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("REF") or line.startswith("-"):
+            continue
+        ref = line.split()[0]
+        if "/" in ref or ":" in ref:
+            refs.add(ref)
+    return refs
+
+
+def parse_ctr_images_with_digests(output):
+    """Parse 'ctr images ls' table output into refs and digest map."""
+    refs = set()
+    digests = {}
+    for raw in str(output or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("REF") or line.startswith("-"):
+            continue
+        parts = line.split()
+        if not parts:
+            continue
+        ref = parts[0]
+        if "/" not in ref and ":" not in ref:
+            continue
+        refs.add(ref)
+        for tok in parts[1:]:
+            if tok.startswith("sha256:"):
+                digests[ref] = tok
+                break
+    return refs, digests
+
+
+def status_report(entries, present_refs, digests=None):
+    """Compare plan targets with images present on the node."""
+    present = set(present_refs or [])
+    digests = digests or {}
+    rows = []
+    for entry in entries or []:
+        target = entry.get("target") or entry.get("input") or ""
+        rows.append({"target": target, "present": target in present,
+                     "digest": digests.get(target, ""),
+                     "error": entry.get("error")})
+    return {"rows": rows, "present": sum(1 for r in rows if r["present"]),
+            "total": len(rows)}

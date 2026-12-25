@@ -194,3 +194,55 @@ def restore_backup(archive, dest_dir):
         return {"ok": True, "path": dest_dir, "files": count, "error": None}
     except (OSError, tarfile.TarError, ValueError) as exc:
         return {"ok": False, "path": dest_dir, "files": count, "error": str(exc)}
+
+
+def verify_backup(archive):
+    """Check archive safety and contents without restoring anything."""
+    archive = os.path.abspath(os.path.expanduser(archive))
+    if not os.path.isfile(archive):
+        return {"ok": False, "files": 0, "bytes": 0, "meta": {},
+                "error": "backup file not found"}
+    count = 0
+    total = 0
+    meta = {}
+    warnings = []
+    try:
+        with tarfile.open(archive, "r:gz") as tf:
+            for member in tf.getmembers():
+                name = member.name.replace("\\", "/")
+                if name.startswith("/") or ".." in name.split("/"):
+                    return {"ok": False, "files": count, "bytes": total, "meta": {},
+                            "error": f"unsafe path in archive: {member.name}"}
+                if member.isfile():
+                    count += 1
+                    total += int(member.size or 0)
+                    if name == "backup.json":
+                        fh = tf.extractfile(member)
+                        if fh is not None:
+                            try:
+                                meta = json.loads(fh.read().decode("utf-8"))
+                            except Exception:
+                                warnings.append("backup.json is not valid JSON")
+                elif not member.isdir():
+                    warnings.append(f"skipped special entry: {member.name}")
+        if count == 0:
+            warnings.append("archive has no files")
+        return {"ok": True, "files": count, "bytes": total, "meta": meta,
+                "warnings": warnings, "error": None}
+    except (OSError, tarfile.TarError) as exc:
+        return {"ok": False, "files": 0, "bytes": 0, "meta": {},
+                "error": str(exc)}
+
+
+def test_restore(archive):
+    """Restore a backup into a temporary folder and verify it there."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="crdforge-restore-test-") as tmp:
+        dest = os.path.join(tmp, "restore")
+        res = restore_backup(archive, dest)
+        check = verify_backup(archive)
+        out = {"ok": bool(res.get("ok") and check.get("ok")),
+               "files": res.get("files", 0), "bytes": check.get("bytes", 0),
+               "path": dest, "error": res.get("error") or check.get("error"),
+               "meta": check.get("meta") or {}, "warnings": check.get("warnings") or []}
+        return out

@@ -6,7 +6,7 @@ key on the screen when the user presses Enter in the overlay.
 """
 from __future__ import annotations
 
-from .keys import (BACKSPACE, CTRL_C, CTRL_S, DELETE, DOWN, END, ENTER, ESC,
+from .keys import (BACKSPACE, CTRL_C, CTRL_S, CTRL_SPACE, DELETE, DOWN, END, ENTER, ESC,
                    F1, HOME, LEFT, PAGEDOWN, PAGEUP, RIGHT, TAB, UP)
 
 SCREEN_TITLES = {
@@ -27,6 +27,18 @@ SCREEN_TITLES = {
     "backups": "Backups",
     "diagram": "Deployment diagram",
     "imagepull": "Image puller",
+    "security": "Security check",
+    "nodes": "Node health",
+    "ingress": "Ingress and certificates",
+    "storage": "PVC and storage",
+    "rbac": "RBAC visualizer",
+    "helmdiff": "Helm diff and rollback",
+    "applyplan": "Apply plan preview",
+    "versions": "Manifest versions",
+    "clusterdiff": "Cluster diff",
+    "plugins": "Plugins",
+    "profiles": "Config profiles",
+    "netpol": "NetworkPolicy builder",
     "keys": "Key bindings",
 }
 
@@ -64,6 +76,14 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("e", "e", "cluster events"),
             ("d", "d", "deployment diagram"),
             ("p", "p", "image puller (mirrors)"),
+            ("k", "k", "cluster security check"),
+            ("n", "n", "node health, cordon, drain"),
+            ("t", "t", "ingress and certificates"),
+            ("v", "v", "PVC and storage"),
+            ("r", "r", "RBAC visualizer"),
+            ("y", "y", "NetworkPolicy builder"),
+            ("u", "u", "plugins"),
+            ("m", "m", "config profiles"),
             ("f", "f", "toggle full/centered layout"),
             ("q", "q", "quit"),
         ]))
@@ -101,6 +121,7 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
                 ("k", "k", "Secret helper (base64 entries)"),
                 ("V", "V", "Secret decode view (data, stringData, type keys)"),
             ])
+        edit.append(("S", "S", "manifest security scan"))
         edit.append(("M", "M", "deployment diagram (boxes + Mermaid)"))
         edit.extend([
             ("f", "f", "toggle full/centered layout"),
@@ -125,6 +146,8 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("A", "A", "apply (server dry-run first; press A again on the result to apply)"),
             ("D", "D", "diff against the cluster"),
             ("V", "V", "offline schema check against bundled CRDs"),
+            ("S", "S", "manifest security scan"),
+            ("P", "P", "apply plan preview"),
             ("M", "M", "deployment diagram"),
             (ESC, "Esc", "back to the editor"),
         ]))
@@ -158,10 +181,13 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
         ]))
         groups.append(("Actions", [
             ("a", "a", "pick a CRD to add to the chart"),
+            (CTRL_SPACE, "Ctrl+Space", "show annotation/label or template suggestions in editors"),
             ("n", "n", "new template file"),
             ("d", "d", "delete the selected template or document"),
             ("g", "g", "write the chart to helm_dir"),
             ("A", "A", "apply the chart (server dry-run first)"),
+            ("V", "V", "live values diff and revision history"),
+            ("L", "L", "rendered manifest list"),
             ("M", "M", "deployment diagram"),
             ("f", "f", "toggle full/centered layout"),
             ("q", "q", "menu"),
@@ -229,6 +255,8 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("D", "D", "diff against the cluster"),
             ("A", "A", "apply (server dry-run first)"),
             ("d", "d", "delete the file (press d twice)"),
+            ("v", "v", "saved versions of the selected manifest"),
+            ("C", "C", "compare saved manifest with the live object (choose side)"),
             ("r", "r", "reload the library"),
             ("f", "f", "toggle full/centered layout"),
             ("q", "q", "back"),
@@ -249,6 +277,10 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
         groups.append(("Actions", [
             (ENTER, "Enter", "logs / view for the selected resource"),
             ("l", "l", "logs / view for the selected resource"),
+            (" ", "Space", "mark/unmark the current row for multi-select"),
+            ("X", "X", "delete marked rows (press X twice)"),
+            ("T", "T", "restart marked workloads"),
+            ("L", "L", "label marked rows (or current row)"),
             ("d", "d", "delete the selected resource (press d twice)"),
             ("R", "R", "restart the selected workload"),
             ("s", "s", "scale the selected workload"),
@@ -357,6 +389,12 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("d", "d", "delete the selected image (press d twice)"),
             ("m", "m", "edit the mirror registries (saved to config)"),
             ("r", "r", "reload the list and mirrors from config"),
+            ("L", "L", "edit mirror login credentials"),
+            ("N", "N", "edit nodes for SSH pulls"),
+            ("t", "t", "pull status report for this node"),
+            ("g", "g", "toggle digest pinning for pulled images"),
+            ("C", "C", "copy the SSH pull script"),
+            ("S", "S", "run the pull script on nodes over SSH"),
         ]))
         groups.append(("Pull", [
             ("P", "P", "pull all images from the mirrors and re-tag them"),
@@ -366,6 +404,108 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("f", "f", "toggle full/centered layout"),
             ("q", "q", "back"),
             (ESC, "Esc", "back"),
+        ]))
+    elif screen == "security":
+        groups.append(("Actions", [
+            (UP, "↑", "scroll up"),
+            (DOWN, "↓", "scroll down"),
+            (PAGEUP, "PgUp", "page up"),
+            (PAGEDOWN, "PgDn", "page down"),
+            ("m", "m", "switch cluster/manifest scan"),
+            ("e", "e", "export Markdown cluster report"),
+            ("H", "H", "export HTML cluster report"),
+            ("r", "r", "run the check again"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"),
+            (ESC, "Esc", "back"),
+        ]))
+    elif screen == "nodes":
+        groups.append(("Nodes", [
+            (UP, "↑", "select previous node"),
+            (DOWN, "↓", "select next node"),
+            ("c", "c", "cordon or uncordon the selected node"),
+            ("D", "D", "drain the selected node (press D twice)"),
+            ("r", "r", "refresh node health"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"),
+            (ESC, "Esc", "back"),
+        ]))
+    elif screen in ("ingress", "storage", "rbac"):
+        groups.append(("Actions", [
+            (UP, "↑", "scroll up"),
+            (DOWN, "↓", "scroll down"),
+            (PAGEUP, "PgUp", "page up"),
+            (PAGEDOWN, "PgDn", "page down"),
+            ("r", "r", "refresh data"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"),
+            (ESC, "Esc", "back"),
+        ]))
+    elif screen == "helmdiff":
+        groups.append(("Helm diff and rollback", [
+            (UP, "↑", "select previous revision"),
+            (DOWN, "↓", "select next revision"),
+            ("B", "B", "roll back to the selected revision (press B twice)"),
+            ("r", "r", "refresh history and values diff"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"),
+            (ESC, "Esc", "back"),
+        ]))
+    elif screen == "applyplan":
+        groups.append(("Actions", [
+            (UP, "↑", "scroll up"), (DOWN, "↓", "scroll down"),
+            (PAGEUP, "PgUp", "page up"), (PAGEDOWN, "PgDn", "page down"),
+            ("r", "r", "refresh the plan"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"), (ESC, "Esc", "back"),
+        ]))
+    elif screen == "versions":
+        groups.append(("Saved versions", [
+            (UP, "↑", "select previous version"), (DOWN, "↓", "select next version"),
+            (ENTER, "Enter", "restore the selected version"),
+            ("d", "d", "delete the selected version (press d twice)"),
+            ("r", "r", "reload versions"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"), (ESC, "Esc", "back"),
+        ]))
+    elif screen == "clusterdiff":
+        groups.append(("Cluster diff", [
+            (UP, "↑", "scroll up"), (DOWN, "↓", "scroll down"),
+            (PAGEUP, "PgUp", "page up"), (PAGEDOWN, "PgDn", "page down"),
+            ("a", "a", "apply the saved manifest to the cluster"),
+            ("i", "i", "import the live object(s) into the local file"),
+            ("r", "r", "refresh the diff"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"), (ESC, "Esc", "back"),
+        ]))
+    elif screen == "plugins":
+        groups.append(("Plugins", [
+            (UP, "↑", "select previous action"), (DOWN, "↓", "select next action"),
+            (ENTER, "Enter", "run or copy the selected action"),
+            ("r", "r", "reload plugins"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"), (ESC, "Esc", "back"),
+        ]))
+    elif screen == "profiles":
+        groups.append(("Profiles", [
+            (UP, "↑", "select previous profile"), (DOWN, "↓", "select next profile"),
+            (ENTER, "Enter", "load the selected profile"),
+            ("s", "s", "save the current config as a profile"),
+            ("d", "d", "delete the selected profile (press d twice)"),
+            ("r", "r", "reload profiles"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"), (ESC, "Esc", "back"),
+        ]))
+    elif screen == "netpol":
+        groups.append(("NetworkPolicy builder", [
+            (UP, "↑", "select previous field"), (DOWN, "↓", "select next field"),
+            (ENTER, "Enter", "edit the selected field"),
+            ("c", "c", "copy the NetworkPolicy YAML"),
+            ("w", "w", "save the NetworkPolicy YAML to save_dir"),
+            ("g", "g", "save the NetworkPolicy YAML to save_dir"),
+            ("r", "r", "reset the form"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"), (ESC, "Esc", "back"),
         ]))
     elif screen == "keys":
         groups.append(("Key help", [

@@ -46,10 +46,64 @@ def refresh(out):
     refresh_mod.run(out)
 
 
+@cli.command()
+@click.argument("files", nargs=-1, required=True, type=click.Path(path_type=str))
+@click.option("--strict", is_flag=True, default=False,
+              help="Exit with an error when warnings are found too")
+def lint(files, strict):
+    """Lint YAML manifests offline (schema and style checks)."""
+    import os
+    from . import lint as lintmod
+    bad = False
+    for path in files:
+        if not os.path.exists(path):
+            click.echo(f"{path}: file not found", err=True)
+            bad = True
+            continue
+        try:
+            res = lintmod.lint_file(path)
+        except OSError as exc:
+            click.echo(f"{path}: {exc}", err=True)
+            bad = True
+            continue
+        mark = "OK" if res["ok"] else "ERROR"
+        click.echo(f"{path}: {mark} — {len(res['errors'])} error(s), {len(res['warnings'])} warning(s)")
+        for msg in res["errors"]:
+            click.echo(f"  error: {msg}")
+        for msg in res["warnings"]:
+            click.echo(f"  warning: {msg}")
+        for msg in res["notes"]:
+            click.echo(f"  note: {msg}")
+        if res["errors"] or (strict and res["warnings"]):
+            bad = True
+    if bad:
+        raise SystemExit(1)
+
+
 @cli.group()
 def helm():
     """Helm chart helpers."""
     pass
+
+
+@helm.command("render")
+@click.argument("chart_dir", type=click.Path(path_type=str))
+@click.option("--release", default="release", show_default=True, help="Release name")
+@click.option("--namespace", default="default", show_default=True, help="Namespace")
+@click.option("--values", "values_path", default=None, type=click.Path(path_type=str),
+              help="Extra values YAML file")
+@click.option("--context", default=None, help="kubeconfig context")
+def helm_render(chart_dir, release, namespace, values_path, context):
+    """Render a downloaded Helm chart and print the manifest list."""
+    res = helmmod.render_chart(chart_dir, release, namespace,
+                               values_path=values_path, context=context)
+    if not res["ok"]:
+        raise click.ClickException(res["error"] or "helm template failed")
+    click.echo(f"rendered {len(res['items'])} manifest(s) from {chart_dir}")
+    for item in res["items"]:
+        click.echo(f"  {item['kind']}/{item['name']}")
+    click.echo("")
+    click.echo(res["text"])
 
 
 @helm.command("init")
@@ -110,6 +164,32 @@ def doc(web, port, host, no_open, page_id, list_pages):
         webmod.run(port=p, open_browser=not no_open, host=host)
         return
     raise SystemExit(docmod.run(page_id=page_id, list_pages=list_pages))
+
+
+@cli.command()
+@click.option("--format", "fmt", type=click.Choice(["md", "html"]), default="md",
+              show_default=True)
+@click.option("--out", default=None, type=click.Path(path_type=str),
+              help="Write the report to this file (default: report_dir from config)")
+@click.option("--context", default=None, help="kubeconfig context")
+def report(fmt, out, context):
+    """Export a cluster report (resources, health, security, RBAC)."""
+    from . import report as reportmod
+    data = reportmod.build_report_data(context)
+    text = reportmod.html(data) if fmt == "html" else reportmod.markdown(data)
+    if out is None:
+        directory = config_mod.load_safe().get("report_dir", "reports")
+        import os
+        import time
+        os.makedirs(directory, exist_ok=True)
+        out = os.path.join(directory, "cluster-report-" + time.strftime("%Y%m%d-%H%M%S") + "." + fmt)
+    import os
+    parent = os.path.dirname(os.path.abspath(out))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(out, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    click.echo(f"wrote {out}")
 
 
 def main():

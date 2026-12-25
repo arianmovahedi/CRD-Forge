@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 import yaml
 
+from . import nodeconfig
 from .schema import BUNDLED
 
 
@@ -20,6 +21,15 @@ class Imported:
 def import_file(path):
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
+    meta = nodeconfig.extract_metadata(text)
+    if meta is not None:
+        key = meta.get("key")
+        if not any(b.key == key for b in BUNDLED):
+            raise ValueError(f"unsupported node configuration kind: {key}")
+        values = meta.get("values")
+        if not isinstance(values, dict):
+            raise ValueError("the crdforge metadata has no values")
+        return [Imported(key, dict(values))]
     return import_str(text)
 
 

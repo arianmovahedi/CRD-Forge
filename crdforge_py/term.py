@@ -324,6 +324,8 @@ def translate_char(ch):
         return "<CTRL_C>"
     if ch == "\x13":
         return "<CTRL_S>"
+    if ch == "\x00":
+        return "<CTRL_SPACE>"
     if len(ch) == 1 and ord(ch) < 32:
         return None
     return ch
