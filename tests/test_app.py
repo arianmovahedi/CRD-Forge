@@ -26,8 +26,14 @@ class AppBasicsTests(BaseCase):
     def test_menu_entries_and_navigation(self):
         a = self.new_app()
         entries = a.menu_entries()
-        self.assertEqual(entries, [("area", "crds"), ("helm",), ("area", "cli"),
-                                   ("contexts",), ("cluster",), ("import",)])
+        self.assertEqual(entries, [("group", "manifests"), ("group", "cluster"),
+                                   ("group", "tools"), ("group", "system")])
+        a.on_key(ENTER)
+        self.assertEqual(a.menu_page, "manifests")
+        self.assertEqual(a.menu_entries(), [("area", "crds"), ("helm",),
+                                            ("library",), ("import",)])
+        a.on_key(ESC)
+        self.assertEqual(a.menu_page, "root")
         a.on_key("/")
         for ch in "cluster":
             a.on_key(ch)
@@ -39,6 +45,8 @@ class AppBasicsTests(BaseCase):
 
     def test_menu_enter_opens_section_kind_tools(self):
         a = self.new_app()
+        a.on_key(ENTER)  # Manifests group
+        self.assertEqual(a.menu_page, "manifests")
         a.on_key(ENTER)  # CRDs area
         self.assertEqual(a.menu_page, "crds")
         self.assertEqual(len(a.menu_entries()), len(schema.sections()))
@@ -50,29 +58,40 @@ class AppBasicsTests(BaseCase):
         self.assertEqual(a.screen, appmod.SCREEN_BROWSER)
         self.assertIsNotNone(a.crd)
         a = self.new_app()
+        a.on_key(ENTER)  # Manifests
         a.menu_sel = 1
         a.on_key(ENTER)
         self.assertEqual(a.screen, appmod.SCREEN_HELM)
 
     def test_menu_escape_hierarchy_and_cli_area(self):
         a = self.new_app()
-        a.on_key(ENTER)  # CRDs
+        a.on_key(ENTER)  # Manifests group
+        a.on_key(ENTER)  # CRDs page
         a.on_key(ENTER)  # first section
         a.on_key(ESC)
         self.assertEqual(a.menu_page, "crds")
         self.assertIsNone(a.menu_section)
         self.assertEqual(a.menu_sel, 0)
         a.on_key(ESC)
-        self.assertEqual(a.menu_page, "root")
-        a.on_key(UP)  # wraps to the last root entry (Import live object)
-        self.assertEqual(a.menu_sel, 5)
-        a.on_key(DOWN)  # wraps back to CRDs
+        self.assertEqual(a.menu_page, "manifests")
         self.assertEqual(a.menu_sel, 0)
-        a.menu_sel = 2
+        a.on_key(ESC)
+        self.assertEqual(a.menu_page, "root")
+        a.on_key(UP)  # wraps to the last root group (System)
+        self.assertEqual(a.menu_sel, 3)
+        a.on_key(DOWN)  # wraps back to Manifests
+        self.assertEqual(a.menu_sel, 0)
+        a.menu_sel = 2  # Tools group
         a.on_key(ENTER)
+        self.assertEqual(a.menu_page, "tools")
+        a.menu_sel = 0
+        a.on_key(ENTER)  # CLI Tools
         self.assertEqual(a.menu_page, "cli")
         from crdforge_py import clitools
         self.assertEqual([e[0] for e in a.menu_entries()], ["tool"] * len(clitools.TOOL_KEYS))
+        a.on_key(ESC)
+        self.assertEqual(a.menu_page, "tools")
+        self.assertEqual(a.menu_sel, 0)
         a.on_key(ESC)
         self.assertEqual(a.menu_page, "root")
         self.assertEqual(a.menu_sel, 2)
@@ -162,6 +181,8 @@ class AppCliToolsTests(BaseCase):
         a = self.new_app()
         a.menu_sel = 2
         a.on_key(ENTER)
+        a.menu_sel = 0
+        a.on_key(ENTER)
         self.assertEqual(a.menu_page, "cli")
         self.assertEqual(a.menu_entries(),
                          [("tool", key) for key in clitools.TOOL_KEYS])
@@ -187,6 +208,8 @@ class AppCliToolsTests(BaseCase):
         from crdforge_py import clitools
         a = self.new_app()
         a.menu_sel = 2
+        a.on_key(ENTER)
+        a.menu_sel = 0
         a.on_key(ENTER)
         a.menu_sel = clitools.TOOL_KEYS.index("argo")
         a.on_key(ENTER)
@@ -820,7 +843,8 @@ class AppHelmTests(BaseCase):
         a.open_helm()
         a.on_key("q")
         self.assertEqual(a.screen, appmod.SCREEN_MENU)
-        self.assertEqual(a.menu_page, "root")
+        self.assertEqual(a.menu_page, "manifests")
+        self.assertEqual(a.menu_sel, 1)
         self.assertFalse(a.helm_mode)
         a.menu_sel = 0
         a.on_key(ENTER)

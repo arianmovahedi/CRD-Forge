@@ -44,7 +44,7 @@ stdout is not a terminal, it prints the selected page as plain text.
 The web page has TUI-style pages, short animated terminal demos, and live
 interactive examples: a mini TUI backed by real schemas and the emitter, a
 config editor, a kubectl command builder, a Helm template playground, and kind
-search over all 360 bundled kinds. The same page is at `http://127.0.0.1:<web_port>/`.
+search over all 361 bundled kinds. The same page is at `http://127.0.0.1:<web_port>/`.
 
 ## Docker
 
@@ -64,10 +64,14 @@ See [docker.md](docker.md) for ports, environment variables, and volumes.
 
 The app has these screens:
 
-1. **Menu** — root area selector with **CRDs**, **Helm chart builder**, and
-   **CLI Tools**. CRDs opens the ecosystem list, then resource kinds (including
-   Kubeadm configuration schemas). CLI Tools opens the builders for `kubectl`,
-   `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `etcdctl`, and `helm`.
+1. **Menu** — root section selector with four groups: **Manifests**, **Cluster**,
+   **Tools**, and **System**. They hold CRDs, Helm, the saved manifest library,
+   and import; the dashboard, resources, events, and logs; CLI Tools, contexts,
+   history, and the image puller; backups and the deployment diagram. CRDs opens
+   the ecosystem list, then resource kinds (including Kubeadm and Node
+   Configurations). CLI Tools opens the builders for `kubectl`, `cilium`,
+   `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `crictl`, `etcdctl`,
+   and `helm`.
 2. **Browser** — the field tree for one resource, with a documentation/render
    pane.
 3. **Generate** — shows the final YAML and an editable save path.
@@ -85,6 +89,12 @@ The app has these screens:
 | `x` | Open the kubeconfig context selector. |
 | `l` | Open the log reader for the active context. |
 | `i` | Import a live object from the active context. |
+| `h` | Open command history. |
+| `b` | Open backups. |
+| `e` | Open cluster events. |
+| `d` | Open the deployment diagram. |
+| `p` | Open the image puller. |
+| `F1` | Open the scrollable key-binding helper (works everywhere; `?` works when not typing). |
 | `s` | Open the queued-document picker. |
 | `f` | Toggle wide and centered layout. |
 | `Esc` | Go back one level: ecosystem → CRDs → root, or CLI Tools → root. At the root it quits. |
@@ -92,6 +102,20 @@ The app has these screens:
 
 While searching: type to filter, `Enter` opens the selected match, `Esc`
 closes search.
+
+### Image puller keys
+
+| Key | Action |
+| --- | --- |
+| `↑` / `↓` | Move between images. |
+| `a` | Add an image to pull and re-tag. |
+| `d` | Delete the selected image (press twice). |
+| `m` | Edit mirror registries; saved to `image_mirrors`. |
+| `c` | Copy the full pull script. |
+| `y` | Copy commands for the selected image. |
+| `p` / `P` | Run the selected image / all images on this node. |
+| `r` | Reload config and rebuild the plan. |
+| `Esc` / `q` | Back. |
 
 ### Browser keys
 
@@ -108,6 +132,8 @@ closes search.
 | `u` / `U` | Undo / redo value changes. |
 | `i` | Import a live object from the active context. |
 | `k` | On the Secret kind: open the base64 secret helper. |
+| `V` | On the Secret kind: open the decoded Secret view (reveal/copy values). |
+| `M` | Open the deployment diagram view. |
 | `o` | Queue the current document and start another. |
 | `s` | Pick a queued document to edit. |
 | `c` | Toggle documentation comments in the output. |
@@ -169,7 +195,7 @@ the browser (or Helm), `g` returns to the Generate screen when it exists, and
 ### CLI Tools builders
 
 Open **CLI Tools** on the root menu, then pick a builder: `kubectl`, `cilium`,
-`vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `etcdctl`, or `helm`. All builders share one wizard and return to the
+`vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `crictl`, `etcdctl`, or `helm`. All builders share one wizard and return to the
 CLI Tools list when you quit.
 
 The `kubectl` wizard steps are action, kind, name, flags, extra arguments (or

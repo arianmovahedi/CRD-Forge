@@ -6,9 +6,9 @@ copy, and run pipeline as the kubectl builder.
 
 ## Data
 
-- `SPECS` — dict of `ToolSpec` for `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `etcdctl`, and `helm`.
+- `SPECS` — dict of `ToolSpec` for `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `crictl`, `etcdctl`, and `helm`.
 - `TOOL_KEYS` — ordered CLI Tools menu entries:
-  `["kubectl", "cilium", "vault", "cnpg", "argo", "longhorn", "velero", "ctr", "etcdctl", "helm"]`.
+  `["kubectl", "cilium", "vault", "cnpg", "argo", "longhorn", "velero", "ctr", "crictl", "etcdctl", "helm"]`.
 - `TOOL_META` — per-tool menu metadata: display label, command string, blurb,
   and search keywords. `kubectl` metadata is defined here too, while its spec
   lives in `kubectl.py`.
@@ -59,6 +59,9 @@ copy, and run pipeline as the kubectl builder.
   containers list/info/remove/task exec, images list/pull/push/inspect/remove/
   tag/export/import, run, tasks list/kill/pause/resume/remove, snapshots list,
   plugins list, content list, custom.
+- **crictl** (23 actions, binary `crictl`) — version, info, pods, ps, inspect,
+  inspectp, inspecti, logs, images, pull, rmi, stats, statsps, runp, stopp, rmp,
+  create, start, stop, rm, exec, imagefsinfo, custom.
 - **etcdctl** (26 actions, binary `etcdctl`) — version, endpoint health/status,
   member list/add/remove/update, put, get, del, watch, lease grant/list/revoke/
   timetolive, snapshot save/status/restore, compact, defrag, alarm list/disarm,

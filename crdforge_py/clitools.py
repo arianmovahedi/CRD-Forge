@@ -1033,6 +1033,123 @@ def _etcdctl_actions():
     ]
 
 
+# ---- crictl ----------------------------------------------------------------
+
+def _crictl_actions():
+    def output():
+        return _choice("output", "-o", "output format",
+                       ["json", "yaml", "table", "go-template"])
+
+    return [
+        (_action("version", "version", "print the crictl and runtime versions", "version"), []),
+        (_action("info", "info", "show runtime and container runtime endpoint info", "info"), []),
+        (_action("pods", "pods", "list pod sandboxes", "pods"), [
+            _toggle("quiet", "-q", "print only pod sandbox IDs"),
+            output(),
+            _text("name", "--name", "filter pods by name"),
+            _text("namespace", "--namespace", "filter pods by namespace"),
+            _choice("state", "--state", "filter by pod state",
+                    ["ready", "notready", "unknown"]),
+            _text("label", "--label", "filter by label, e.g. app=web"),
+        ]),
+        (_action("ps", "ps", "list containers", "ps"), [
+            _toggle("all", "-a", "show all containers, including stopped ones"),
+            _toggle("quiet", "-q", "print only container IDs"),
+            output(),
+            _text("name", "--name", "filter containers by name"),
+            _text("pod", "--pod", "filter containers by pod ID"),
+            _choice("state", "--state", "filter by container state",
+                    ["created", "running", "exited", "unknown"]),
+            _text("label", "--label", "filter by label, e.g. app=web"),
+            _text("image", "--image", "filter by image"),
+        ]),
+        (_action("inspect", "inspect", "show details of a container", "inspect"), [
+            _pos("id", "<container>", "container ID", required=True),
+            output(),
+        ]),
+        (_action("inspectp", "inspectp", "show details of a pod sandbox", "inspectp"), [
+            _pos("id", "<pod>", "pod sandbox ID", required=True),
+            output(),
+        ]),
+        (_action("inspecti", "inspecti", "show details of an image", "inspecti"), [
+            _pos("image", "<image>", "image ID or name", required=True),
+            output(),
+        ]),
+        (_action("logs", "logs", "print container logs", "logs"), [
+            _pos("container", "<container>", "container ID", required=True),
+            _text("tail", "--tail", "number of lines from the end"),
+            _toggle("timestamps", "--timestamps", "prefix each line with a timestamp"),
+            _toggle("follow", "-f", "follow log output"),
+            _text("since", "--since", "show logs since a time, e.g. 10m"),
+        ]),
+        (_action("images", "images", "list images", "images"), [
+            _toggle("quiet", "-q", "print only image IDs"),
+            output(),
+            _toggle("digests", "--digests", "show image digests"),
+            _toggle("no_trunc", "--no-trunc", "do not truncate output"),
+        ]),
+        (_action("pull", "pull", "pull an image", "pull"), [
+            _pos("image", "<image>", "image reference", required=True),
+            _text("creds", "--creds", "registry credentials as user:password"),
+        ]),
+        (_action("rmi", "rmi", "remove images", "rmi"), [
+            _pos("images", "<image>…", "image IDs or names", required=True, tokens=True),
+            _toggle("prune", "--prune", "remove all unused images"),
+        ]),
+        (_action("stats", "stats", "show container resource usage", "stats"), [
+            _toggle("all", "-a", "show all containers"),
+            output(),
+            _toggle("no_stream", "--no-stream", "print once and exit"),
+            _text("name", "--name", "filter by container name"),
+            _text("label", "--label", "filter by label"),
+        ]),
+        (_action("statsps", "statsps", "show pod sandbox resource usage", "statsps"), [
+            output(),
+            _toggle("all", "-a", "show all pods"),
+            _toggle("no_stream", "--no-stream", "print once and exit"),
+        ]),
+        (_action("runp", "runp", "run a new pod sandbox", "runp"), [
+            _pos("pod", "<pod.json>", "pod sandbox config file", required=True),
+            _text("runtime", "--runtime", "runtime handler name"),
+        ]),
+        (_action("stopp", "stopp", "stop pod sandboxes", "stopp"), [
+            _pos("ids", "<pod>…", "pod sandbox IDs", required=True, tokens=True),
+            _text("timeout", "--timeout", "seconds to wait before killing"),
+        ]),
+        (_action("rmp", "rmp", "remove pod sandboxes", "rmp"), [
+            _pos("ids", "<pod>…", "pod sandbox IDs", required=True, tokens=True),
+            _toggle("force", "-f", "force remove running sandboxes"),
+        ]),
+        (_action("create", "create", "create a container in a sandbox", "create"), [
+            _pos("pod", "<pod>", "pod sandbox ID", required=True),
+            _pos("container", "<container.json>", "container config file", required=True),
+        ]),
+        (_action("start", "start", "start containers", "start"), [
+            _pos("ids", "<container>…", "container IDs", required=True, tokens=True),
+        ]),
+        (_action("stop", "stop", "stop running containers", "stop"), [
+            _pos("ids", "<container>…", "container IDs", required=True, tokens=True),
+            _text("timeout", "--timeout", "seconds to wait before killing"),
+        ]),
+        (_action("rm", "rm", "remove containers", "rm"), [
+            _pos("ids", "<container>…", "container IDs", required=True, tokens=True),
+            _toggle("force", "-f", "force remove running containers"),
+        ]),
+        (_action("exec", "exec", "run a command in a running container", "exec"), [
+            _pos("container", "<container>", "container ID", required=True),
+            _pos("command", "<command>…", "command and arguments", required=True, tokens=True),
+            _toggle("tty", "-t", "allocate a TTY"),
+            _toggle("stdin", "-i", "pass stdin to the container"),
+            _text("timeout", "--timeout", "seconds to wait before killing"),
+            _text("sync", "--sync", "synchronize stdout/stderr"),
+        ]),
+        (_action("imagefsinfo", "imagefsinfo", "show image filesystem usage", "imagefsinfo"), [
+            output(),
+        ]),
+        (_action("custom", "custom…", "type any crictl command tail", "", binary="crictl"), []),
+    ]
+
+
 # ---- helm ------------------------------------------------------------------
 
 def _helm_actions():
@@ -1226,6 +1343,14 @@ SPECS = {
         "ctr",
         custom_ids=("custom",),
     ),
+    "crictl": _collect(
+        "crictl", "crictl command builder", "crictl", _crictl_actions(),
+        "Build crictl commands for pod sandboxes, containers, logs, images, "
+        "exec, stats and filesystem info on a node.",
+        "pods · ps · logs · inspect · images · pull · exec · stats · runp · rmp",
+        "crictl",
+        custom_ids=("custom",),
+    ),
     "etcdctl": _collect(
         "etcdctl", "etcdctl command builder", "etcdctl", _etcdctl_actions(),
         "Build etcdctl commands for endpoint health, members, keys, leases, "
@@ -1245,7 +1370,7 @@ SPECS = {
 }
 
 TOOL_KEYS = ["kubectl", "cilium", "vault", "cnpg", "argo", "longhorn", "velero",
-             "ctr", "etcdctl", "helm"]
+             "ctr", "crictl", "etcdctl", "helm"]
 TOOL_META = {
     "kubectl": {
         "label": "kubectl",
@@ -1294,6 +1419,12 @@ TOOL_META = {
         "command": "ctr",
         "blurb": SPECS["ctr"].blurb,
         "search": "containerd ctr command builder containers images tasks snapshots namespaces plugins content " + SPECS["ctr"].blurb,
+    },
+    "crictl": {
+        "label": "crictl",
+        "command": "crictl",
+        "blurb": SPECS["crictl"].blurb,
+        "search": "crictl cri container runtime pods ps logs inspect images pull exec stats runp rmp " + SPECS["crictl"].blurb,
     },
     "etcdctl": {
         "label": "etcdctl",

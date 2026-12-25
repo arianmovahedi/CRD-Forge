@@ -1,0 +1,1693 @@
+"""Tests for the extended helper features: library, resources, events,
+port-forward, dry-run, schema check, Secret view, backups, history,
+deployment diagrams and crictl."""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import tarfile
+import unittest
+from unittest import mock
+
+from crdforge_py import (app as appmod, backup, clitools, cluster, config,
+                         diagram, history, keyhelp, manifestlib, nodeconfig,
+                         render, schema, secret, validate)
+from crdforge_py import kubectl as k
+from crdforge_py.keys import BACKSPACE, DOWN, ENTER, ESC, F1, TAB, UP
+from tests.base import BaseCase
+from tests.test_render_term import StubScreen
+
+
+class ValidateTests(unittest.TestCase):
+    def test_valid_manifests_pass(self):
+        for key, values in [
+            ("configmap", {"metadata": {"name": "cm"}}),
+            ("secret", {"metadata": {"name": "s"}, "type": "Opaque"}),
+            ("deployment", {
+                "metadata": {"name": "web"},
+                "spec": {
+                    "replicas": 2, "selector": {"matchLabels": {"app": "web"}},
+                    "template": {"metadata": {"labels": {"app": "web"}},
+                                 "spec": {"containers": [{"name": "web",
+                                                          "image": "nginx"}]}},
+                },
+            }),
+        ]:
+            crd = schema.load_crd(key)
+            from crdforge_py import emit
+            text, _ = emit.render_docs([(crd, values)], False)
+            res = validate.check_text(text)
+            self.assertTrue(res["ok"], res["errors"])
+            self.assertEqual(res["errors"], [])
+
+    def test_missing_required_and_wrong_types(self):
+        res = validate.check_text(
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\n"
+            "spec:\n  replicas: many\n")
+        self.assertFalse(res["ok"])
+        self.assertTrue(any("'selector'" in e for e in res["errors"]))
+        self.assertTrue(any("replicas" in e and "integer" in e for e in res["errors"]))
+
+    def test_yaml_error_and_missing_kind(self):
+        res = validate.check_text("kind: [oops")
+        self.assertFalse(res["ok"])
+        self.assertIn("invalid YAML", res["errors"][0])
+        res = validate.check_text("metadata:\n  name: x\n")
+        self.assertFalse(res["ok"])
+        self.assertTrue(any("apiVersion or kind" in e for e in res["errors"]))
+        res = validate.check_text("# only a comment\n")
+        self.assertFalse(res["ok"])
+
+    def test_unknown_kind_is_warning_not_error(self):
+        res = validate.check_text(
+            "apiVersion: example.com/v1\nkind: Widget\nmetadata:\n  name: w\n")
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["unknown_kinds"], ["Widget (example.com/v1)"])
+        self.assertTrue(res["warnings"])
+
+    def test_unknown_field_warns(self):
+        res = validate.check_text(
+            "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n"
+            "data:\n  a: b\nextra: 1\n")
+        self.assertTrue(res["ok"])
+        self.assertTrue(any("extra" in w for w in res["warnings"]))
+
+
+class SecretHelperTests(unittest.TestCase):
+    def test_type_keys_and_ensure(self):
+        self.assertEqual(secret.type_keys("kubernetes.io/dockerconfigjson"),
+                         [".dockerconfigjson"])
+        self.assertEqual(secret.type_keys("kubernetes.io/tls"), ["tls.crt", "tls.key"])
+        values = {"type": "kubernetes.io/dockerconfigjson",
+                  "data": {"user": "eA=="}}
+        secret.ensure_type_keys(values)
+        self.assertEqual(values["data"][".dockerconfigjson"], "")
+        self.assertEqual(values["data"]["user"], "eA==")
+        self.assertEqual(values["stringData"][".dockerconfigjson"], "")
+        # keeps an existing value
+        values2 = {"type": "kubernetes.io/tls",
+                   "data": {"tls.crt": "YQ==", "tls.key": "Yg=="}}
+        secret.ensure_type_keys(values2)
+        self.assertEqual(values2["data"]["tls.crt"], "YQ==")
+        # Opaque adds nothing
+        values3 = {"type": "Opaque"}
+        secret.ensure_type_keys(values3)
+        self.assertNotIn("data", values3)
+        self.assertNotIn("stringData", values3)
+
+    def test_decode_data_stringdata_and_missing_required(self):
+        info = secret.decode_secret({
+            "type": "kubernetes.io/dockerconfigjson",
+            "data": {".dockerconfigjson": base64.b64encode(b'{"auths":{}}').decode()},
+            "stringData": {"helper": "plain"},
+        })
+        entries = {(e["field"], e["key"]): e for e in info["entries"]}
+        self.assertEqual(entries[("data", ".dockerconfigjson")]["value"], '{"auths":{}}')
+        self.assertTrue(entries[("data", ".dockerconfigjson")]["encoded"])
+        self.assertEqual(entries[("stringData", "helper")]["value"], "plain")
+        self.assertFalse(entries[("stringData", "helper")]["encoded"])
+        # missing required keys appear in the view
+        info2 = secret.decode_secret({"type": "kubernetes.io/tls"})
+        keys = [e["key"] for e in info2["entries"]]
+        self.assertEqual(keys, ["tls.crt", "tls.key"])
+        self.assertTrue(all(e["missing"] for e in info2["entries"]))
+
+    def test_decode_handles_bad_base64_and_binary(self):
+        info = secret.decode_secret({
+            "data": {"bad": "!!notbase64!!",
+                     "bin": base64.b64encode(b"\xff\x00").decode()},
+        })
+        entries = {e["key"]: e for e in info["entries"]}
+        self.assertIsNone(entries["bad"]["value"])
+        self.assertTrue(entries["bad"]["error"])
+        self.assertTrue(entries["bin"]["binary"])
+        self.assertIn("\\xff\\x00", entries["bin"]["value"])
+
+
+class LibraryTests(BaseCase):
+    def test_list_and_delete_manifests(self):
+        self.write("a.yaml", "kind: ConfigMap\n")
+        self.write("b.yml", "kind: Secret\n")
+        self.write("c.json", "{}\n")
+        self.write("notes.txt", "ignore")
+        os.makedirs(os.path.join(self.tmp, "sub"), exist_ok=True)
+        rows = manifestlib.list_manifests(self.tmp)
+        self.assertEqual(sorted(r["name"] for r in rows), ["a.yaml", "b.yml", "c.json"])
+        self.assertTrue(all(r["path"].startswith(self.tmp) for r in rows))
+        ok, err = manifestlib.delete_manifest(rows[0]["path"])
+        self.assertTrue(ok)
+        self.assertIsNone(err)
+        self.assertEqual(len(manifestlib.list_manifests(self.tmp)), 2)
+        ok, err = manifestlib.delete_manifest(os.path.join(self.tmp, "nope.yaml"))
+        self.assertFalse(ok)
+        self.assertTrue(err)
+        self.assertEqual(manifestlib.list_manifests(os.path.join(self.tmp, "missing")), [])
+
+    def test_app_library_edit_diff_apply_delete(self):
+        a = self.new_app()
+        a.config["save_dir"] = self.tmp
+        manifest = self.write("cm.yaml",
+                              "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n")
+        a.open_library()
+        self.assertEqual(a.screen, appmod.SCREEN_LIBRARY)
+        self.assertEqual(a.library_state["files"][0]["path"], manifest)
+        # diff
+        with mock.patch.object(cluster, "diff_manifest",
+                               return_value=cluster.RunResult(True, "--- a\n+++ b\n+x\n")) as diff:
+            a.on_key("D")
+        self.assertEqual(a.screen, appmod.SCREEN_DONE)
+        self.assertIn("changes found", a.done_result["title"])
+        diff.assert_called_once_with(None, manifest)
+        a.on_key("r")
+        self.assertEqual(a.screen, appmod.SCREEN_LIBRARY)
+        # apply: dry-run then apply
+        with mock.patch.object(cluster, "dry_run_manifest",
+                               return_value=cluster.RunResult(True, "ok\n")) as dry, \
+                mock.patch.object(cluster, "apply_manifest",
+                                  return_value=cluster.RunResult(True, "configured\n")) as apply:
+            a.on_key("A")
+            self.assertEqual(a.done_result["action"], "dryrun")
+            dry.assert_called_once_with(None, manifest)
+            apply.assert_not_called()
+            a.on_key("A")
+        apply.assert_called_once_with(None, manifest)
+        self.assertIn("Applied", a.done_result["title"])
+        a.on_key("r")
+        self.assertEqual(a.screen, appmod.SCREEN_LIBRARY)
+        # edit
+        a.on_key(ENTER)
+        self.assertEqual(a.screen, appmod.SCREEN_BROWSER)
+        self.assertEqual(a.crd.kind, "ConfigMap")
+        self.assertEqual(a.source_path, manifest)
+        # delete needs two d presses
+        a.open_library()
+        a.on_key("d")
+        self.assertTrue(os.path.exists(manifest))
+        self.assertEqual(a.library_state["confirm"], manifest)
+        a.on_key("d")
+        self.assertFalse(os.path.exists(manifest))
+        self.assertEqual(a.library_state["files"], [])
+
+    def test_app_library_blocks_invalid_schema_and_reports_empty(self):
+        a = self.new_app()
+        a.config["save_dir"] = self.tmp
+        a.open_library()
+        a.on_key("A")
+        self.assertIn("no manifests", a.message)
+        self.write("bad.yaml",
+                   "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec: {}\n")
+        a.open_library()
+        with mock.patch.object(cluster, "dry_run_manifest") as dry:
+            a.on_key("A")
+        dry.assert_not_called()
+        self.assertEqual(a.done_result["action"], "validate")
+        self.assertFalse(a.done_result["ok"])
+        self.assertIn("Schema check failed", a.done_result["title"])
+
+    def test_library_render(self):
+        render.init_colors()
+        a = self.new_app()
+        a.config["save_dir"] = self.tmp
+        self.write("cm.yaml", "kind: ConfigMap\n")
+        a.open_library()
+        screen = StubScreen()
+        render.draw(screen, a)
+        out = screen.text()
+        self.assertIn("Saved manifest library", out)
+        self.assertIn("cm.yaml", out)
+
+
+class ClusterActionTests(unittest.TestCase):
+    def test_dry_run_and_helm_dry_run_args(self):
+        with mock.patch("crdforge_py.cluster.run",
+                        return_value=cluster.RunResult(True, "ok")) as run:
+            res = cluster.dry_run_manifest("prod", "/tmp/a.yaml")
+        self.assertTrue(res.ok)
+        self.assertEqual(run.call_args[0][0],
+                         ["apply", "--dry-run=server", "-f", "/tmp/a.yaml",
+                          "--context", "prod"])
+        with mock.patch("crdforge_py.cluster._run",
+                        return_value=cluster.RunResult(True, "ok")) as hrun:
+            cluster.helm_apply("prod", "web", "/tmp/chart", "shop", dry_run=True)
+        self.assertIn("--dry-run=server", hrun.call_args[0][1])
+
+    def test_list_resources_parses_kinds(self):
+        pods = {"items": [{
+            "metadata": {"name": "web-0", "namespace": "shop"},
+            "status": {"phase": "Running",
+                       "containerStatuses": [{"name": "web", "restartCount": 3}]},
+            "spec": {"nodeName": "n1"},
+        }]}
+        deps = {"items": [{
+            "metadata": {"name": "web", "namespace": "shop"},
+            "spec": {"replicas": 3},
+            "status": {"readyReplicas": 2},
+        }]}
+        nodes = {"items": [{
+            "metadata": {"name": "n1"},
+            "status": {"conditions": [{"type": "Ready", "status": "True"}],
+                       "nodeInfo": {"kubeletVersion": "v1.32.0"}},
+        }]}
+        calls = []
+
+        def fake(args, timeout=25):
+            calls.append(args)
+            if args[:2] == ["get", "pods"]:
+                return cluster.RunResult(True, json.dumps(pods))
+            if args[:2] == ["get", "deployments"]:
+                return cluster.RunResult(True, json.dumps(deps))
+            if args[:2] == ["get", "nodes"]:
+                return cluster.RunResult(True, json.dumps(nodes))
+            return cluster.RunResult(False, "", "nope")
+
+        with mock.patch("crdforge_py.cluster.run", side_effect=fake):
+            res = cluster.list_resources("prod", "pods", None)
+            self.assertEqual(res["rows"][0]["status"], "Running")
+            self.assertEqual(res["rows"][0]["restarts"], 3)
+            self.assertEqual(res["rows"][0]["containers"], ["web"])
+            self.assertIn("-A", calls[0])
+            res = cluster.list_resources("prod", "deployments", "shop")
+            self.assertEqual(res["rows"][0]["status"], "2/3")
+            self.assertEqual(res["rows"][0]["replicas"], 3)
+            self.assertIn("-n", calls[1])
+            res = cluster.list_resources("prod", "nodes", None)
+            self.assertEqual(res["rows"][0]["status"], "Ready")
+            self.assertNotIn("-A", calls[2])
+
+    def test_delete_scale_restart_args(self):
+        with mock.patch("crdforge_py.cluster.run",
+                        return_value=cluster.RunResult(True, "ok")) as run:
+            cluster.delete_resource("prod", "pods", "web-0", "shop")
+            cluster.scale_resource("prod", "deployments", "web", 4, "shop")
+            cluster.restart_resource("prod", "daemonsets", "agent", None)
+        calls = [c[0][0] for c in run.call_args_list]
+        self.assertEqual(calls[0], ["delete", "pods", "web-0", "-n", "shop",
+                                    "--context", "prod"])
+        self.assertEqual(calls[1], ["scale", "deployments/web", "--replicas=4",
+                                    "-n", "shop", "--context", "prod"])
+        self.assertEqual(calls[2], ["rollout", "restart", "daemonsets/agent",
+                                    "--context", "prod"])
+
+    def test_events_parse_and_sort(self):
+        data = {"items": [
+            {"type": "Normal", "reason": "Started", "message": "started",
+             "involvedObject": {"kind": "Pod", "name": "web-0", "namespace": "shop"},
+             "lastTimestamp": "2026-01-01T10:00:00Z", "count": 1},
+            {"type": "Warning", "reason": "BackOff", "message": "back off",
+             "involvedObject": {"kind": "Pod", "name": "web-0", "namespace": "shop"},
+             "lastTimestamp": "2026-01-01T11:00:00Z", "count": 5},
+        ]}
+        with mock.patch("crdforge_py.cluster.run",
+                        return_value=cluster.RunResult(True, json.dumps(data))) as run:
+            res = cluster.get_events("prod", None)
+        self.assertEqual(res["events"][0]["reason"], "BackOff")
+        self.assertEqual(res["events"][0]["count"], 5)
+        self.assertEqual(res["events"][0]["object"], "Pod/web-0")
+        self.assertIn("-A", run.call_args[0][0])
+
+    def test_port_forward_command_and_start(self):
+        args = cluster.port_forward_command("prod", "pod", "web-0", "shop", 8080, 80)
+        self.assertEqual(args, ["kubectl", "port-forward", "pod/web-0", "8080:80",
+                                "-n", "shop", "--context", "prod"])
+        self.assertIn("kubectl port-forward deployment/web 8080:80",
+                      cluster.port_forward_text("prod", "deployment", "web", None,
+                                                8080, 80))
+        proc = mock.Mock()
+        proc.pid = 4242
+        with mock.patch("crdforge_py.cluster.subprocess.Popen",
+                        return_value=proc) as popen:
+            res = cluster.start_port_forward("prod", "service", "web", "shop", 8080, 80)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["pid"], 4242)
+        self.assertIn("port-forward", res["command"])
+        popen.assert_called_once()
+        with mock.patch("crdforge_py.cluster.port_forward_command",
+                        return_value=["kubectl", "port-forward"]), \
+                mock.patch("crdforge_py.cluster.subprocess.Popen",
+                           side_effect=FileNotFoundError):
+            res = cluster.start_port_forward(None, "pod", "x", None, 1, 2)
+        self.assertFalse(res["ok"])
+        self.assertIn("not installed", res["error"])
+
+
+class ResourceAppTests(BaseCase):
+    def _app(self, kind="pods"):
+        a = self.new_app()
+        a.kube_context = "prod"
+        rows = {
+            "pods": [{"name": "web-0", "namespace": "shop", "status": "Running",
+                      "detail": "restarts:0", "containers": ["web"], "restarts": 0,
+                      "node": "n1", "replicas": None}],
+            "deployments": [{"name": "web", "namespace": "shop", "status": "2/2",
+                             "detail": "ready 2/2", "containers": [], "restarts": 0,
+                             "node": "", "replicas": 2}],
+            "services": [{"name": "web", "namespace": "shop", "status": "ClusterIP",
+                          "detail": "ports:80", "containers": [], "restarts": 0,
+                          "node": "", "replicas": None}],
+        }[kind]
+        patches = [
+            mock.patch.object(cluster, "list_contexts",
+                              return_value={"contexts": ["prod"], "current": "prod", "error": None}),
+            mock.patch.object(cluster, "list_resources",
+                              return_value={"rows": rows, "error": None}),
+            mock.patch.object(cluster, "list_namespaces",
+                              return_value={"namespaces": ["default", "shop"], "error": None}),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        a.open_resources(kind)
+        return a
+
+    def test_resource_logs_delete_restart_scale_portforward(self):
+        a = self._app("deployments")
+        self.assertEqual(a.screen, appmod.SCREEN_RESOURCES)
+        # kind cycle
+        a.on_key("k")
+        self.assertEqual(a.resource_state["kind"], "statefulsets")
+        a.open_resources("deployments")
+        # namespace cycle
+        a.on_key("n")
+        self.assertEqual(a.resource_state["namespace"], "default")
+        a.open_resources("deployments")
+        # scale modal
+        with mock.patch.object(cluster, "scale_resource",
+                               return_value=cluster.RunResult(True, "scaled")) as scale:
+            a.on_key("s")
+            self.assertIsNotNone(a.modal)
+            self.assertEqual(a.modal.input, "2")
+            a.modal.input = "5"
+            a.modal.cursor = 1
+            a.on_key(ENTER)
+        self.assertIsNone(a.modal)
+        scale.assert_called_once_with("prod", "deployments", "web", 5, "shop")
+        self.assertIn("scaled", a.message)
+        # invalid scale keeps modal
+        a.on_key("s")
+        a.modal.input = "x"
+        a.on_key(ENTER)
+        self.assertIsNotNone(a.modal)
+        self.assertIn("whole number", a.modal.error)
+        a.on_key(ESC)
+        # restart
+        with mock.patch.object(cluster, "restart_resource",
+                               return_value=cluster.RunResult(True, "restarted")) as restart:
+            a.on_key("R")
+        restart.assert_called_once_with("prod", "deployments", "web", "shop")
+        # port-forward
+        with mock.patch.object(cluster, "start_port_forward",
+                               return_value={"ok": True, "pid": 99,
+                                             "command": "kubectl port-forward deployment/web 8080:80 -n shop",
+                                             "log": "/tmp/x.log", "error": None}) as pf:
+            a.on_key("p")
+            self.assertEqual(a.modal.input, "8080:80")
+            a.on_key(ENTER)
+        self.assertIsNone(a.modal)
+        pf.assert_called_once_with("prod", "deployment", "web", "shop", 8080, 80)
+        self.assertIn("port-forward started", a.message)
+        hist = history.load()
+        self.assertIn("kubectl port-forward deployment/web 8080:80 -n shop", hist)
+        # bad port-forward input keeps modal
+        a.on_key("p")
+        a.modal.input = "nope"
+        a.on_key(ENTER)
+        self.assertIsNotNone(a.modal)
+        self.assertIn("local:remote", a.modal.error)
+        a.on_key(ESC)
+        # delete requires confirmation
+        with mock.patch.object(cluster, "delete_resource",
+                               return_value=cluster.RunResult(True, "deleted")) as delete:
+            a.on_key("d")
+            delete.assert_not_called()
+            a.on_key("d")
+        delete.assert_called_once_with("prod", "deployments", "web", "shop")
+
+    def test_pod_logs_from_resources_and_other_object_view(self):
+        a = self._app("pods")
+        with mock.patch.object(cluster, "pod_logs",
+                               return_value=cluster.RunResult(True, "hello\n")) as logs:
+            a.on_key(ENTER)
+        self.assertEqual(a.screen, appmod.SCREEN_LOGS)
+        self.assertEqual(a.logs_state["view"], "view")
+        self.assertEqual(a.logs_state["text"], "hello\n")
+        logs.assert_called_once()
+        a.on_key(ESC)  # back to pod list
+        a.on_key(ESC)  # back to resources
+        self.assertEqual(a.screen, appmod.SCREEN_RESOURCES)
+        b = self._app("services")
+        with mock.patch.object(cluster, "get_object",
+                               return_value=cluster.RunResult(True, "kind: Service\n")):
+            b.on_key(ENTER)
+        self.assertEqual(b.screen, appmod.SCREEN_DONE)
+        self.assertEqual(b.done_result["action"], "view")
+        self.assertIn("kind: Service", b.done_result["output"])
+        b.on_key("r")
+        self.assertEqual(b.screen, appmod.SCREEN_RESOURCES)
+
+    def test_resources_render_and_dashboard_keys(self):
+        render.init_colors()
+        a = self._app("pods")
+        screen = StubScreen()
+        render.draw(screen, a)
+        out = screen.text()
+        self.assertIn("Cluster resources", out)
+        self.assertIn("web-0", out)
+        a.screen = appmod.SCREEN_CLUSTER
+        with mock.patch.object(cluster, "get_events",
+                               return_value={"events": [], "error": None}):
+            a.on_key("e")
+        self.assertEqual(a.screen, appmod.SCREEN_EVENTS)
+        with mock.patch.object(cluster, "list_resources",
+                               return_value={"rows": [], "error": None}):
+            a.screen = appmod.SCREEN_CLUSTER
+            a.on_key("R")
+        self.assertEqual(a.screen, appmod.SCREEN_RESOURCES)
+
+    def test_events_app_cycle_and_render(self):
+        a = self.new_app()
+        a.kube_context = "prod"
+        render.init_colors()
+        ev = {"type": "Warning", "reason": "FailedScheduling",
+              "object": "Pod/web-0", "namespace": "shop", "message": "no nodes",
+              "count": 3, "time": "2026-01-01T10:00:00Z"}
+        with mock.patch.object(cluster, "list_contexts",
+                               return_value={"contexts": ["prod"], "current": "prod", "error": None}), \
+                mock.patch.object(cluster, "get_events",
+                                  return_value={"events": [ev], "error": None}) as ge, \
+                mock.patch.object(cluster, "list_namespaces",
+                                  return_value={"namespaces": ["default", "shop"], "error": None}):
+            a.open_events()
+            self.assertEqual(a.screen, appmod.SCREEN_EVENTS)
+            self.assertEqual(a.events_state["events"][0]["reason"], "FailedScheduling")
+            screen = StubScreen()
+            render.draw(screen, a)
+            self.assertIn("Cluster events", screen.text())
+            self.assertIn("FailedScheduling", screen.text())
+            a.on_key("n")
+            self.assertEqual(a.events_state["namespace"], "default")
+            self.assertIn("default", str(ge.call_args_list))
+            a.on_key("r")
+            self.assertEqual(a.events_state["namespace"], "default")
+            a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_MENU)
+
+
+class DryRunAndSchemaAppTests(BaseCase):
+    def _gen_app(self):
+        a = self.new_app()
+        a.kube_context = "prod"
+        a.select_crd("configmap")
+        a.values = {"metadata": {"name": "cm"}}
+        a.open_generate()
+        target = os.path.join(self.tmp, "cm.yaml")
+        a.gen.path_input = target
+        a.gen.cursor = len(target)
+        return a, target
+
+    def test_dry_run_failure_stops_apply_and_r_returns_generate(self):
+        a, target = self._gen_app()
+        with mock.patch.object(cluster, "dry_run_manifest",
+                               return_value=cluster.RunResult(False, "", "denied")) as dry, \
+                mock.patch.object(cluster, "apply_manifest") as apply:
+            a.on_key("A")
+        dry.assert_called_once_with("prod", target)
+        apply.assert_not_called()
+        self.assertIn("dry-run failed", a.done_result["title"])
+        self.assertIsNone(a.pending_apply)
+        a.on_key("A")
+        apply.assert_not_called()
+        a.on_key("r")
+        self.assertEqual(a.screen, appmod.SCREEN_BROWSER)
+
+    def test_dry_run_can_be_disabled(self):
+        a, target = self._gen_app()
+        a.config["server_dry_run"] = False
+        with mock.patch.object(cluster, "apply_manifest",
+                               return_value=cluster.RunResult(True, "applied")) as apply, \
+                mock.patch.object(cluster, "dry_run_manifest") as dry:
+            a.on_key("A")
+        dry.assert_not_called()
+        apply.assert_called_once_with("prod", target)
+        self.assertIn("Applied", a.done_result["title"])
+
+    def test_schema_check_key_blocks_apply(self):
+        a = self.new_app()
+        a.select_crd("deployment")
+        a.values = {"metadata": {"name": "web"},
+                    "spec": {"replicas": "many"}}
+        a.open_generate()
+        target = os.path.join(self.tmp, "web.yaml")
+        a.gen.path_input = target
+        a.gen.cursor = len(target)
+        with mock.patch.object(cluster, "dry_run_manifest") as dry, \
+                mock.patch.object(cluster, "apply_manifest") as apply:
+            a.on_key("A")
+        dry.assert_not_called()
+        apply.assert_not_called()
+        self.assertEqual(a.done_result["action"], "validate")
+        self.assertFalse(a.done_result["ok"])
+        self.assertIn("Schema check failed", a.done_result["title"])
+        a.screen = appmod.SCREEN_GENERATE
+        a.on_key("V")
+        self.assertIn("Offline schema check", a.done_result["title"])
+
+    def test_validate_key_on_valid_manifest(self):
+        a, target = self._gen_app()
+        with mock.patch.object(cluster, "apply_manifest") as apply:
+            a.on_key("V")
+        self.assertEqual(a.done_result["action"], "validate")
+        self.assertTrue(a.done_result["ok"])
+        self.assertIn("passed", a.done_result["title"])
+        self.assertIn("no issues", a.done_result["output"])
+        apply.assert_not_called()
+
+
+class SecretAppTests(BaseCase):
+    def test_type_selection_shows_dockerconfigjson_keys(self):
+        a = self.new_app()
+        a.select_crd("secret")
+        a.set_value(["type"], "kubernetes.io/dockerconfigjson")
+        self.assertIn(".dockerconfigjson", a.values["data"])
+        self.assertIn(".dockerconfigjson", a.values["stringData"])
+        self.expanded = {"", "metadata", "data", "stringData"}
+        a.rebuild_rows()
+        previews = [str(r.value_preview or "") for r in a.rows
+                    if r.label in ("data", "stringData")]
+        self.assertTrue(any(".dockerconfigjson" in x for x in previews), previews)
+        a.open_secret_helper()
+        self.assertTrue(any("dockerconfigjson" in d for d in a.modal.desc))
+        a.on_key(ESC)
+
+    def test_secret_view_reveals_and_copies(self):
+        render.init_colors()
+        a = self.new_app()
+        a.select_crd("secret")
+        a.set_value(["type"], "kubernetes.io/tls")
+        token = base64.b64encode(b"cert-data").decode()
+        a.set_value(["data", "tls.crt"], token)
+        a.on_key("V")
+        self.assertEqual(a.screen, appmod.SCREEN_SECRET)
+        info = a.secret_view["info"]
+        self.assertEqual(info["type"], "kubernetes.io/tls")
+        entries = info["entries"]
+        self.assertEqual([(e["field"], e["key"]) for e in entries[:2]],
+                         [("data", "tls.crt"), ("data", "tls.key")])
+        self.assertTrue(entries[1]["missing"] or entries[1]["value"] == "")
+        screen = StubScreen()
+        render.draw(screen, a)
+        out = screen.text()
+        self.assertIn("Secret view", out)
+        self.assertIn("tls.crt", out)
+        self.assertIn("••••", out)
+        a.on_key("v")
+        screen = StubScreen()
+        render.draw(screen, a)
+        self.assertIn("cert-data", screen.text())
+        with mock.patch("crdforge_py.kubectl.copy_to_clipboard",
+                        return_value=(True, None)) as clip:
+            a.on_key("c")
+        clip.assert_called_once_with("cert-data")
+        self.assertIn("copied decoded value", a.message)
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_BROWSER)
+
+    def test_secret_view_handles_stringdata_and_missing_copy(self):
+        a = self.new_app()
+        a.select_crd("secret")
+        a.values = {"metadata": {"name": "s"},
+                    "type": "kubernetes.io/tls",
+                    "stringData": {"plain": "hello"}}
+        a.open_secret_view()
+        entries = a.secret_view["info"]["entries"]
+        self.assertEqual(entries[0]["field"], "stringData")
+        self.assertEqual(entries[0]["value"], "hello")
+        a.on_key("c")
+        self.assertIn("copied", a.message)
+        a.on_key(DOWN)  # required key that is not set
+        with mock.patch("crdforge_py.kubectl.copy_to_clipboard") as clip:
+            a.on_key("c")
+        clip.assert_not_called()
+        self.assertIn("required but not set", a.message)
+
+
+class HistoryTests(BaseCase):
+    def test_history_round_trip_limit_and_remove(self):
+        self.assertEqual(history.load(), [])
+        history.add("kubectl get pods")
+        history.add("cilium status")
+        history.add("kubectl get pods")
+        self.assertEqual(history.load(), ["kubectl get pods", "cilium status"])
+        history.add("a", limit=2)
+        history.add("b", limit=2)
+        history.add("c", limit=2)
+        self.assertEqual(history.load(), ["c", "b"])
+        history.remove("b")
+        self.assertEqual(history.load(), ["c"])
+        history.clear()
+        self.assertEqual(history.load(), [])
+        # corrupt file is ignored
+        with open(history.history_path(), "w", encoding="utf-8") as fh:
+            fh.write("not json")
+        self.assertEqual(history.load(), [])
+
+    def test_kubectl_copy_and_run_are_recorded_and_history_screen(self):
+        render.init_colors()
+        a = self.new_app()
+        a.kube_context = "prod"
+        a.open_kubectl()
+        state = a.kubectl
+        state.pick_action("get")
+        state.kind = "pods"
+        state.context_checked = True
+        state.enter_stage("review")
+        with mock.patch("crdforge_py.kubectl.copy_to_clipboard",
+                        return_value=(True, None)):
+            a.on_key("c")
+        self.assertEqual(history.load(), ["kubectl get pods"])
+        state.enter_stage("review")
+        ran = []
+        a.run_shell = lambda cmd: ran.append(cmd)
+        a.on_key("r")
+        self.assertEqual(ran, ["kubectl --context prod get pods"])
+        self.assertIn("kubectl --context prod get pods", history.load())
+        a.open_history()
+        self.assertEqual(a.screen, appmod.SCREEN_HISTORY)
+        screen = StubScreen()
+        render.draw(screen, a)
+        self.assertIn("Command history", screen.text())
+        self.assertIn("kubectl --context prod get pods", screen.text())
+        with mock.patch("crdforge_py.kubectl.copy_to_clipboard",
+                        return_value=(True, None)) as clip:
+            a.on_key(ENTER)
+        clip.assert_called_once_with("kubectl --context prod get pods")
+        a.on_key("x")
+        self.assertEqual(len(a.history), 1)
+        a.on_key("R")
+        self.assertIn("kubectl --context prod get pods", ran)
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_MENU)
+
+
+class BackupTests(BaseCase):
+    def test_create_list_restore_and_skip_backup_dir(self):
+        src = os.path.join(self.tmp, "src")
+        os.makedirs(src)
+        with open(os.path.join(src, "cm.yaml"), "w") as fh:
+            fh.write("kind: ConfigMap\n")
+        with open(os.path.join(src, "skip.txt"), "w") as fh:
+            fh.write("x")
+        bdir = os.path.join(src, "backups")
+        res = backup.create_backup(bdir, sources=[src],
+                                   extra_files={"current/manifest.yaml": "kind: Secret\n"},
+                                   meta={"context": "prod"})
+        self.assertTrue(res["ok"], res["error"])
+        self.assertTrue(os.path.exists(res["path"]))
+        self.assertIn("src/cm.yaml", res["files"])
+        self.assertIn("current/manifest.yaml", res["files"])
+        self.assertIn("backup.json", res["files"])
+        self.assertFalse(any("backups/" in f for f in res["files"]))
+        rows = backup.list_backups(bdir)
+        self.assertEqual(len(rows), 1)
+        dest = os.path.join(self.tmp, "restore")
+        rr = backup.restore_backup(res["path"], dest)
+        self.assertTrue(rr["ok"], rr["error"])
+        self.assertTrue(os.path.exists(os.path.join(dest, "src", "cm.yaml")))
+        self.assertTrue(os.path.exists(os.path.join(dest, "current", "manifest.yaml")))
+        meta = json.loads(self.read(os.path.join(dest, "backup.json")))
+        self.assertEqual(meta["context"], "prod")
+
+    def test_restore_refuses_unsafe_paths(self):
+        bad = os.path.join(self.tmp, "bad.tar.gz")
+        with tarfile.open(bad, "w:gz") as tf:
+            data = b"oops"
+            info = tarfile.TarInfo("../escape.txt")
+            info.size = len(data)
+            import io
+            tf.addfile(info, io.BytesIO(data))
+        res = backup.restore_backup(bad, os.path.join(self.tmp, "out"))
+        self.assertFalse(res["ok"])
+        self.assertIn("unsafe", res["error"])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "escape.txt")))
+
+    def test_collect_saved_files_only_known_extensions(self):
+        self.write("a.yaml", "x")
+        self.write("containerd.toml", "x")
+        self.write("image.png", "x")
+        self.write(".hidden.yaml", "x")
+        names = [os.path.basename(p) for p in backup.collect_saved_files(self.tmp)]
+        self.assertEqual(sorted(names), ["a.yaml", "containerd.toml"])
+
+    def test_app_backup_and_restore_flow(self):
+        render.init_colors()
+        a = self.new_app()
+        save = os.path.join(self.tmp, "saved")
+        os.makedirs(save)
+        self.write("saved/cm.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n")
+        self.write("saved/containerd.toml", "version = 2\n")
+        chart = os.path.join(self.tmp, "chart")
+        os.makedirs(chart)
+        with open(os.path.join(chart, "Chart.yaml"), "w") as fh:
+            fh.write("apiVersion: v2\nname: c\n")
+        a.config["save_dir"] = save
+        a.config["helm_dir"] = chart
+        a.config["diagram_dir"] = os.path.join(self.tmp, "diagrams")
+        a.config["backup_dir"] = os.path.join(self.tmp, "backups")
+        a.select_crd("configmap")
+        a.values = {"metadata": {"name": "current"}}
+        a.open_backups()
+        self.assertEqual(a.screen, appmod.SCREEN_BACKUPS)
+        a.on_key("b")
+        self.assertIn("backup created", a.message)
+        self.assertEqual(len(a.backups_state["backups"]), 1)
+        arc = a.backups_state["backups"][0]["path"]
+        with tarfile.open(arc, "r:gz") as tf:
+            names = tf.getnames()
+        self.assertIn("cm.yaml", names)
+        self.assertIn("containerd.toml", names)
+        self.assertTrue(any(n.startswith("chart/") for n in names))
+        self.assertIn("current/manifest.yaml", names)
+        screen = StubScreen()
+        render.draw(screen, a)
+        self.assertIn("Backups", screen.text())
+        a.on_key("x")
+        self.assertIn("restored", a.message)
+        # delete requires two presses
+        a.on_key("d")
+        self.assertTrue(os.path.exists(arc))
+        a.on_key("d")
+        self.assertFalse(os.path.exists(arc))
+        self.assertEqual(a.backups_state["backups"], [])
+
+
+class DiagramTests(BaseCase):
+    def _docs(self):
+        dep = schema.load_crd("deployment")
+        svc = schema.load_crd("service")
+        cm = schema.load_crd("configmap")
+        dep_v = {
+            "metadata": {"name": "web", "namespace": "shop",
+                         "labels": {"app": "web"}},
+            "spec": {
+                "replicas": 2,
+                "template": {
+                    "metadata": {"labels": {"app": "web"}},
+                    "spec": {"containers": [{"name": "web", "image": "nginx:1.25"}],
+                             "volumes": [{"name": "cfg",
+                                          "configMap": {"name": "web-cfg"}}]},
+                },
+            },
+        }
+        svc_v = {
+            "metadata": {"name": "web", "namespace": "shop"},
+            "spec": {"type": "ClusterIP", "selector": {"app": "web"},
+                     "ports": [{"port": 80, "protocol": "TCP"}]},
+        }
+        cm_v = {"metadata": {"name": "web-cfg", "namespace": "shop"}}
+        return [(dep, dep_v), (svc, svc_v), (cm, cm_v)]
+
+    def test_model_mermaid_and_boxes(self):
+        model = diagram.build_model(self._docs(), context="prod")
+        self.assertEqual(model["context"], "prod")
+        self.assertEqual(model["item_count"], 3)
+        namespaces = [g["name"] for g in model["namespaces"]]
+        self.assertEqual(namespaces, ["shop"])
+        edges = {(e["from_label"], e["to_label"], e["label"]) for e in model["links"]}
+        self.assertIn(("Service/web", "Deployment/web", "selects"), edges)
+        self.assertIn(("Deployment/web", "ConfigMap/web-cfg", "uses"), edges)
+        mmd = diagram.mermaid_text(model)
+        self.assertIn("flowchart LR", mmd)
+        self.assertIn('subgraph ns_shop["namespace: shop"]', mmd)
+        self.assertIn("Service: web<br/>ClusterIP  ports: 80/TCP", mmd)
+        self.assertIn("Deployment: web<br/>replicas: 2", mmd)
+        self.assertIn("-->|selects|", mmd)
+        self.assertIn("%%{init: ", mmd)
+        self.assertIn("themeCSS", mmd)
+        self.assertIn("classDef ingress", mmd)
+        self.assertIn("classDef service", mmd)
+        self.assertIn(":::", mmd)
+        self.assertIn("linkStyle ", mmd)
+        self.assertIn("@keyframes crdforge-dash", mmd)
+        self.assertIn("Network", mmd)
+        self.assertIn("Workloads", mmd)
+        self.assertIn("Config & Secrets", mmd)
+        self.assertIn("-.->|uses|", mmd)
+        boxes = "\n".join(diagram.boxes_text(model))
+        self.assertIn("namespace: shop", boxes)
+        self.assertIn("[Service] web", boxes)
+        self.assertIn("[Deployment] web", boxes)
+        self.assertIn("--> Deployment/web", boxes)
+        empty = diagram.build_model([])
+        self.assertIn("no resources", diagram.mermaid_text(empty))
+        self.assertIn("no documents", "\n".join(diagram.boxes_text(empty)))
+
+    def test_png_and_mmd_are_written(self):
+        model = diagram.build_model(self._docs(), context="prod")
+        out = diagram.save_diagram(model, os.path.join(self.tmp, "diagrams"),
+                                   context="prod")
+        self.assertTrue(os.path.exists(out["png"]))
+        self.assertTrue(os.path.exists(out["mmd"]))
+        with open(out["png"], "rb") as fh:
+            blob = fh.read()
+        self.assertEqual(blob[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertGreater(len(blob), 1000)
+        self.assertIn("flowchart LR", self.read(out["mmd"]))
+        # second save does not overwrite
+        out2 = diagram.save_diagram(model, os.path.join(self.tmp, "diagrams"),
+                                    context="prod")
+        self.assertNotEqual(out["png"], out2["png"])
+
+    def test_app_diagram_view_save_toggle_and_render(self):
+        render.init_colors()
+        a = self.new_app()
+        a.kube_context = "prod"
+        docs = self._docs()
+        a.crd, a.values = docs[0]
+        a.staged = list(docs[1:])
+        a.expanded = {""}
+        a.rebuild_rows()
+        out_dir = os.path.join(self.tmp, "diagrams")
+        a.config["diagram_dir"] = out_dir
+        a.open_diagram(appmod.SCREEN_MENU)
+        self.assertEqual(a.screen, appmod.SCREEN_DIAGRAM)
+        screen = StubScreen()
+        render.draw(screen, a)
+        out = screen.text()
+        self.assertIn("Deployment view", out)
+        self.assertIn("namespace: shop", out)
+        self.assertIn("[Deployment] web", out)
+        a.on_key("m")
+        screen = StubScreen()
+        render.draw(screen, a)
+        self.assertIn("flowchart LR", screen.text())
+        a.on_key("p")
+        self.assertIn("saved diagram", a.message)
+        files = os.listdir(out_dir)
+        self.assertTrue(any(f.endswith(".png") for f in files))
+        self.assertTrue(any(f.endswith(".mmd") for f in files))
+        a.on_key(DOWN)
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_MENU)
+
+    def test_diagram_from_generate_and_helm(self):
+        a = self.new_app()
+        a.select_crd("configmap")
+        a.values = {"metadata": {"name": "cm"}}
+        a.open_generate()
+        a.on_key("M")
+        self.assertEqual(a.screen, appmod.SCREEN_DIAGRAM)
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_GENERATE)
+        a.open_helm()
+        a.on_key("M")
+        self.assertEqual(a.screen, appmod.SCREEN_DIAGRAM)
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_HELM)
+
+
+class CrictlTests(unittest.TestCase):
+    def _state(self, action, **flags):
+        state = clitools.make_state("crictl")
+        state.pick_action(action)
+        for key, value in flags.items():
+            state.set_flag(key, value)
+        return state
+
+    def test_crictl_commands(self):
+        self.assertIn("crictl", clitools.TOOL_KEYS)
+        self.assertEqual(clitools.tool_title("crictl"), "crictl command builder")
+        s = self._state("ps", all=k._bool(True), output=k._choice_val("json"))
+        self.assertEqual(k.command_text(s), "crictl ps -a -o json")
+        s = self._state("logs", container=k._flag_text("abc123"),
+                        tail=k._flag_text("100"), follow=k._bool(True))
+        self.assertEqual(k.command_text(s), "crictl logs abc123 --tail 100 -f")
+        s = self._state("exec", container=k._flag_text("abc"), command=k._flag_text("ls -l"),
+                        tty=k._bool(True))
+        self.assertEqual(k.command_text(s), "crictl exec abc ls -l -t")
+        s = self._state("pull", image=k._flag_text("nginx:latest"),
+                        creds=k._flag_text("user:pass"))
+        self.assertEqual(k.command_text(s), "crictl pull nginx:latest --creds user:pass")
+        s = self._state("custom")
+        s.custom_tail = "pods -o json"
+        self.assertEqual(k.command_text(s), "crictl pods -o json")
+
+
+class NewConfigKeysTests(BaseCase):
+    def test_new_keys_defaults_and_bounds(self):
+        self.assertTrue(config.DEFAULTS["server_dry_run"])
+        self.assertEqual(config.DEFAULTS["backup_dir"], "backups")
+        self.assertEqual(config.DEFAULTS["diagram_dir"], "diagrams")
+        self.assertEqual(config.DEFAULTS["history_size"], 200)
+        for key in ("server_dry_run", "backup_dir", "diagram_dir", "history_size"):
+            self.assertIn(key, config.DOCS)
+        self.write("config.toml",
+                   'server_dry_run = false\nbackup_dir = "bak"\ndiagram_dir = "dia"\n'
+                   'history_size = 99999\n')
+        cfg = config.load()
+        self.assertFalse(cfg["server_dry_run"])
+        self.assertEqual(cfg["backup_dir"], "bak")
+        self.assertEqual(cfg["diagram_dir"], "dia")
+        self.assertEqual(cfg["history_size"], 5000)
+        text = config.dump({"diagram_dir": "pics"})
+        self.assertIn('diagram_dir = "pics"', text)
+        self.assertIn("server_dry_run", text)
+
+
+class ExtendedRenderTests(BaseCase):
+    def test_new_screens_render(self):
+        render.init_colors()
+        a = self.new_app()
+        a.kube_context = "prod"
+        # diagram empty
+        a.open_diagram(appmod.SCREEN_MENU)
+        screen = StubScreen()
+        render.draw(screen, a)
+        self.assertIn("Deployment view", screen.text())
+        # history empty
+        a.screen = appmod.SCREEN_MENU
+        a.open_history()
+        screen = StubScreen()
+        render.draw(screen, a)
+        self.assertIn("Command history", screen.text())
+        # backups empty
+        a.open_backups()
+        screen = StubScreen()
+        render.draw(screen, a)
+        self.assertIn("Backups", screen.text())
+        # library empty
+        a.open_library()
+        screen = StubScreen()
+        render.draw(screen, a)
+        self.assertIn("Saved manifest library", screen.text())
+        # resources empty
+        with mock.patch.object(cluster, "list_resources",
+                               return_value={"rows": [], "error": "forbidden"}), \
+                mock.patch.object(cluster, "list_namespaces",
+                                  return_value={"namespaces": [], "error": None}):
+            a.open_resources("pods")
+        screen = StubScreen()
+        render.draw(screen, a)
+        self.assertIn("Cluster resources", screen.text())
+        self.assertIn("forbidden", screen.text())
+
+    def test_menu_search_reaches_new_entries(self):
+        a = self.new_app()
+        for word, expected in [
+            ("library", ("library",)),
+            ("port-forward", ("resources",)),
+            ("events", ("events",)),
+            ("history", ("history",)),
+            ("backup", ("backups",)),
+            ("mermaid", ("diagram",)),
+        ]:
+            a.on_key("/")
+            for ch in word:
+                a.on_key(ch)
+            self.assertIn(expected, a.menu_entries(), word)
+            a.on_key(ESC)
+        a.on_key("h")
+        self.assertEqual(a.screen, appmod.SCREEN_HISTORY)
+        a.on_key(ESC)
+        a.on_key("b")
+        self.assertEqual(a.screen, appmod.SCREEN_BACKUPS)
+        a.on_key(ESC)
+        a.on_key("e")
+        with mock.patch.object(cluster, "get_events",
+                               return_value={"events": [], "error": None}), \
+                mock.patch.object(cluster, "list_namespaces",
+                                  return_value={"namespaces": [], "error": None}):
+            a.on_key("e")
+            self.assertEqual(a.screen, appmod.SCREEN_EVENTS)
+            a.on_key(ESC)
+        a.on_key("d")
+        self.assertEqual(a.screen, appmod.SCREEN_DIAGRAM)
+
+
+class KeyHelpTests(BaseCase):
+    def draw(self, a):
+        render.init_colors()
+        screen = StubScreen(40, 120)
+        render.draw(screen, a)
+        return screen.text()
+
+    def test_question_opens_help_and_enter_runs_binding(self):
+        a = self.new_app()
+        a.select_crd("configmap")
+        a.on_key("?")
+        self.assertEqual(a.screen, appmod.SCREEN_KEYS)
+        out = self.draw(a)
+        self.assertIn("Key bindings", out)
+        self.assertIn("CRD editor", out)
+        self.assertIn("generate manifest", out)
+        self.assertIn("Enter: run binding", out)
+        rows = a.keyhelp["rows"]
+        idx = next(i for i, r in enumerate(rows)
+                   if r.get("display") == "g" and "generate" in r.get("desc", ""))
+        a.keyhelp["sel"] = idx
+        a.on_key(ENTER)
+        self.assertEqual(a.screen, appmod.SCREEN_GENERATE)
+        self.assertIsNotNone(a.gen)
+        # After closing, the key still works outside the overlay.
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_BROWSER)
+        a.on_key("g")
+        self.assertEqual(a.screen, appmod.SCREEN_GENERATE)
+
+    def test_question_typing_is_not_intercepted_while_editing_path(self):
+        a = self.new_app()
+        a.select_crd("configmap")
+        a.open_generate()
+        a.on_key("?")
+        self.assertEqual(a.screen, appmod.SCREEN_GENERATE)
+        self.assertIn("?", a.gen.path_input)
+
+    def test_f1_opens_help_while_typing_and_restores_screen(self):
+        a = self.new_app()
+        a.select_crd("configmap")
+        a.open_generate()
+        before = a.gen.path_input
+        a.on_key(F1)
+        self.assertEqual(a.screen, appmod.SCREEN_KEYS)
+        out = self.draw(a)
+        self.assertIn("Key bindings", out)
+        self.assertIn("Generate", out)
+        self.assertIn("offline schema check", out)
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_GENERATE)
+        self.assertEqual(a.gen.path_input, before)
+
+    def test_overlay_lists_menu_shortcuts_and_scrolls(self):
+        a = self.new_app()
+        a.on_key("?")
+        out = self.draw(a)
+        self.assertIn("Everywhere", out)
+        self.assertIn("F1", out)
+        self.assertIn("Ctrl+C", out)
+        rows = a.keyhelp["rows"]
+        first = a.keyhelp["sel"]
+        a.on_key(DOWN)
+        self.assertNotEqual(a.keyhelp["sel"], first)
+        a.on_key(UP)
+        self.assertEqual(a.keyhelp["sel"], first)
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_MENU)
+        self.assertIsNone(a.keyhelp)
+
+    def test_bindings_include_secret_keys_when_secret_selected(self):
+        a = self.new_app()
+        a.select_crd("secret")
+        a.on_key("?")
+        rows = a.keyhelp["rows"]
+        displays = {r.get("display") for r in rows if "display" in r}
+        self.assertIn("V", displays)
+        self.assertIn("k", displays)
+        self.assertIn("M", displays)
+
+
+class NodeConfigExtendedTests(unittest.TestCase):
+    def test_bind9_named_conf_and_zone_files(self):
+        values = {
+            "options": {
+                "directory": "/var/cache/bind",
+                "listen_on": ["127.0.0.1", "10.0.0.10"],
+                "allow_query": ["10.0.0.0/24"],
+                "recursion": True,
+                "forwarders": ["1.1.1.1"],
+                "forward": "first",
+                "dnssec_validation": "auto",
+                "querylog": False,
+            },
+            "zones": [{
+                "name": "lab.local", "type": "primary", "ttl": 600,
+                "allow_update": ["none"],
+                "records": [
+                    {"name": "ns1", "type": "A", "value": "10.0.0.10"},
+                    {"name": "www", "type": "A", "value": "10.0.0.20"},
+                    {"name": "mail", "type": "MX", "value": "mail.lab.local", "priority": 10},
+                    {"name": "app", "type": "CNAME", "value": "www"},
+                    {"name": "txt", "type": "TXT", "value": "hello world"},
+                ],
+            }],
+        }
+        conf = nodeconfig.export_text("bind9configuration", values)
+        self.assertIn('directory "/var/cache/bind";', conf)
+        self.assertIn("listen-on { 127.0.0.1; 10.0.0.10; };", conf)
+        self.assertIn("recursion yes;", conf)
+        self.assertIn("dnssec-validation auto;", conf)
+        self.assertIn('zone "lab.local" IN {', conf)
+        self.assertIn('file "db.lab.local";', conf)
+        self.assertIn("allow-update { none; };", conf)
+        files = nodeconfig.zone_files("bind9configuration", values)
+        self.assertIn("db.lab.local", files)
+        zone = files["db.lab.local"]
+        self.assertIn("$TTL 600", zone)
+        self.assertIn("SOA", zone)
+        self.assertIn("www IN A 10.0.0.20", zone)
+        self.assertIn("mail IN MX 10 mail.lab.local.", zone)
+        self.assertIn("app IN CNAME www.", zone)
+        self.assertIn('txt IN TXT "hello world"', zone)
+        self.assertEqual(nodeconfig.suggested_filename("bind9configuration"), "named.conf")
+        self.assertEqual(nodeconfig.zone_files("cluster", values), {})
+
+    def test_bind9_schema_loads_with_record_types(self):
+        crd = schema.load_crd("bind9configuration")
+        self.assertEqual(crd.kind, "Bind9Configuration")
+        self.assertEqual(crd.api_version, "bind9.config.k8s.io/v1")
+        spec = next(c for c in crd.root.kind.object_children() if c.name == "zones")
+        records = next(c for c in spec.kind.item.object_children() if c.name == "records")
+        rtype = next(c for c in records.kind.item.object_children() if c.name == "type")
+        for value in ("A", "AAAA", "CNAME", "MX", "TXT", "NS", "PTR", "SRV"):
+            self.assertIn(value, rtype.kind.values)
+
+    def test_expanded_node_options_export(self):
+        hap = nodeconfig.export_text("haproxyconfiguration", {
+            "mode": "http", "maxconn": 5000, "nbthread": 2,
+            "frontend_bind": "*:6443", "backend_name": "api",
+            "defaults_options": ["dontlognull"], "frontend_options": ["httplog"],
+            "options": ["tcp-check"], "timeout_check": "10s",
+            "stats_bind": "127.0.0.1:9000", "stats_uri": "/metrics",
+            "backend_servers": ["10.0.0.11"], "balance": "leastconn",
+        })
+        self.assertIn("maxconn 5000", hap)
+        self.assertIn("nbthread 2", hap)
+        self.assertIn("option dontlognull", hap)
+        self.assertIn("option httplog", hap)
+        self.assertIn("option tcp-check", hap)
+        self.assertIn("timeout check 10s", hap)
+        self.assertIn("stats uri /metrics", hap)
+        self.assertIn("default_backend api", hap)
+        self.assertIn("balance leastconn", hap)
+        chrony = nodeconfig.export_text("chronyconfiguration", {
+            "servers": ["time.cloudflare.com"], "iburst": True, "nts": True,
+            "cmdport": 0, "local_stratum": 10, "max_sources": 4,
+            "min_sources": 1, "leapsecmode": "slew", "leapsectz": "right/UTC",
+            "log_tracking": True, "log_statistics": True,
+        })
+        self.assertIn("server time.cloudflare.com iburst nts", chrony)
+        self.assertIn("cmdport 0", chrony)
+        self.assertIn("local stratum 10", chrony)
+        self.assertIn("maxsources 4", chrony)
+        self.assertIn("minsources 1", chrony)
+        self.assertIn("leapsecmode slew", chrony)
+        self.assertIn("leapsectz right/UTC", chrony)
+        self.assertIn("log tracking", chrony)
+        self.assertIn("log statistics", chrony)
+        crio = nodeconfig.export_text("crioconfiguration", {
+            "root": "/var/lib/containers/storage", "storage_driver": "overlay",
+            "default_runtime": "runc", "log_level": "info",
+            "pause_image": "registry.k8s.io/pause:3.10",
+            "network_dir": "/etc/cni/net.d", "enable_metrics": False,
+            "metrics_port": 9533, "selinux": True,
+        })
+        self.assertIn("[crio]", crio)
+        self.assertIn("[crio.runtime]", crio)
+        self.assertIn('default_runtime = "runc"', crio)
+        self.assertIn("[crio.image]", crio)
+        self.assertIn("[crio.network]", crio)
+        self.assertIn("[crio.metrics]", crio)
+        etcd = nodeconfig.export_text("etcdconfiguration", {
+            "name": "cp-1", "data_dir": "/var/lib/etcd",
+            "listen_client_urls": ["https://10.0.0.11:2379"],
+            "client_cert_auth": True, "auto_compaction_mode": "periodic",
+            "auto_compaction_retention": "1h", "enable_pprof": False,
+        })
+        self.assertIn("data-dir: /var/lib/etcd", etcd)
+        self.assertIn("client-cert-auth: true", etcd)
+        self.assertIn("auto-compaction-mode: periodic", etcd)
+        self.assertIn("auto-compaction-retention: 1h", etcd)
+        self.assertIn("enable-pprof: false", etcd)
+        unit = nodeconfig.export_text("systemdunit", {
+            "description": "kubelet", "exec_start": "/usr/bin/kubelet",
+            "protect_system": "strict", "protect_home": "read-only",
+            "private_tmp": True, "no_new_privileges": True,
+            "protect_kernel_modules": True,
+            "restrict_address_families": ["AF_UNIX", "AF_INET"],
+            "read_only_paths": ["/etc/kubernetes"],
+            "start_limit_burst": 5, "start_limit_interval": "10s",
+            "kill_mode": "process", "before": ["shutdown.target"],
+            "wants": ["network-online.target"], "working_directory": "/var/lib/kubelet",
+            "restart_sec": "5s",
+        })
+        self.assertIn("ProtectSystem=strict", unit)
+        self.assertIn("ProtectHome=read-only", unit)
+        self.assertIn("PrivateTmp=yes", unit)
+        self.assertIn("NoNewPrivileges=yes", unit)
+        self.assertIn("ProtectKernelModules=yes", unit)
+        self.assertIn("RestrictAddressFamilies=AF_UNIX AF_INET", unit)
+        self.assertIn("ReadOnlyPaths=/etc/kubernetes", unit)
+        self.assertIn("StartLimitBurst=5", unit)
+        self.assertIn("StartLimitIntervalSec=10s", unit)
+        self.assertIn("KillMode=process", unit)
+        self.assertIn("WorkingDirectory=/var/lib/kubelet", unit)
+        self.assertIn("RestartSec=5s", unit)
+        containerd = nodeconfig.export_text("containerdconfiguration", {
+            "version": 2, "snapshotter": "overlayfs", "runtime": "runc",
+            "debug": {"level": "debug"},
+        })
+        self.assertIn('snapshotter = "overlayfs"', containerd)
+        self.assertIn('default_runtime_name = "runc"', containerd)
+        self.assertIn('level = "debug"', containerd)
+        mods = nodeconfig.export_text("kernelmodules", {
+            "modules": [{"name": "overlay"}], "blacklist": ["floppy"]})
+        self.assertIn("blacklist floppy", mods)
+
+
+class Bind9SaveTests(BaseCase):
+    def test_save_bind9_writes_named_conf_and_zone_file(self):
+        a = self.new_app()
+        a.select_crd("bind9configuration")
+        a.values = {
+            "options": {"listen_on": ["127.0.0.1"], "recursion": True},
+            "zones": [{"name": "lab.local", "records": [
+                {"name": "www", "type": "A", "value": "10.0.0.20"}]}],
+        }
+        a.open_generate()
+        self.assertTrue(a.gen.node_export)
+        self.assertIn('zone "lab.local" IN {', a.gen.preview)
+        target = os.path.join(self.tmp, "named.conf")
+        a.gen.path_input = target
+        a.gen.cursor = len(target)
+        a.write_manifest()
+        self.assertEqual(a.screen, appmod.SCREEN_DONE)
+        self.assertTrue(os.path.exists(target))
+        zone_path = os.path.join(self.tmp, "db.lab.local")
+        self.assertTrue(os.path.exists(zone_path))
+        zone = open(zone_path, encoding="utf-8").read()
+        self.assertIn("www IN A 10.0.0.20", zone)
+        self.assertIn("Also wrote zone file(s): db.lab.local", a.done_result["output"])
+
+
+class RootMenuGroupTests(BaseCase):
+    def test_root_groups_navigation(self):
+        a = self.new_app()
+        self.assertEqual(a.menu_entries(), [
+            ("group", "manifests"), ("group", "cluster"),
+            ("group", "tools"), ("group", "system")])
+        a.menu_sel = 1
+        a.on_key(ENTER)
+        self.assertEqual(a.menu_page, "cluster")
+        self.assertEqual(a.menu_entries(), [
+            ("cluster",), ("resources",), ("events",), ("logs",)])
+        a.on_key(ESC)
+        self.assertEqual(a.menu_page, "root")
+        self.assertEqual(a.menu_sel, 1)
+        a.menu_sel = 2
+        a.on_key(ENTER)
+        self.assertEqual(a.menu_entries(), [
+            ("area", "cli"), ("contexts",), ("history",), ("imagepull",)])
+        a.on_key(ESC)
+        a.menu_sel = 3
+        a.on_key(ENTER)
+        self.assertEqual(a.menu_entries(), [("backups",), ("diagram",)])
+
+
+class DashboardGaugeTests(BaseCase):
+    def _overview(self):
+        ns = {"items": [{"metadata": {"name": "default"}}]}
+        nodes = {"items": [{
+            "metadata": {"name": "cp-1", "labels": {
+                "node-role.kubernetes.io/control-plane": ""}},
+            "spec": {"taints": [{"key": "node-role.kubernetes.io/control-plane",
+                                 "effect": "NoSchedule"}]},
+            "status": {
+                "conditions": [
+                    {"type": "Ready", "status": "True"},
+                    {"type": "MemoryPressure", "status": "False"}],
+                "addresses": [{"type": "InternalIP", "address": "10.0.0.11"}],
+                "capacity": {"cpu": "4", "memory": "8Gi", "pods": "110"},
+                "allocatable": {"cpu": "3800m", "memory": "7Gi", "pods": "110"},
+                "nodeInfo": {
+                    "kubeletVersion": "v1.32.1",
+                    "containerRuntimeVersion": "containerd://2.0.0",
+                    "kernelVersion": "6.8.0",
+                    "osImage": "Ubuntu 24.04",
+                    "architecture": "amd64"},
+            },
+        }]}
+        pods = {"items": [{
+            "metadata": {"name": "web-0", "namespace": "shop"},
+            "status": {"phase": "Running", "containerStatuses": [{
+                "name": "web", "restartCount": 3,
+                "state": {"waiting": {"reason": "CrashLoopBackOff"}}}]},
+        }, {
+            "metadata": {"name": "db-0", "namespace": "shop"},
+            "status": {"phase": "Pending"},
+        }]}
+        workloads = {"items": [
+            {"kind": "Deployment"}, {"kind": "Deployment"}, {"kind": "Service"},
+        ]}
+
+        def fake(args, timeout=25):
+            if args[0] == "version":
+                return cluster.RunResult(True, json.dumps({
+                    "serverVersion": {"gitVersion": "v1.32.1",
+                                      "platform": "linux/amd64"}}))
+            if args[:2] == ["get", "namespaces"]:
+                return cluster.RunResult(True, json.dumps(ns))
+            if args[:2] == ["get", "nodes"]:
+                return cluster.RunResult(True, json.dumps(nodes))
+            if args[:2] == ["get", "pods"]:
+                return cluster.RunResult(True, json.dumps(pods))
+            if args[:2] == ["get", "deployments,statefulsets,daemonsets,jobs,cronjobs,services,ingresses"]:
+                return cluster.RunResult(True, json.dumps(workloads))
+            if args[:2] == ["top", "nodes"]:
+                return cluster.RunResult(True, "cp-1 250m 20% 1Gi 10%\n")
+            if args[:2] == ["top", "pods"]:
+                return cluster.RunResult(True, "web-0 100m 200Mi  shop\n")
+            return cluster.RunResult(True, "{}")
+
+        return fake
+
+    def test_dashboard_collects_gauges_and_details(self):
+        with mock.patch("crdforge_py.cluster.run", side_effect=self._overview()), \
+                mock.patch("crdforge_py.cluster.current_context", return_value="prod"):
+            data = cluster.cluster_overview("prod")
+        self.assertEqual(data["server"]["platform"], "linux/amd64")
+        node = data["nodes"][0]
+        self.assertEqual(node["roles"], ["control-plane"])
+        self.assertEqual(node["internal_ip"], "10.0.0.11")
+        self.assertEqual(node["cpu_capacity"], "4")
+        self.assertEqual(node["runtime"], "containerd://2.0.0")
+        self.assertEqual(node["kernel"], "6.8.0")
+        self.assertIn("node-role.kubernetes.io/control-plane:NoSchedule", node["taints"])
+        self.assertEqual(node["pressure"], [])
+        self.assertEqual(data["node_usage"][0]["cpu_pct"], 20.0)
+        self.assertEqual(data["node_usage"][0]["mem_pct"], 10.0)
+        self.assertEqual(data["summary"], {"cpu_pct": 20.0, "mem_pct": 10.0})
+        self.assertEqual(data["pod_restarts"], 3)
+        self.assertEqual(data["pod_crashloop"], 1)
+        self.assertEqual(data["pod_namespace_counts"], {"shop": 2})
+        self.assertEqual(len(data["problem_pods"]), 2)
+        self.assertEqual(data["workloads"], {"Deployment": 2, "Service": 1})
+        self.assertTrue(data["top_pods_available"])
+        self.assertEqual(data["top_pods"][0]["name"], "web-0")
+
+    def test_dashboard_renders_gauges_and_details(self):
+        with mock.patch("crdforge_py.cluster.run", side_effect=self._overview()), \
+                mock.patch("crdforge_py.cluster.current_context", return_value="prod"):
+            data = cluster.cluster_overview("prod")
+        a = self.new_app()
+        a.cluster_data = data
+        a.screen = appmod.SCREEN_CLUSTER
+        render.init_colors()
+        screen = StubScreen(48, 140)
+        render.draw(screen, a)
+        out = screen.text()
+        for text in ("Cluster dashboard", "Kubernetes version: v1.32.1",
+                     "platform: linux/amd64", "Nodes ready",
+                     "CPU average", "Memory average", "Pods per namespace",
+                     "Workloads:", "Pods needing attention", "CrashLoopBackOff",
+                     "Top pods", "Node details", "role=control-plane",
+                     "ip=10.0.0.11", "kubelet v1.32.1",
+                     "runtime containerd://2.0.0", "kernel 6.8.0",
+                     "cpu 3800m", "taints:", "█", "░"):
+            self.assertIn(text, out, text)
+
+
+class LogEventSearchMetricsTests(BaseCase):
+    def test_log_search_jumps_and_metrics(self):
+        a = self.new_app()
+        a.kube_context = "prod"
+        pods = {"pods": [{"name": "web-0", "namespace": "shop", "phase": "Running",
+                          "restarts": 1, "node": "n1", "containers": ["web"]}],
+                "error": None}
+        log_text = "INFO start\nERROR db failed\nWARN slow\nERROR retry\nINFO ok\n"
+        with mock.patch.object(cluster, "list_pods", return_value=pods), \
+                mock.patch.object(cluster, "pod_logs",
+                                  return_value=cluster.RunResult(True, log_text)):
+            a.open_logs()
+            a.on_key(ENTER)
+        st = a.logs_state
+        self.assertEqual(st["metrics"]["lines"], 5)
+        self.assertEqual(st["metrics"]["errors"], 2)
+        self.assertEqual(st["metrics"]["warnings"], 1)
+        render.init_colors()
+        screen = StubScreen(40, 130)
+        render.draw(screen, a)
+        out = screen.text()
+        self.assertIn("lines 5", out)
+        self.assertIn("errors 2", out)
+        self.assertIn("warnings 1", out)
+        self.assertIn("press / to search these logs", out)
+        a.on_key("/")
+        for ch in "error":
+            a.on_key(ch)
+        self.assertEqual(st["search_input"], "error")
+        a.on_key(ENTER)
+        self.assertEqual(st["search"], "error")
+        self.assertEqual(st["matches"], [1, 3])
+        self.assertEqual(st["match_sel"], 0)
+        self.assertEqual(st["scroll"], 0)
+        a.on_key("n")
+        self.assertEqual(st["match_sel"], 1)
+        self.assertEqual(st["scroll"], 1)
+        screen = StubScreen(40, 130)
+        render.draw(screen, a)
+        out = screen.text()
+        self.assertIn('filter: "error"', out)
+        self.assertIn("match 2/2", out)
+        a.on_key("N")
+        self.assertEqual(st["match_sel"], 0)
+        a.on_key("c")
+        self.assertEqual(st["search"], "")
+        self.assertEqual(st["matches"], [])
+        self.assertEqual(st["match_sel"], 0)
+        a.on_key(ESC)
+        self.assertEqual(st["view"], "list")
+
+    def test_log_search_question_mark_types_and_escape_cancels(self):
+        a = self.new_app()
+        pods = {"pods": [{"name": "web-0", "namespace": "shop", "phase": "Running",
+                          "restarts": 0, "node": "n1", "containers": ["web"]}],
+                "error": None}
+        with mock.patch.object(cluster, "list_pods", return_value=pods), \
+                mock.patch.object(cluster, "pod_logs",
+                                  return_value=cluster.RunResult(True, "ERROR boom\n")):
+            a.open_logs()
+            a.on_key(ENTER)
+        a.on_key("/")
+        a.on_key("?")
+        self.assertEqual(a.logs_state["search_input"], "?")
+        self.assertEqual(a.screen, appmod.SCREEN_LOGS)
+        a.on_key(ESC)
+        self.assertIsNone(a.logs_state["search_input"])
+
+    def test_event_search_filter_and_metrics(self):
+        a = self.new_app()
+        a.kube_context = "prod"
+        events = [
+            {"type": "Warning", "reason": "FailedScheduling",
+             "object": "Pod/web-0", "namespace": "shop", "message": "no nodes",
+             "count": 3, "time": "2026-01-01T10:00:00Z"},
+            {"type": "Normal", "reason": "Pulled", "object": "Pod/db-0",
+             "namespace": "shop", "message": "image pulled", "count": 1,
+             "time": "2026-01-01T09:00:00Z"},
+            {"type": "Normal", "reason": "Started", "object": "Pod/web-0",
+             "namespace": "shop", "message": "container started", "count": 1,
+             "time": "2026-01-01T08:00:00Z"},
+        ]
+        with mock.patch.object(cluster, "list_contexts",
+                               return_value={"contexts": ["prod"], "current": "prod", "error": None}), \
+                mock.patch.object(cluster, "get_events",
+                                  return_value={"events": events, "error": None}), \
+                mock.patch.object(cluster, "list_namespaces",
+                                  return_value={"namespaces": ["shop"], "error": None}):
+            a.open_events()
+        st = a.events_state
+        self.assertEqual(st["metrics"]["total"], 3)
+        self.assertEqual(st["metrics"]["warnings"], 1)
+        self.assertEqual(st["metrics"]["normal"], 2)
+        self.assertEqual(st["metrics"]["objects"], 2)
+        self.assertEqual(st["metrics"]["repeats"], 2)
+        self.assertEqual(len(st["visible"]), 3)
+        render.init_colors()
+        screen = StubScreen(40, 140)
+        render.draw(screen, a)
+        out = screen.text()
+        self.assertIn("Events 3", out)
+        self.assertIn("warnings 1", out)
+        self.assertIn("press / to search events", out)
+        self.assertIn("█", out)
+        a.on_key("/")
+        for ch in "failed":
+            a.on_key(ch)
+        self.assertEqual(st["search_input"], "failed")
+        a.on_key(ENTER)
+        self.assertEqual(st["search"], "failed")
+        self.assertEqual(len(st["visible"]), 1)
+        self.assertEqual(st["visible"][0]["reason"], "FailedScheduling")
+        self.assertEqual(st["sel"], 0)
+        screen = StubScreen(40, 140)
+        render.draw(screen, a)
+        out = screen.text()
+        self.assertIn('filter: "failed"', out)
+        self.assertIn("showing 1 of 3", out)
+        a.on_key("c")
+        self.assertEqual(st["search"], "")
+        self.assertEqual(len(st["visible"]), 3)
+        # Esc clears an active search first, then leaves the viewer.
+        a.on_key("/")
+        for ch in "warning":
+            a.on_key(ch)
+        a.on_key(ENTER)
+        self.assertEqual(len(st["visible"]), 1)
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_EVENTS)
+        self.assertEqual(st["search"], "")
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_MENU)
+
+
+class ImagePullTests(BaseCase):
+    def test_parse_ref_mirror_candidates_and_plan(self):
+        from crdforge_py import imagepull
+        info = imagepull.parse_ref("registry.k8s.io/coredns/coredns:v1.11.3")
+        self.assertEqual(info["target"], "registry.k8s.io/coredns/coredns:v1.11.3")
+        self.assertEqual(info["name"], "coredns")
+        self.assertEqual(info["path"], "coredns/coredns")
+        self.assertEqual(info["tag"], "v1.11.3")
+        short = imagepull.parse_ref("metrics-server/metrics-server:v0.7.2")
+        self.assertEqual(short["registry"], "registry.k8s.io")
+        self.assertEqual(short["target"],
+                         "registry.k8s.io/metrics-server/metrics-server:v0.7.2")
+        with self.assertRaises(ValueError):
+            imagepull.parse_ref("  ")
+        cands = imagepull.mirror_candidates(
+            "registry.k8s.io/kube-apiserver:v1.32.13",
+            ["registry.aliyuncs.com/google_containers",
+             "mirror.example.io/k8s",
+             "https://pull.example/{name}:{tag}"])
+        self.assertEqual(cands[0],
+                         "registry.aliyuncs.com/google_containers/kube-apiserver:v1.32.13")
+        self.assertIn("mirror.example.io/k8s/kube-apiserver:v1.32.13", cands)
+        self.assertIn("https://pull.example/kube-apiserver:v1.32.13", cands)
+        # Flattened fallback for a nested path like coredns/coredns.
+        nested = imagepull.mirror_candidates(
+            "registry.k8s.io/coredns/coredns:v1.11.3",
+            ["registry.aliyuncs.com/google_containers"])
+        self.assertEqual(nested, [
+            "registry.aliyuncs.com/google_containers/coredns/coredns:v1.11.3",
+            "registry.aliyuncs.com/google_containers/coredns:v1.11.3",
+        ])
+        entries = imagepull.build_plan(
+            ["registry.k8s.io/pause:3.10", "registry.k8s.io/etcd:3.5.24-0"],
+            ["registry.aliyuncs.com/google_containers"], "k8s.io",
+            "registry.k8s.io")
+        self.assertEqual(len(entries), 2)
+        self.assertIsNone(entries[0]["error"])
+        self.assertEqual(entries[0]["target"], "registry.k8s.io/pause:3.10")
+        cmds = imagepull.entry_commands(entries[0], "k8s.io")
+        self.assertEqual(cmds[0][0], "pull")
+        self.assertIn("ctr -n k8s.io images pull", cmds[0][1])
+        self.assertEqual(cmds[1][0], "tag")
+        self.assertEqual(cmds[1][1],
+                         "ctr -n k8s.io images tag "
+                         "registry.aliyuncs.com/google_containers/pause:3.10 "
+                         "registry.k8s.io/pause:3.10")
+        script = imagepull.script(entries, "k8s.io",
+                                  ["registry.aliyuncs.com/google_containers"])
+        self.assertTrue(script.startswith("#!/bin/bash"))
+        self.assertIn("pull_retag ", script)
+        self.assertIn("registry.aliyuncs.com/google_containers/pause:3.10", script)
+        self.assertIn("registry.k8s.io/pause:3.10", script)
+        self.assertIn("images pull", script)
+        self.assertIn("images tag", script)
+        # Default images include the kubeadm list and metrics-server.
+        self.assertTrue(any("metrics-server" in i for i in imagepull.DEFAULT_IMAGES))
+        self.assertTrue(any("kube-apiserver:v1.32.13" in i for i in imagepull.DEFAULT_IMAGES))
+
+    def test_config_lists_and_set_values(self):
+        self.assertEqual(config.DEFAULTS["image_mirrors"],
+                         ["registry.aliyuncs.com/google_containers"])
+        self.assertEqual(config.DEFAULTS["image_namespace"], "k8s.io")
+        self.assertEqual(config.DEFAULTS["image_source_registry"], "registry.k8s.io")
+        self.assertTrue(any("metrics-server" in i
+                            for i in config.DEFAULTS["image_pull_images"]))
+        text = config.dump({"image_mirrors": ["a.example", "b.example/x"],
+                            "image_pull_images": ["registry.k8s.io/pause:3.10"]})
+        self.assertIn('image_mirrors = ["a.example", "b.example/x"]', text)
+        self.write("config.toml", text)
+        cfg = config.load()
+        self.assertEqual(cfg["image_mirrors"], ["a.example", "b.example/x"])
+        cfg = config.set_values({"image_namespace": "k8s.io",
+                                 "image_mirrors": ["  m1.example ", "", "m2.example"]})
+        self.assertEqual(cfg["image_mirrors"], ["m1.example", "m2.example"])
+        self.assertIn('image_mirrors = ["m1.example", "m2.example"]',
+                      self.read(os.path.join(self.tmp, "config.toml")))
+        # Wrong types for list keys are ignored and defaults are kept.
+        path2 = self.write("bad.toml", 'image_mirrors = "not-a-list"\n')
+        old = os.environ["CRDFORGE_CONFIG"]
+        os.environ["CRDFORGE_CONFIG"] = path2
+        try:
+            cfg = config.load()
+        finally:
+            os.environ["CRDFORGE_CONFIG"] = old
+        self.assertEqual(cfg["image_mirrors"],
+                         ["registry.aliyuncs.com/google_containers"])
+
+    def test_image_puller_screen_add_mirror_delete_and_render(self):
+        render.init_colors()
+        a = self.new_app()
+        a.on_key("p")
+        self.assertEqual(a.screen, appmod.SCREEN_IMAGES)
+        st = a.images_state
+        self.assertIn("registry.k8s.io/kube-apiserver:v1.32.13", st["images"])
+        self.assertIn("registry.k8s.io/metrics-server/metrics-server:v0.7.2",
+                      st["images"])
+        self.assertEqual(st["mirrors"],
+                         ["registry.aliyuncs.com/google_containers"])
+        screen = StubScreen(40, 130)
+        render.draw(screen, a)
+        out = screen.text()
+        self.assertIn("Image puller", out)
+        self.assertIn("registry.aliyuncs.com/google_containers/kube-apiserver:v1.32.13",
+                      out)
+        self.assertIn("ctr -n k8s.io images pull", out)
+        self.assertIn("registry.k8s.io/kube-apiserver:v1.32.13", out)
+        # Add an image via the modal (short name gets the source registry).
+        a.on_key("a")
+        for ch in "busybox:1.36":
+            a.on_key(ch)
+        a.on_key(ENTER)
+        st = a.images_state
+        self.assertIn("registry.k8s.io/busybox:1.36", st["images"])
+        self.assertEqual(len(st["entries"]), len(st["images"]))
+        with open(os.path.join(self.tmp, "config.toml"), encoding="utf-8") as fh:
+            saved = fh.read()
+        self.assertIn("registry.k8s.io/busybox:1.36", saved)
+        # Edit mirrors.
+        a.on_key("m")
+        a.modal.input = "mirror.example.io/k8s, second.example/k8s"
+        a.on_key(ENTER)
+        self.assertEqual(a.images_state["mirrors"],
+                         ["mirror.example.io/k8s", "second.example/k8s"])
+        self.assertIn("mirror.example.io/k8s/busybox:1.36",
+                      a.images_state["entries"][-1]["candidates"])
+        self.assertIn("mirror.example.io/k8s",
+                      self.read(os.path.join(self.tmp, "config.toml")))
+        # Delete the selected image (last one) with a two-step confirm.
+        a.images_state["sel"] = len(a.images_state["entries"]) - 1
+        a.on_key("d")
+        self.assertIsNotNone(a.images_state["confirm"])
+        self.assertIn("registry.k8s.io/busybox:1.36", a.images_state["images"])
+        a.on_key("d")
+        self.assertNotIn("registry.k8s.io/busybox:1.36", a.images_state["images"])
+        self.assertIsNone(a.images_state["confirm"])
+        # Escape goes back to the Tools group page.
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_MENU)
+        self.assertEqual(a.menu_page, "tools")
+        # The menu entry and search find the image puller.
+        a.on_key(ESC)
+        a.on_key("/")
+        for ch in "image":
+            a.on_key(ch)
+        entries = a.menu_entries()
+        self.assertIn(("imagepull",), entries)
+        a.menu_sel = entries.index(("imagepull",))
+        a.on_key(ENTER)
+        self.assertEqual(a.screen, appmod.SCREEN_IMAGES)
+
+
+if __name__ == "__main__":
+    unittest.main()

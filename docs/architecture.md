@@ -97,7 +97,7 @@ When `helm_mode` is active, pressing `a` on the Helm screen sets
 
 `kubectl.py` holds the shared wizard state and the `ToolSpec`/`ActionDef`/
 `FlagDef` definitions. `clitools.py` builds specs for `cilium`, `vault`,
-`cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `etcdctl`, and `helm` with actions, flag lists, custom-action pipelines, and
+`cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `crictl`, `etcdctl`, and `helm` with actions, flag lists, custom-action pipelines, and
 required-flag warnings. `App.open_cli_tool(key)` creates a `KubectlState` with
 the matching spec (or the default kubectl spec). `ActionDef.binary` and
 `action_word()` let one renderer and command assembler handle `kubectl`,
@@ -174,7 +174,7 @@ The web server also exposes live package functions:
 - `/api/emit` calls `emit.render_docs()` with the requested values, comments,
   `indent`, and `wrap` (under a lock because emitter format globals are shared).
 - `/api/render-template` calls `helm.expand_helm()`.
-- `/api/kinds` filters `schema.BUNDLED` (360 total) and returns the 26
+- `/api/kinds` filters `schema.BUNDLED` (361 total) and returns the 26
   section names.
 - `/api/config` returns the active config and TOML; `/api/path` builds a save
   path.

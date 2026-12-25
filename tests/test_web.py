@@ -31,7 +31,7 @@ class WebEndpointTests(BaseCase):
 
     def test_kinds_endpoint_search(self):
         data = _json(web.api_kinds(""))
-        self.assertEqual(data["total"], 360)
+        self.assertEqual(data["total"], 361)
         self.assertTrue(data["kinds"])
         self.assertTrue(data["sections"])
         self.assertEqual(len(data["kinds"]), 80)
@@ -46,7 +46,7 @@ class WebEndpointTests(BaseCase):
         kubeadm = _json(web.api_kinds("kubeadm"))
         self.assertTrue(any(k["key"] == "initconfiguration"
                             for k in kubeadm["kinds"]))
-        self.assertEqual(kubeadm["total"], 360)
+        self.assertEqual(kubeadm["total"], 361)
         self.assertEqual(kubeadm["sections"], data["sections"])
 
     def test_schema_endpoint(self):

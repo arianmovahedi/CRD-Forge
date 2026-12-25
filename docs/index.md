@@ -30,7 +30,17 @@ self-contained: the package, docs, and Docker files all live at the root.
 | [`editors.py`](modules/editors.md) | Modal editors for field values |
 | [`helm.py`](modules/helm.md) | Helm chart builder and Go-template renderer |
 | [`kubectl.py`](modules/kubectl.md) | Shared CLI command-builder engine and kubectl actions |
-| [`clitools.py`](modules/clitools.md) | cilium, vault, cnpg, argo, longhornctl, velero, ctr, etcdctl, and helm builder specs |
+| [`clitools.py`](modules/clitools.md) | cilium, vault, cnpg, argo, longhornctl, velero, ctr, crictl, etcdctl, and helm builder specs |
+| [`cluster.py`](modules/cluster.md) | Live cluster helpers: contexts, dashboard, logs, resources, actions, events, port-forward, apply, diff |
+| [`nodeconfig.py`](modules/nodeconfig.md) | Native exports for node configuration builders |
+| [`secret.py`](modules/secret.md) | Secret base64 helper, type keys, decoded view |
+| [`manifestlib.py`](modules/manifestlib.md) | Saved manifest library helpers |
+| [`validate.py`](modules/validate.md) | Offline manifest schema check |
+| [`backup.py`](modules/backup.md) | Backup archives and safe restore |
+| [`history.py`](modules/history.md) | Persistent CLI command history |
+| [`diagram.py`](modules/diagram.md) | Deployment view model, coloured Mermaid text, PNG writer |
+| [`imagepull.py`](modules/imagepull.md) | Image puller mirrors, `ctr` pull/tag plan, script |
+| [`keyhelp.py`](modules/keyhelp.md) | Contextual key-binding catalogue (F1 key help) |
 | [`import.py`](modules/import.md) | Import existing manifests |
 | [`refresh.py`](modules/refresh.md) | Re-download CRD schemas (maintainer) |
 | [`render.py`](modules/render.md) | Draws every screen and modal |

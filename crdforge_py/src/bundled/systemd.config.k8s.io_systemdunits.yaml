@@ -82,3 +82,90 @@ spec:
             items:
               type: string
               description: Target name, e.g. multi-user.target.
+          wants:
+            type: array
+            description: Units this service wants but does not require (Wants=).
+            items:
+              type: string
+              description: Unit name, e.g. network-online.target.
+          before:
+            type: array
+            description: Units that start after this service (Before=).
+            items:
+              type: string
+              description: Unit name, e.g. shutdown.target.
+          working_directory:
+            type: string
+            description: Working directory for the service process (WorkingDirectory=).
+          restart_sec:
+            type: string
+            description: Delay before restarting the service (RestartSec=), e.g. 5s.
+          start_limit_burst:
+            type: integer
+            description: Maximum start attempts within the interval (StartLimitBurst=).
+          start_limit_interval:
+            type: string
+            description: Interval for start attempts (StartLimitIntervalSec=), e.g. 10s.
+          kill_mode:
+            type: string
+            description: How to kill the service processes (KillMode=).
+            enum:
+            - control-group
+            - mixed
+            - process
+            - none
+          protect_system:
+            type: string
+            description: Mount /usr and /boot read-only for the service (ProtectSystem=).
+            enum:
+            - strict
+            - full
+            - "yes"
+            - "no"
+          protect_home:
+            type: string
+            description: Hide or protect /home and /root (ProtectHome=).
+            enum:
+            - "yes"
+            - read-only
+            - tmpfs
+            - "no"
+          private_tmp:
+            type: boolean
+            description: Give the service a private /tmp and /var/tmp (PrivateTmp=).
+          private_devices:
+            type: boolean
+            description: Give the service limited access to device nodes (PrivateDevices=).
+          no_new_privileges:
+            type: boolean
+            description: Prevent the service and children from gaining privileges (NoNewPrivileges=).
+          protect_kernel_tunables:
+            type: boolean
+            description: Make kernel tunables read-only for the service (ProtectKernelTunables=).
+          protect_kernel_modules:
+            type: boolean
+            description: Deny loading kernel modules in the service (ProtectKernelModules=).
+          protect_control_groups:
+            type: boolean
+            description: Protect the cgroup filesystem (ProtectControlGroups=).
+          protect_clock:
+            type: boolean
+            description: Deny changing the system clock (ProtectClock=).
+          restrict_address_families:
+            type: array
+            description: Restrict socket address families (RestrictAddressFamilies=).
+            items:
+              type: string
+              description: Address family, e.g. AF_UNIX, AF_INET, AF_INET6.
+              enum:
+              - AF_UNIX
+              - AF_INET
+              - AF_INET6
+              - AF_NETLINK
+              - AF_PACKET
+          read_only_paths:
+            type: array
+            description: Paths that are read-only for the service (ReadOnlyPaths=).
+            items:
+              type: string
+              description: Absolute path, e.g. /etc/kubernetes.

@@ -290,6 +290,14 @@ def _map_escape(raw):
         return "<HOME>"
     if final == "F":
         return "<END>"
+    if final == "P":
+        return "<F1>"
+    if final == "Q":
+        return "<F2>"
+    if final == "R":
+        return "<F3>"
+    if final == "S":
+        return "<F4>"
     if final == "~":
         code = body.split(";")[0]
         return {
@@ -297,6 +305,8 @@ def _map_escape(raw):
             "4": "<END>", "8": "<END>",
             "5": "<PGUP>", "6": "<PGDN>",
             "3": "<DEL>", "2": "<HOME>",
+            "11": "<F1>", "12": "<F2>",
+            "13": "<F3>", "14": "<F4>",
         }.get(code)
     return None
 

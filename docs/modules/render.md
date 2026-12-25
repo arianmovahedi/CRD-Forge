@@ -52,7 +52,7 @@ outside a section. In Helm mode the browser header appends ` · HELM` and the
 footer uses `HINT_HELM`, whose `o`/`Esc` actions add the current document as a
 template and return to the chart.
 
-Area cards show counts (360 kinds · 28 ecosystems), the CLI tool list, Helm
+Area cards show counts (361 kinds · 28 ecosystems), the CLI tool list, Helm
 summary, and tool titles/commands/blurbs.
 
 ### `draw_browser`

@@ -4,13 +4,20 @@ Python port of src/tui/render.rs.
 """
 from __future__ import annotations
 
+import os
 import textwrap
+import time
 
+from . import diagram as diagrammod
 from . import emit, schema
 from . import term as curses
-from .app import (HIDDEN, HELP, HOVER, RENDER, SCREEN_BROWSER, SCREEN_CLUSTER,
-                  SCREEN_CONTEXTS, SCREEN_DONE, SCREEN_GENERATE, SCREEN_HELM,
-                  SCREEN_KUBECTL, SCREEN_LOGS, SCREEN_MENU, path_str)
+from . import imagepull, keyhelp
+from .app import (HIDDEN, HELP, HOVER, MENU_GROUPS, RENDER, SCREEN_BACKUPS,
+                  SCREEN_BROWSER, SCREEN_CLUSTER, SCREEN_CONTEXTS, SCREEN_DIAGRAM,
+                  SCREEN_DONE, SCREEN_EVENTS, SCREEN_GENERATE, SCREEN_HELM,
+                  SCREEN_HISTORY, SCREEN_IMAGES, SCREEN_KEYS, SCREEN_KUBECTL,
+                  SCREEN_LIBRARY, SCREEN_LOGS, SCREEN_MENU, SCREEN_RESOURCES,
+                  SCREEN_SECRET, path_str)
 from .editors import EnumModal, ListModal, TextModal, stage_label
 from .keys import (BACKSPACE, DELETE, DOWN, END, ENTER, ESC, HOME, LEFT,
                    PAGEDOWN, PAGEUP, RIGHT, TAB, UP)
@@ -20,12 +27,10 @@ from .kubectl import (ACTIONS, CUSTOM_CHOICE, JSONPATH_CHEATSHEET,
                       warnings)
 from .schema import FieldKind, section_of, sections
 
-HINT_BROWSER = ("↑↓ move · Enter edit · ← collapse · / search · x unset · d del · "
-                "y copy · p paste · u undo · U redo · i import · k secret · "
-                "v view · o add doc · s docs · c comments · g gen · q quit")
-HINT_HELM = ("↑↓ move · Enter edit · t raw template · H values · C chart · R release · "
-             "A apply chart · o add template & return · Esc add & return · "
-             "v view · g write chart · q quit")
+HINT_BROWSER = ("↑↓ move · Enter edit · g generate · o add doc · v view · "
+                "V secret view · M diagram · F1 keys · q quit")
+HINT_HELM = ("↑↓ move · Enter edit · H vals · C chart · R rel · t raw · "
+             "g write · A apply · M diagram · F1 keys · q quit")
 HINT_SEARCH = ("type to search (e.g. .spec.instances or instance) · Enter: next "
                "match · Esc: close")
 HINT_RENDER = ("↑↓/PgUp/PgDn scroll the render · Tab/Esc: back to the tree · "
@@ -387,6 +392,24 @@ def draw(stdscr, app):
         draw_cluster(stdscr, app)
     elif app.screen == SCREEN_LOGS:
         draw_logs(stdscr, app)
+    elif app.screen == SCREEN_LIBRARY:
+        draw_library(stdscr, app)
+    elif app.screen == SCREEN_RESOURCES:
+        draw_resources(stdscr, app)
+    elif app.screen == SCREEN_EVENTS:
+        draw_events(stdscr, app)
+    elif app.screen == SCREEN_SECRET:
+        draw_secret(stdscr, app)
+    elif app.screen == SCREEN_HISTORY:
+        draw_history(stdscr, app)
+    elif app.screen == SCREEN_BACKUPS:
+        draw_backups(stdscr, app)
+    elif app.screen == SCREEN_DIAGRAM:
+        draw_diagram(stdscr, app)
+    elif app.screen == SCREEN_KEYS:
+        draw_keyhelp(stdscr, app)
+    elif app.screen == SCREEN_IMAGES:
+        draw_images(stdscr, app)
 
 
 # ---- docs picker ----------------------------------------------------------
@@ -433,6 +456,8 @@ def draw_menu(stdscr, app):
     if app.menu_page == "section" and app.menu_section is not None \
             and 0 <= app.menu_section < len(secs):
         title = f" crdforge │ {secs[app.menu_section][0]}{queued}"
+    elif app.menu_page in MENU_GROUPS:
+        title = f" crdforge │ {MENU_GROUPS[app.menu_page][0]}{queued}"
     elif app.menu_page == "crds":
         title = f" crdforge │ CRDs — choose an ecosystem{queued}"
     elif app.menu_page == "cli":
@@ -477,6 +502,30 @@ def draw_menu(stdscr, app):
                  (f"  {b.api_version}", A("dark_gray")),
                  (tag, A("dark_gray", italic=True))],
                 [(f"  {b.blurb}", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "group":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            gname = e[1]
+            glabel, items = MENU_GROUPS.get(gname, (gname, []))
+            labels = []
+            for it in items:
+                if it[0] == "area":
+                    labels.append("CRDs" if it[1] == "crds" else "CLI Tools")
+                else:
+                    labels.append({
+                        "helm": "Helm", "library": "Manifest library",
+                        "import": "Import", "cluster": "Dashboard",
+                        "resources": "Resources", "events": "Events",
+                        "logs": "Logs", "contexts": "Contexts",
+                        "history": "History", "backups": "Backups",
+                        "diagram": "Diagram", "imagepull": "Image puller",
+                    }.get(it[0], str(it[0])))
+            blocks.append([
+                [(glabel, A("light_cyan", bold=True)),
+                 (f"  ({len(items)} sections)", A("dark_gray"))],
+                [("  " + " · ".join(labels), A("dark_gray"))],
                 [("", 0)],
             ])
         elif e[0] == "area":
@@ -539,6 +588,65 @@ def draw_menu(stdscr, app):
             blocks.append([
                 [("Log reader" if e[0] == "logs" else "Context", A("light_cyan", bold=True))],
                 [("  live kubectl data for the selected context", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "library":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Saved manifest library", A("light_cyan", bold=True))],
+                [("  browse files in save_dir: Enter edit · D diff · A apply · d delete", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "resources":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Cluster resources", A("light_cyan", bold=True))],
+                [("  pods, deployments, services and more: logs, delete, restart,", A("dark_gray"))],
+                [("  scale and port-forward actions", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "events":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Cluster events", A("light_cyan", bold=True))],
+                [("  recent Kubernetes events for the selected context (e)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "history":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Command history", A("light_cyan", bold=True))],
+                [("  saved CLI commands: Enter copy · R run · x remove (h)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "backups":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Backups", A("light_cyan", bold=True))],
+                [("  back up manifests, Helm charts, node configs and diagrams;", A("dark_gray"))],
+                [("  list and restore archives (b)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "diagram":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Deployment diagram", A("light_cyan", bold=True))],
+                [("  boxes view and Mermaid text; save PNG + .mmd to diagram_dir (d)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "imagepull":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Image puller (mirrors)", A("light_cyan", bold=True))],
+                [("  pull kubeadm / metrics-server images from configured mirrors", A("dark_gray"))],
+                [("  and re-tag them as the original registry.k8s.io name (p)", A("dark_gray"))],
                 [("", 0)],
             ])
         elif e[0] == "helm":
@@ -606,9 +714,10 @@ def draw_menu(stdscr, app):
         hint = "↑↓ select ecosystem · Enter open · Esc back · / search all kinds · q quit"
     elif app.menu_page == "cli":
         hint = "↑↓ select tool · Enter open · Esc back · / search all · q quit"
+    elif app.menu_page in MENU_GROUPS:
+        hint = "↑↓ select · Enter open · Esc back · / search · F1 keys · q quit"
     else:
-        hint = ("↑↓ select area · Enter open · x contexts · l logs · i import · "
-                "/ search all · f layout · q quit")
+        hint = "↑↓ select group · Enter open · F1 all keys · / search · q quit"
     if app.message is not None:
         draw_text(stdscr, footer_y, x + 1, f" {app.message}", A("yellow"), max_x=x + w - 1)
     else:
@@ -770,10 +879,10 @@ def draw_generate(stdscr, app):
     if gen.error:
         footer = f" {gen.error} "
     elif getattr(gen, "node_export", False):
-        footer = " Enter: save native file · Esc: back · ↑↓: scroll preview "
+        footer = " Enter: save native file · Esc: back · ↑↓: scroll · F1 keys "
     else:
-        footer = (" Enter: save file · A: apply to context · D: diff · "
-                  "Esc: back · ↑↓: scroll preview ")
+        footer = (" Enter: save · A: apply · D: diff · V: schema check · "
+                  "M: diagram · F1 keys · Esc: back ")
     draw_text(stdscr, ah - 1, 0, footer, A("dark_gray"), max_x=aw)
 
 
@@ -807,9 +916,11 @@ def draw_done(stdscr, app):
             if line.startswith("diff "):
                 attr = A("cyan", bold=True)
             draw_text(stdscr, body_top + i, x + 2, line, attr, max_x=x + w - 2)
-    hint = "r: back to editor · g: generate · q: quit"
+    hint = "r: back · g: generate · F1 keys · q: quit"
+    if res.get("action") in ("dryrun", "helm-dryrun"):
+        hint = "A: apply now · " + hint
     if out_lines:
-        hint = "↑↓/PgUp/PgDn: scroll · " + hint
+        hint = "↑↓: scroll · " + hint
     draw_text(stdscr, y + h - 2, x + 2, hint, A("dark_gray"), max_x=x + w - 2)
 
 
@@ -823,7 +934,7 @@ def draw_contexts(stdscr, app):
              "cyan", A("cyan", bold=True))
     top = y + 2
     footer_y = y + h - 2
-    hint = "↑↓ select · Enter: use this context · r: reload · Esc: back · q: quit"
+    hint = "↑↓ select · Enter: use · r: reload · F1 keys · Esc: back · q: quit"
     if info.get("error"):
         draw_text(stdscr, top, x + 2,
                   "! " + str(info["error"]), A("yellow"), max_x=x + w - 2)
@@ -851,41 +962,185 @@ def draw_contexts(stdscr, app):
         draw_text(stdscr, footer_y, x + 1, hint, A("dark_gray"), max_x=x + w - 1)
 
 
+def _bar(pct, width=18):
+    try:
+        value = max(0.0, min(100.0, float(pct or 0)))
+    except (TypeError, ValueError):
+        value = 0.0
+    filled = int(round(width * value / 100.0))
+    return "█" * filled + "░" * (width - filled)
+
+
+def _usage_attr(pct):
+    if pct is None:
+        return A("dark_gray")
+    if pct >= 90:
+        return A("red")
+    if pct >= 75:
+        return A("yellow")
+    return A("green")
+
+
 def draw_cluster(stdscr, app):
     ah, aw = stdscr.getmaxyx()
-    x, y, w, h = shell(app.wide, aw, ah, 86, 86)
+    x, y, w, h = shell(app.wide, aw, ah, 96, 94)
     data = app.cluster_data or {}
     title = f" Cluster dashboard — {data.get('context') or app.context_label()} "
     draw_box(stdscr, x, y, w, h, title, "cyan", A("cyan", bold=True))
     lines = []
     if data.get("error"):
         lines.append(("! " + str(data["error"]), A("red")))
-    lines.append((f"Kubernetes version: {data.get('version', 'unknown')}", 0))
+    server = data.get("server") or {}
+    header = f"Kubernetes version: {data.get('version', 'unknown')}"
+    if server.get("platform"):
+        header += f"  ·  platform: {server['platform']}"
+    lines.append((header, 0))
+    nodes = data.get("nodes") or []
+    node_total = data.get("node_count", len(nodes))
+    ready = data.get("ready_nodes", sum(1 for n in nodes if n.get("ready")))
+    lines.append((f"Nodes ready   {_bar(100.0 * ready / node_total if node_total else 0.0)}  "
+                  f"{ready}/{node_total} ({100.0 * ready / node_total if node_total else 0.0:.0f}%)",
+                  A("green") if node_total and ready == node_total else A("yellow" if ready else "red")))
     ns = data.get("namespaces") or []
     lines.append((f"Namespaces: {data.get('namespace_count', len(ns))}", A("light_cyan", bold=True)))
     if ns:
         lines.append(("  " + ", ".join(ns[:12]) + (f" … (+{len(ns) - 12})" if len(ns) > 12 else ""), A("dark_gray")))
-    nodes = data.get("nodes") or []
-    lines.append((f"Nodes: {data.get('node_count', len(nodes))}  ·  ready: {data.get('ready_nodes', 0)}", A("light_cyan", bold=True)))
-    for n in nodes[:12]:
-        mark = "● ready" if n.get("ready") else "○ not ready"
-        attr = A("green") if n.get("ready") else A("red")
-        extra = f"  {n.get('kubelet') or ''}".rstrip()
-        lines.append((f"  {mark}  {n.get('name', '')}{extra}", attr))
-    pods = data.get("pods") or {}
-    if pods:
-        lines.append((f"Pods: {pods.get('total', 0)} total  ·  running {pods.get('running', 0)}  ·  "
-                      f"pending {pods.get('pending', 0)}  ·  failed {pods.get('failed', 0)}  ·  "
-                      f"succeeded {pods.get('succeeded', 0)}", A("light_cyan", bold=True)))
-    lines.append(("Node usage (kubectl top nodes):", A("light_cyan", bold=True)))
+
     usage = data.get("usage") or []
-    if usage:
-        for u in usage[:12]:
-            lines.append(("  " + u, 0))
+    node_usage = data.get("node_usage") or []
+    summary = data.get("summary") or {}
+    usage_by_name = {u.get("name"): u for u in node_usage}
+    lines.append(("", 0))
+    lines.append(("Cluster resource usage (gauges)", A("light_cyan", bold=True)))
+    if usage or node_usage:
+        cpu_avg = summary.get("cpu_pct")
+        mem_avg = summary.get("mem_pct")
+        if cpu_avg is not None:
+            lines.append((f"  CPU average   {_bar(cpu_avg)}  {cpu_avg:5.1f}%", _usage_attr(cpu_avg)))
+        if mem_avg is not None:
+            lines.append((f"  Memory average {_bar(mem_avg)}  {mem_avg:5.1f}%", _usage_attr(mem_avg)))
+        if node_usage:
+            for u in node_usage[:16]:
+                name = str(u.get("name") or "")
+                cpu_pct = u.get("cpu_pct")
+                mem_pct = u.get("mem_pct")
+                cpu_txt = f"{cpu_pct:5.1f}%" if cpu_pct is not None else str(u.get("cpu_text") or "?")
+                mem_txt = f"{mem_pct:5.1f}%" if mem_pct is not None else str(u.get("mem_text") or "?")
+                lines.append((f"  {name[:22]:<22} cpu {_bar(cpu_pct, 12)} {cpu_txt}  "
+                              f"mem {_bar(mem_pct, 12)} {mem_txt}",
+                              _usage_attr(max(cpu_pct or 0, mem_pct or 0))))
+                lines.append((f"  {'':<22} cpu used {u.get('cpu', '?')}  ·  mem used {u.get('mem', '?')}",
+                              A("dark_gray")))
+        else:
+            for u in usage[:12]:
+                lines.append(("  " + u, 0))
     else:
         lines.append(("  (metrics unavailable: " + str(data.get("usage_error") or "no data") + ")", A("dark_gray")))
+
+    pods = data.get("pods") or {}
+    total = int(pods.get("total") or 0)
     lines.append(("", 0))
-    lines.append(("l: log reader · c: contexts · r: refresh · Esc: back", A("dark_gray")))
+    lines.append((f"Pods — {total} total  ·  restarts {data.get('pod_restarts', 0)}  ·  "
+                  f"crashloop {data.get('pod_crashloop', 0)}", A("light_cyan", bold=True)))
+    for key, label in (("running", "running"), ("pending", "pending"),
+                       ("failed", "failed"), ("succeeded", "succeeded"),
+                       ("other", "other")):
+        val = int(pods.get(key) or 0)
+        if key == "other" and not val:
+            continue
+        pct = (100.0 * val / total) if total else 0.0
+        attr = A("green") if key == "running" else (
+            A("red") if key == "failed" else (
+                A("yellow") if key == "pending" else A("dark_gray")))
+        lines.append((f"  {label:<10} {_bar(pct)}  {val:>4} ({pct:4.1f}%)", attr))
+
+    ns_counts = data.get("pod_namespace_counts") or {}
+    if ns_counts:
+        lines.append(("", 0))
+        lines.append(("Pods per namespace", A("light_cyan", bold=True)))
+        max_count = max(ns_counts.values()) or 1
+        for nsname, count in list(ns_counts.items())[:10]:
+            bar = _bar(100.0 * count / max_count, 14)
+            lines.append((f"  {nsname[:20]:<20} {bar} {count}", A("light_cyan")))
+        if len(ns_counts) > 10:
+            lines.append((f"  … (+{len(ns_counts) - 10} more namespaces)", A("dark_gray")))
+
+    workloads = data.get("workloads") or {}
+    if workloads:
+        lines.append(("", 0))
+        lines.append(("Workloads: " + "  ·  ".join(f"{k} {v}" for k, v in workloads.items()),
+                      A("light_cyan", bold=True)))
+
+    problems = data.get("problem_pods") or []
+    if problems:
+        lines.append(("", 0))
+        lines.append(("Pods needing attention", A("yellow", bold=True)))
+        for p in problems[:10]:
+            note = "CrashLoopBackOff" if p.get("crashloop") else str(p.get("phase") or "?")
+            attr = A("red") if p.get("crashloop") or str(p.get("phase")).lower() == "failed" else A("yellow")
+            lines.append((f"  {p.get('namespace', '')}/{p.get('name', '')}  {note}  "
+                          f"restarts {p.get('restarts', 0)}", attr))
+
+    top_pods = data.get("top_pods") or []
+    if top_pods:
+        lines.append(("", 0))
+        lines.append(("Top pods (kubectl top pods -A)", A("light_cyan", bold=True)))
+        for p in top_pods[:10]:
+            lines.append((f"  {p.get('namespace', '')}/{p.get('name', '')}  "
+                          f"cpu {p.get('cpu', '?')}  mem {p.get('mem', '?')}", 0))
+
+    lines.append(("", 0))
+    lines.append((f"Node details ({len(nodes)})", A("light_cyan", bold=True)))
+    if not nodes:
+        lines.append(("  (no nodes reported)", A("dark_gray")))
+    for n in nodes:
+        mark = "●" if n.get("ready") else "○"
+        state = "Ready" if n.get("ready") else "NotReady"
+        roles = ",".join(n.get("roles") or []) or "-"
+        ip = n.get("internal_ip") or n.get("external_ip") or "-"
+        attr = A("green") if n.get("ready") else A("red")
+        lines.append((f"  {mark} {n.get('name', '')}  {state}  role={roles}  ip={ip}", attr))
+        meta = []
+        if n.get("kubelet"):
+            meta.append(f"kubelet {n['kubelet']}")
+        if n.get("runtime"):
+            meta.append(f"runtime {n['runtime']}")
+        if n.get("kernel"):
+            meta.append(f"kernel {n['kernel']}")
+        if n.get("architecture"):
+            meta.append(f"arch {n['architecture']}")
+        if n.get("os"):
+            meta.append(str(n["os"]))
+        if meta:
+            lines.append(("      " + "  ·  ".join(meta), A("dark_gray")))
+        cap = []
+        cpu_cap = n.get("cpu_allocatable") or n.get("cpu_capacity")
+        mem_cap = n.get("mem_allocatable") or n.get("mem_capacity")
+        pods_cap = n.get("pods_allocatable") or n.get("pods_capacity")
+        if cpu_cap:
+            cap.append(f"cpu {cpu_cap}")
+        if mem_cap:
+            cap.append(f"mem {mem_cap}")
+        if pods_cap:
+            cap.append(f"pods {pods_cap}")
+        u = usage_by_name.get(n.get("name"))
+        if u:
+            cap.append(f"used cpu {u.get('cpu', '?')} ({u.get('cpu_text', '?')})")
+            cap.append(f"mem {u.get('mem', '?')} ({u.get('mem_text', '?')})")
+        if cap:
+            lines.append(("      " + "  ·  ".join(cap), A("dark_gray")))
+        flags = []
+        if n.get("unschedulable"):
+            flags.append("unschedulable (cordoned)")
+        if n.get("pressure"):
+            flags.append("pressure: " + ", ".join(n["pressure"]))
+        if n.get("taints"):
+            flags.append("taints: " + ", ".join(n["taints"]))
+        if n.get("external_ip"):
+            flags.append(f"external ip {n['external_ip']}")
+        if flags:
+            lines.append(("      " + "  ·  ".join(flags), A("yellow")))
+
     body_top = y + 2
     body_h = max(0, h - 4)
     scroll = max(0, getattr(app, "cluster_scroll", 0))
@@ -900,7 +1155,7 @@ def draw_cluster(stdscr, app):
         draw_text(stdscr, footer_y, x + 1, " " + app.message, A("yellow"), max_x=x + w - 1)
     else:
         draw_text(stdscr, footer_y, x + 1,
-                  "l: logs · c: contexts · r: refresh · ↑↓ scroll · Esc: menu",
+                  "l logs · e events · R resources · c contexts · r refresh · F1 keys · ↑↓ scroll · Esc menu",
                   A("dark_gray"), max_x=x + w - 1)
 
 
@@ -916,16 +1171,54 @@ def draw_logs(stdscr, app):
         draw_box(stdscr, x, y, w, h, title, "cyan", A("cyan", bold=True))
         text = st.get("text") or "(no log output)"
         lines = text.splitlines()
-        body_top = y + 2
-        body_h = max(0, h - 4)
+        m = st.get("metrics") or {}
+        size = int(m.get("bytes") or 0)
+        if size >= 1048576:
+            size_txt = f"{size / 1048576:.1f}MB"
+        elif size >= 1024:
+            size_txt = f"{size / 1024:.1f}KB"
+        else:
+            size_txt = f"{size}B"
+        summary = (f"lines {m.get('lines', 0)}  ·  {size_txt}  ·  "
+                   f"errors {m.get('errors', 0)}  ·  warnings {m.get('warnings', 0)}  ·  "
+                   f"fatals {m.get('fatals', 0)}")
+        draw_text(stdscr, y + 1, x + 2, summary, A("light_cyan"), max_x=x + w - 2)
+        matches = st.get("matches") or []
+        if st.get("search_input") is not None:
+            inp = st.get("search_input") or ""
+            draw_text(stdscr, y + 2, x + 2, f"/ {inp}_", A("cyan", bold=True),
+                      max_x=x + w - 2)
+        elif st.get("search"):
+            q = st.get("search")
+            if matches:
+                cur = st.get("match_sel", 0) + 1
+                line = (f"filter: \"{q}\" · match {cur}/{len(matches)} "
+                        "(n next · N prev · c clear · / edit)")
+            else:
+                line = f"filter: \"{q}\" · no matches (c clear · / edit)"
+            draw_text(stdscr, y + 2, x + 2, line, A("yellow"), max_x=x + w - 2)
+        else:
+            draw_text(stdscr, y + 2, x + 2, "press / to search these logs",
+                      A("dark_gray"), max_x=x + w - 2)
+        body_top = y + 3
+        body_h = max(0, footer_y - body_top)
         scroll = max(0, st.get("scroll", 0))
+        q = (st.get("search") or "").strip().lower()
+        current_match = None
+        if matches and st.get("match_sel", 0) < len(matches):
+            current_match = matches[st.get("match_sel", 0)]
         for i in range(body_h):
             idx = scroll + i
             if idx >= len(lines):
                 break
-            draw_text(stdscr, body_top + i, x + 2, lines[idx], 0, max_x=x + w - 2)
+            attr = 0
+            if q and q in lines[idx].lower():
+                attr = A("yellow", bold=True)
+                if idx == current_match:
+                    attr = attr | A(rev=True)
+            draw_text(stdscr, body_top + i, x + 2, lines[idx], attr, max_x=x + w - 2)
         draw_text(stdscr, footer_y, x + 1,
-                  "↑↓/PgUp/PgDn: scroll · r: reload · b/Esc: pod list · q: quit",
+                  "↑↓/PgUp/PgDn scroll · / search · n/N match · c clear · F1 keys · b/Esc list",
                   A("dark_gray"), max_x=x + w - 1)
         return
     title = f" Log reader — {ctx} · pick a pod "
@@ -953,8 +1246,429 @@ def draw_logs(stdscr, app):
         draw_text(stdscr, footer_y, x + 1, " " + app.message, A("yellow"), max_x=x + w - 1)
     else:
         draw_text(stdscr, footer_y, x + 1,
-                  "↑↓ pick pod · Enter: read logs · r: reload pods · Esc: back · q: quit",
+                  "↑↓ pick pod · Enter: read logs · r: reload · F1 keys · Esc: back · q: quit",
                   A("dark_gray"), max_x=x + w - 1)
+
+
+def _draw_message_or_hint(stdscr, app, x, y, w, hint):
+    if app.message:
+        draw_text(stdscr, y, x + 1, " " + app.message, A("yellow"), max_x=x + w - 1)
+    else:
+        draw_text(stdscr, y, x + 1, hint, A("dark_gray"), max_x=x + w - 1)
+
+
+def _window(sel, total, height):
+    if total <= height or height <= 0:
+        return 0
+    if sel < height:
+        return 0
+    return min(sel - height + 1, max(0, total - height))
+
+
+def draw_library(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.library_state or {}
+    x, y, w, h = shell(app.wide, aw, ah, 88, 86)
+    title = f" Saved manifest library — {st.get('dir', '.')} "
+    draw_box(stdscr, x, y, w, h, title, "cyan", A("cyan", bold=True))
+    top = y + 2
+    footer_y = y + h - 2
+    files = st.get("files") or []
+    if st.get("error"):
+        draw_text(stdscr, top, x + 2, "! " + str(st["error"]), A("red"), max_x=x + w - 2)
+        top += 2
+    if not files:
+        draw_text(stdscr, top, x + 2,
+                  "(no manifests found — save one from the Generate screen with g)",
+                  A("dark_gray"), max_x=x + w - 2)
+    avail = max(0, footer_y - top - 1)
+    sel = max(0, st.get("sel", 0))
+    start = _window(sel, len(files), avail)
+    if files:
+        draw_text(stdscr, top, x + 2,
+                  f"{'NAME':<40} {'SIZE':>9}  MODIFIED", A("dark_gray"), max_x=x + w - 2)
+    for i in range(avail):
+        idx = start + i
+        if idx >= len(files):
+            break
+        row = files[idx]
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(row.get("mtime", 0)))
+        label = f"{row.get('name', ''):<40} {row.get('size', 0):>8} B  {when}"
+        attr = A(rev=True) if idx == sel else 0
+        draw_text(stdscr, top + 1 + i, x + 2, label, attr, max_x=x + w - 2)
+    if st.get("confirm"):
+        hint = f" press d again to delete {os.path.basename(st['confirm'])} · any other key cancels "
+    else:
+        hint = ("↑↓ pick · Enter open · D diff · A apply · d del · F1 keys · Esc back")
+    _draw_message_or_hint(stdscr, app, x, footer_y, w, hint)
+
+
+def draw_resources(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.resource_state or {}
+    ctx = app.context_label()
+    kind = st.get("kind", "pods")
+    ns = st.get("namespace") or "all namespaces"
+    x, y, w, h = shell(app.wide, aw, ah, 92, 90)
+    title = f" Cluster resources — {kind} · {ns} · {ctx} "
+    draw_box(stdscr, x, y, w, h, title, "cyan", A("cyan", bold=True))
+    top = y + 2
+    footer_y = y + h - 2
+    if st.get("error"):
+        draw_text(stdscr, top, x + 2, "! " + str(st["error"]), A("yellow"), max_x=x + w - 2)
+        top += 2
+    rows = st.get("rows") or []
+    if not rows:
+        draw_text(stdscr, top, x + 2, f"(no {kind} found)", A("dark_gray"), max_x=x + w - 2)
+    header = f"{'NAME':<34} {'NAMESPACE':<16} {'STATUS':<14} DETAIL"
+    draw_text(stdscr, top, x + 2, header, A("dark_gray"), max_x=x + w - 2)
+    avail = max(0, footer_y - top - 1)
+    sel = max(0, st.get("sel", 0))
+    start = _window(sel, len(rows), avail)
+    for i in range(avail):
+        idx = start + i
+        if idx >= len(rows):
+            break
+        row = rows[idx]
+        label = (f"{row.get('name', ''):<34} {(row.get('namespace') or '-'):<16} "
+                 f"{row.get('status', ''):<14} {row.get('detail', '')}")
+        attr = A(rev=True) if idx == sel else 0
+        draw_text(stdscr, top + 1 + i, x + 2, label, attr, max_x=x + w - 2)
+    if st.get("confirm"):
+        hint = f" press d again to delete {st['confirm']} · any other key cancels "
+    else:
+        hint = ("↑↓ pick · Enter logs · d del · R restart · s scale · p forward · "
+                "k kind · n ns · F1 keys · Esc back")
+    _draw_message_or_hint(stdscr, app, x, footer_y, w, hint)
+
+
+def draw_events(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.events_state or {}
+    ctx = app.context_label()
+    ns = st.get("namespace") or "all namespaces"
+    x, y, w, h = shell(app.wide, aw, ah, 94, 92)
+    draw_box(stdscr, x, y, w, h, f" Cluster events — {ns} · {ctx} ", "cyan",
+             A("cyan", bold=True))
+    top = y + 1
+    footer_y = y + h - 2
+    metrics = st.get("metrics") or {}
+    all_events = st.get("events") or []
+    total = metrics.get("total", len(all_events))
+    warns = metrics.get("warnings", 0)
+    normal = metrics.get("normal", 0)
+    warn_pct = (100.0 * warns / total) if total else 0.0
+    metric_line = (f"Events {total}  ·  warnings {warns}  ·  normal {normal}")
+    if metrics.get("other"):
+        metric_line += f"  ·  other {metrics.get('other')}"
+    metric_line += (f"  ·  objects {metrics.get('objects', 0)}  ·  "
+                    f"namespaces {metrics.get('namespaces', 0)}")
+    if metrics.get("top_reason"):
+        metric_line += f"  ·  top reason {metrics.get('top_reason')}"
+    draw_text(stdscr, top, x + 2, metric_line, A("light_cyan"), max_x=x + w - 2)
+    top += 1
+    bar_line = (f"warning {_bar(warn_pct)} {warns} ({warn_pct:4.1f}%)   "
+                f"normal {_bar(100.0 - warn_pct if total else 0.0)} {normal}")
+    draw_text(stdscr, top, x + 2, bar_line,
+              A("yellow") if warns else A("green"), max_x=x + w - 2)
+    top += 1
+    if st.get("search_input") is not None:
+        draw_text(stdscr, top, x + 2, f"/ {st.get('search_input') or ''}_",
+                  A("cyan", bold=True), max_x=x + w - 2)
+    elif st.get("search"):
+        shown = len(st.get("visible") if "visible" in st else all_events)
+        draw_text(stdscr, top, x + 2,
+                  f"filter: \"{st['search']}\" — showing {shown} of {len(all_events)} "
+                  "(c clear · / edit)", A("yellow"), max_x=x + w - 2)
+    else:
+        draw_text(stdscr, top, x + 2, "press / to search events", A("dark_gray"),
+                  max_x=x + w - 2)
+    top += 1
+    if st.get("error"):
+        draw_text(stdscr, top, x + 2, "! " + str(st["error"]), A("yellow"), max_x=x + w - 2)
+        top += 2
+    events = st.get("visible") if "visible" in st else all_events
+    if not events:
+        msg = ("(no events match this search)" if st.get("search")
+               else "(no events found in this context)")
+        draw_text(stdscr, top, x + 2, msg, A("dark_gray"), max_x=x + w - 2)
+    avail = max(0, footer_y - top)
+    sel = max(0, st.get("sel", 0))
+    start = _window(sel, len(events), avail)
+    for i in range(avail):
+        idx = start + i
+        if idx >= len(events):
+            break
+        ev = events[idx]
+        when = str(ev.get("time") or "")[:19].replace("T", " ")
+        label = (f"{ev.get('type', ''):<8} {ev.get('reason', ''):<20} "
+                 f"{ev.get('object', ''):<32} {ev.get('namespace', ''):<12} "
+                 f"x{ev.get('count', 1)}  {when}  {ev.get('message', '')}")
+        attr = A("red") if ev.get("type") == "Warning" else 0
+        if idx == sel:
+            attr = attr | A(rev=True)
+        draw_text(stdscr, top + i, x + 2, label, attr, max_x=x + w - 2)
+    _draw_message_or_hint(stdscr, app, x, footer_y, w,
+                          "↑↓ pick · / search · c clear · n namespace · r reload · F1 keys · Esc back")
+
+
+def draw_secret(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.secret_view or {}
+    info = st.get("info") or {}
+    ctx = app.context_label()
+    x, y, w, h = shell(app.wide, aw, ah, 88, 86)
+    stype = info.get("type") or "Opaque"
+    draw_box(stdscr, x, y, w, h, f" Secret view — {stype} · {ctx} ", "cyan",
+             A("cyan", bold=True))
+    top = y + 2
+    footer_y = y + h - 2
+    req = info.get("required") or []
+    if req:
+        draw_text(stdscr, top, x + 2, "required keys for this type: " + ", ".join(req),
+                  A("light_cyan"), max_x=x + w - 2)
+    else:
+        draw_text(stdscr, top, x + 2, "no required keys for this type",
+                  A("dark_gray"), max_x=x + w - 2)
+    top += 1
+    entries = info.get("entries") or []
+    if not entries:
+        draw_text(stdscr, top + 1, x + 2, "(no data or stringData entries)",
+                  A("dark_gray"), max_x=x + w - 2)
+    avail = max(0, footer_y - top - 1)
+    sel = max(0, st.get("sel", 0))
+    start = _window(sel, len(entries), avail)
+    draw_text(stdscr, top, x + 2, f"{'FIELD':<12} {'KEY':<30} VALUE",
+              A("dark_gray"), max_x=x + w - 2)
+    revealed = st.get("revealed") or set()
+    for i in range(avail):
+        idx = start + i
+        if idx >= len(entries):
+            break
+        e = entries[idx]
+        if e.get("missing"):
+            shown = "<missing — required for this type>"
+            attr = A("yellow")
+        elif (e.get("field"), e.get("key")) in revealed:
+            val = e.get("value")
+            shown = "" if val is None else str(val).replace("\n", "\\n")
+            if e.get("binary"):
+                shown = f"[binary] {shown}"
+            if e.get("error"):
+                shown = f"[error: {e['error']}]"
+            attr = A("light_green")
+        else:
+            shown = "••••••••" + ("  (binary)" if e.get("binary") else "")
+            attr = A("dark_gray")
+        label = f"{e.get('field', ''):<12} {e.get('key', ''):<30} {shown}"
+        if idx == sel:
+            attr = attr | A(rev=True)
+        draw_text(stdscr, top + 1 + i, x + 2, label, attr, max_x=x + w - 2)
+    _draw_message_or_hint(stdscr, app, x, footer_y, w,
+                          "↑↓ pick · v/Enter reveal · c copy · F1 keys · Esc back")
+
+
+def draw_history(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    items = app.history or []
+    x, y, w, h = shell(app.wide, aw, ah, 88, 86)
+    draw_box(stdscr, x, y, w, h, " Command history ", "cyan", A("cyan", bold=True))
+    top = y + 2
+    footer_y = y + h - 2
+    if not items:
+        draw_text(stdscr, top, x + 2,
+                  "(no commands yet — copy or run a command in a CLI builder)",
+                  A("dark_gray"), max_x=x + w - 2)
+    avail = max(1, footer_y - top)
+    sel = max(0, app.history_sel)
+    start = _window(sel, len(items), avail)
+    for i in range(avail):
+        idx = start + i
+        if idx >= len(items):
+            break
+        attr = A(rev=True) if idx == sel else 0
+        draw_text(stdscr, top + i, x + 2,
+                  f"{idx + 1:>3}. {items[idx]}", attr, max_x=x + w - 2)
+    _draw_message_or_hint(stdscr, app, x, footer_y, w,
+                          "↑↓ pick · Enter copy · R run · x remove · F1 keys · Esc back")
+
+
+def draw_backups(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.backups_state or {}
+    x, y, w, h = shell(app.wide, aw, ah, 88, 86)
+    draw_box(stdscr, x, y, w, h, f" Backups — {st.get('dir', 'backups')} ", "cyan",
+             A("cyan", bold=True))
+    top = y + 2
+    footer_y = y + h - 2
+    if st.get("error"):
+        draw_text(stdscr, top, x + 2, "! " + str(st["error"]), A("red"), max_x=x + w - 2)
+        top += 2
+    items = st.get("backups") or []
+    if not items:
+        draw_text(stdscr, top, x + 2,
+                  "(no backups yet — press b to back up manifests, charts and node configs)",
+                  A("dark_gray"), max_x=x + w - 2)
+    else:
+        draw_text(stdscr, top, x + 2, f"{'ARCHIVE':<46} {'SIZE':>10}  CREATED",
+                  A("dark_gray"), max_x=x + w - 2)
+    avail = max(0, footer_y - top - 1)
+    sel = max(0, st.get("sel", 0))
+    start = _window(sel, len(items), avail)
+    for i in range(avail):
+        idx = start + i
+        if idx >= len(items):
+            break
+        row = items[idx]
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(row.get("mtime", 0)))
+        kb = row.get("size", 0) / 1024.0
+        label = f"{row.get('name', ''):<46} {kb:>8.1f}KB  {when}"
+        attr = A(rev=True) if idx == sel else 0
+        draw_text(stdscr, top + 1 + i, x + 2, label, attr, max_x=x + w - 2)
+    if st.get("confirm"):
+        hint = f" press d again to delete {st['confirm']} · any other key cancels "
+    else:
+        hint = ("b create · x restore · d delete · r reload · F1 keys · Esc back")
+    _draw_message_or_hint(stdscr, app, x, footer_y, w, hint)
+
+
+def draw_diagram(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.diagram_state or {}
+    model = st.get("model") or {}
+    ctx = app.context_label()
+    view = st.get("view") or "boxes"
+    x, y, w, h = shell(app.wide, aw, ah, 92, 90)
+    title = f" Deployment view — {model.get('context') or ctx} · {view} · {model.get('item_count', 0)} item(s) "
+    draw_box(stdscr, x, y, w, h, title, "cyan", A("cyan", bold=True))
+    top = y + 2
+    footer_y = y + h - 2
+    body_w = min(max(20, w - 4), 72)
+    if view == "mermaid":
+        lines = diagrammod.mermaid_text(model).splitlines()
+    else:
+        lines = diagrammod.boxes_text(model, width=body_w)
+    scroll = max(0, st.get("scroll", 0))
+    avail = max(0, footer_y - top)
+    for i in range(avail):
+        idx = scroll + i
+        if idx >= len(lines):
+            break
+        draw_text(stdscr, top + i, x + 2, lines[idx], 0, max_x=x + w - 2)
+    _draw_message_or_hint(stdscr, app, x, footer_y, w,
+                          "m: boxes/mermaid · p: save PNG + MMD · F1 keys · Esc back")
+
+
+def draw_images(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.images_state or {}
+    entries = st.get("entries") or []
+    mirrors = st.get("mirrors") or []
+    namespace = st.get("namespace") or "k8s.io"
+    source = st.get("source_registry") or "registry.k8s.io"
+    x, y, w, h = shell(app.wide, aw, ah, 96, 94)
+    draw_box(stdscr, x, y, w, h,
+             f" Image puller — {len(entries)} image(s) · mirrors: {len(mirrors)} ",
+             "cyan", A("cyan", bold=True))
+    top = y + 2
+    footer_y = y + h - 2
+    outer_h = max(1, footer_y - top)
+    sel = max(0, st.get("sel", 0))
+    if entries:
+        sel = min(sel, len(entries) - 1)
+    blocks = []
+    mirror_txt = ", ".join(mirrors) if mirrors else "(none — press m or set image_mirrors in config.toml)"
+    head_rows = [
+        (f"Mirrors: {mirror_txt}", A("light_cyan", bold=True)),
+        (f"Namespace: {namespace}  ·  source registry: {source}  ·  images: {len(entries)}",
+         A("dark_gray")),
+        ("", 0),
+    ]
+    blocks.append((None, head_rows))
+    if not entries:
+        blocks.append((None, [
+            ("(no images configured — press a to add one)", A("dark_gray")),
+        ]))
+    for i, entry in enumerate(entries):
+        target = entry.get("target") or entry.get("input") or "?"
+        mark = "▶" if i == sel else " "
+        lines = [(f"{mark} {target}", A("light_green", bold=True))]
+        if entry.get("error"):
+            lines.append((f"    ! {entry['error']}", A("red")))
+        for j, cand in enumerate(entry.get("candidates") or []):
+            label = "mirror  " if j == 0 else "fallback"
+            lines.append((f"    {label}: {cand}", A("cyan")))
+        for action, cmd in imagepull.entry_commands(entry, namespace):
+            lines.append((f"      {action}: {cmd}", A("dark_gray")))
+        lines.append(("", 0))
+        blocks.append((i, lines))
+    offsets = []
+    total_lines = 0
+    sel_line = 0
+    for bi, (img_idx, lines) in enumerate(blocks):
+        offsets.append(total_lines)
+        if img_idx == sel:
+            sel_line = total_lines
+        total_lines += len(lines)
+    start_line = max(0, min(sel_line - outer_h // 3, max(0, total_lines - outer_h)))
+    end_line = start_line + outer_h
+    for bi, (img_idx, lines) in enumerate(blocks):
+        bstart = offsets[bi]
+        bend = bstart + len(lines)
+        if bend <= start_line or bstart >= end_line:
+            continue
+        rev = img_idx is not None and img_idx == sel
+        for li, (text, attr) in enumerate(lines):
+            gline = bstart + li
+            if gline < start_line or gline >= end_line:
+                continue
+            row = top + (gline - start_line)
+            use_attr = A(rev=True) if rev else attr
+            draw_text(stdscr, row, x + 2, text, use_attr, max_x=x + w - 2)
+    confirm = st.get("confirm")
+    if confirm:
+        hint = f" press d again to delete {confirm} · any other key cancels"
+    else:
+        hint = ("↑↓ pick · a add · d delete · m mirrors · c script · y selected cmds"
+                " · P pull all · p pull selected · r reload · F1 keys · Esc back")
+    _draw_message_or_hint(stdscr, app, x, footer_y, w, hint)
+
+
+def draw_keyhelp(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.keyhelp or {}
+    rows = st.get("rows") or []
+    source = keyhelp.screen_title(app.keyhelp_back)
+    w = min(78, max(3, aw - 2))
+    h = min(max(10, ah - 4), max(6, ah - 2))
+    x, y, w, h = centered_abs(w, h, aw, ah)
+    draw_box(stdscr, x, y, w, h, f" Key bindings — {source} ", "cyan",
+             A("cyan", bold=True))
+    top = y + 2
+    footer_y = y + h - 2
+    avail = max(1, footer_y - top)
+    sel = max(0, st.get("sel", 0))
+    total = len(rows)
+    start = 0
+    if sel >= avail:
+        start = sel - avail + 1
+    if start > max(0, total - avail):
+        start = max(0, total - avail)
+    for i in range(avail):
+        idx = start + i
+        if idx >= total:
+            break
+        r = rows[idx]
+        if "header" in r:
+            draw_text(stdscr, top + i, x + 2, f"── {r['header']} ──",
+                      A("light_cyan", bold=True), max_x=x + w - 2)
+        else:
+            key_txt = r.get("display", "")
+            line = f"{key_txt:<11} {r.get('desc', '')}"
+            attr = A(rev=True) if idx == sel else 0
+            draw_text(stdscr, top + i, x + 2, line, attr, max_x=x + w - 2)
+    hint = ("↑↓ pick · PgUp/PgDn page · Enter: run binding · Esc: close")
+    draw_text(stdscr, footer_y, x + 2, hint, A("dark_gray"), max_x=x + w - 2)
 
 
 # ---- kubectl --------------------------------------------------------------
@@ -1411,7 +2125,7 @@ def draw_helm(stdscr, app):
         draw_text(stdscr, fy, 0, f" {app.message}", A("yellow"), max_x=aw)
     else:
         draw_text(stdscr, fy, 0,
-                  "↑↓ select · Enter edit/open · a add CRD · n new .tpl · d delete · g generate (asks dir) · q menu",
+                  "↑↓ select · Enter edit · a add CRD · n new .tpl · d delete · g write chart · A apply · F1 keys · q menu",
                   A("dark_gray"), max_x=aw)
 
 

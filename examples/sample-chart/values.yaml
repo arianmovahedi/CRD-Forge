@@ -1,0 +1,12 @@
+replicaCount: 2
+image:
+  repository: nginxinc/nginx-unprivileged
+  tag: "1.27"
+service:
+  port: 80
+ingress:
+  host: sample.local
+config:
+  GREETING: hello-from-crdforge
+secret:
+  API_TOKEN: change-me

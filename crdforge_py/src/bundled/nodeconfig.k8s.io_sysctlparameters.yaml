@@ -85,3 +85,66 @@ spec:
           load_br_netfilter:
             type: boolean
             description: Load br_netfilter first; bridge sysctls need it on most distributions.
+          net.ipv4.ip_local_port_range:
+            type: string
+            description: Ephemeral port range for pods and services, e.g. "10240 60999".
+          net.core.rmem_max:
+            type: integer
+            description: Maximum socket receive buffer in bytes.
+          net.core.wmem_max:
+            type: integer
+            description: Maximum socket send buffer in bytes.
+          net.ipv4.tcp_congestion_control:
+            type: string
+            description: TCP congestion control algorithm.
+            enum:
+            - cubic
+            - bbr
+            - reno
+          kernel.kptr_restrict:
+            type: string
+            description: Hide kernel pointers in /proc and logs (1 or 2 recommended).
+            enum:
+            - "0"
+            - "1"
+            - "2"
+          kernel.dmesg_restrict:
+            type: string
+            description: Restrict access to the kernel log ring buffer (1 recommended).
+            enum:
+            - "0"
+            - "1"
+          kernel.yama.ptrace_scope:
+            type: string
+            description: Restrict ptrace to descendants (1 recommended; 0 allows any process).
+            enum:
+            - "0"
+            - "1"
+            - "2"
+            - "3"
+          kernel.unprivileged_bpf_disabled:
+            type: string
+            description: Block unprivileged BPF (1 recommended; 2 blocks permanently until reboot).
+            enum:
+            - "0"
+            - "1"
+            - "2"
+          net.core.bpf_jit_harden:
+            type: string
+            description: Harden the BPF JIT compiler against speculation (1 or 2 for exposed systems).
+            enum:
+            - "0"
+            - "1"
+            - "2"
+          fs.protected_hardlinks:
+            type: string
+            description: Prevent creating hard links to files you do not own (1 recommended).
+            enum:
+            - "0"
+            - "1"
+          fs.protected_symlinks:
+            type: string
+            description: Prevent following symlinks in sticky world-writable directories (1 recommended).
+            enum:
+            - "0"
+            - "1"

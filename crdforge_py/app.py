@@ -15,7 +15,8 @@ import yaml
 
 import importlib
 
-from . import cluster, emit, nodeconfig, schema, secret
+from . import (backup, cluster, diagram, emit, history, imagepull, keyhelp,
+               manifestlib, nodeconfig, schema, secret, validate)
 from . import config as config_mod
 from . import helm as helmmod
 
@@ -23,7 +24,7 @@ crdimport = importlib.import_module(".import", __package__)
 from .editors import (EditKind, EnumModal, ListModal, TextModal, commit_list,
                       modal_key, stage_label, validate_input)
 from .keys import (BACKSPACE, CTRL_C, CTRL_S, DELETE, DOWN, END, ENTER, ESC,
-                   HOME, LEFT, PAGEDOWN, PAGEUP, RIGHT, TAB, UP)
+                   F1, HOME, LEFT, PAGEDOWN, PAGEUP, RIGHT, TAB, UP)
 from .schema import Directive, FieldKind
 
 MESSAGE_LIFETIME = 3.0
@@ -62,9 +63,50 @@ SCREEN_HELM = "helm"
 SCREEN_CONTEXTS = "contexts"
 SCREEN_CLUSTER = "cluster"
 SCREEN_LOGS = "logs"
+SCREEN_LIBRARY = "library"
+SCREEN_RESOURCES = "resources"
+SCREEN_EVENTS = "events"
+SCREEN_SECRET = "secretview"
+SCREEN_HISTORY = "history"
+SCREEN_BACKUPS = "backups"
+SCREEN_DIAGRAM = "diagram"
+SCREEN_IMAGES = "imagepull"
+SCREEN_KEYS = "keys"
 
-ROOT_MENU = [("area", "crds"), ("helm",), ("area", "cli"),
-             ("contexts",), ("cluster",), ("import",)]
+ROOT_MENU = [("group", "manifests"), ("group", "cluster"),
+             ("group", "tools"), ("group", "system")]
+
+MENU_GROUPS = {
+    "manifests": ("Manifests", [
+        ("area", "crds"), ("helm",), ("library",), ("import",),
+    ]),
+    "cluster": ("Cluster", [
+        ("cluster",), ("resources",), ("events",), ("logs",),
+    ]),
+    "tools": ("Tools", [
+        ("area", "cli"), ("contexts",), ("history",), ("imagepull",),
+    ]),
+    "system": ("System", [
+        ("backups",), ("diagram",),
+    ]),
+}
+
+
+def menu_location(entry):
+    """Return ``(menu_page, menu_sel)`` for a root or group entry."""
+    entry = (entry,) if isinstance(entry, str) else tuple(entry)
+    for gi, e in enumerate(ROOT_MENU):
+        if e == entry:
+            return "root", gi
+        if e[0] == "group":
+            items = MENU_GROUPS[e[1]][1]
+            if entry in items:
+                return e[1], items.index(entry)
+    return "root", 0
+
+RESOURCE_KINDS = ["pods", "deployments", "statefulsets", "daemonsets",
+                  "services", "configmaps", "secrets", "jobs", "cronjobs",
+                  "ingresses", "nodes"]
 
 # doc modes
 HELP = "help"
@@ -136,6 +178,23 @@ class App:
         self.logs_state = None
         self.logs_back = SCREEN_MENU
         self.done_result = None
+        self.done_back = SCREEN_BROWSER
+        self.pending_apply = None
+        self.pending_helm = False
+        self.library_state = None
+        self.resource_state = None
+        self.events_state = None
+        self.events_back = SCREEN_MENU
+        self.secret_view = None
+        self.history = []
+        self.history_sel = 0
+        self.backups_state = None
+        self.diagram_state = None
+        self.diagram_back = SCREEN_MENU
+        self.images_state = None
+        self.keyhelp = None
+        self.keyhelp_back = SCREEN_MENU
+        self.keyhelp_modal = None
         self.tree_clip = None
         self.undo_stack = []
         self.redo_stack = []
@@ -429,6 +488,9 @@ class App:
     def set_value(self, path, v):
         self._push_undo()
         _set_rec_root(self.values, path, v)
+        if (self.crd is not None and self.crd.kind == "Secret"
+                and path == ["type"] and isinstance(v, str)):
+            secret.ensure_type_keys(self.values, v)
 
     def remove_value(self, path):
         if not path:
@@ -510,6 +572,7 @@ class App:
         default = self.default_manifest_path()
         self.gen = GenState(default, len(default), warns, preview)
         self.gen.node_export = node_export
+        self.gen.crd_key = self.crd.key if self.crd is not None else ""
         self.gen.scroll = 0
         self.screen = SCREEN_GENERATE
 
@@ -554,16 +617,102 @@ class App:
             return
         if not self._write_gen_file():
             return
+        extras = []
+        if getattr(gen, "node_export", False) and not self.staged:
+            files = nodeconfig.zone_files(getattr(gen, "crd_key", ""), self.values)
+            base_dir = os.path.dirname(os.path.abspath(gen.path_input)) or "."
+            for fname, text in files.items():
+                try:
+                    with open(os.path.join(base_dir, fname), "w", encoding="utf-8") as fh:
+                        fh.write(text)
+                    extras.append(fname)
+                except OSError as e:
+                    gen.error = str(e)
+                    return
         self.written = gen.path_input
+        output = ""
+        if extras:
+            output = "Also wrote zone file(s): " + ", ".join(sorted(extras))
         self.done_result = {
             "title": "✓ Manifest written",
             "path": gen.path_input,
-            "output": "",
+            "output": output,
             "ok": True,
             "action": "save",
         }
         self.done_scroll = 0
         self.screen = SCREEN_DONE
+
+    def _finish_done(self, result, back=None):
+        self.done_result = result
+        self.done_back = back or SCREEN_BROWSER
+        self.done_scroll = 0
+        self.screen = SCREEN_DONE
+
+    def _show_diff(self, path, back):
+        res = cluster.diff_manifest(self.kube_context or None, path)
+        label = self.context_label()
+        if not res.ok:
+            title = "✗ Diff failed"
+            output = res.err or res.out or "command failed"
+        elif res.out.strip():
+            title = f"Diff — changes found on {label}"
+            output = res.out.strip()
+        else:
+            title = f"Diff — no changes on {label}"
+            output = "No differences."
+        self._finish_done({
+            "title": title, "path": path, "output": output,
+            "ok": res.ok, "action": "diff",
+        }, back)
+
+    def _validate_text(self, text):
+        res = validate.check_text(text)
+        lines = ["error: " + x for x in res.get("errors", [])]
+        lines += ["warning: " + x for x in res.get("warnings", [])]
+        return res, lines
+
+    def _start_apply(self, path, back, label=None):
+        """Run the configured server dry-run first, or apply directly."""
+        label = label or self.context_label()
+        if self.config.get("server_dry_run", True):
+            res = cluster.dry_run_manifest(self.kube_context or None, path)
+            out = "\n".join(x for x in (res.out.strip(), res.err.strip()) if x)
+            if res.ok:
+                self.pending_apply = {"path": path, "back": back, "label": label}
+                self._finish_done({
+                    "title": f"✓ Server dry-run passed — press A to apply to {label}",
+                    "path": path,
+                    "output": out or "Dry-run succeeded. No changes were made.",
+                    "ok": True, "action": "dryrun",
+                }, back)
+            else:
+                self.pending_apply = None
+                self._finish_done({
+                    "title": "✗ Server dry-run failed", "path": path,
+                    "output": out or "dry-run failed", "ok": False,
+                    "action": "dryrun",
+                }, back)
+            return
+        self._apply_now(path, back, label)
+
+    def _apply_now(self, path, back, label):
+        res = cluster.apply_manifest(self.kube_context or None, path)
+        out = "\n".join(x for x in (res.out.strip(), res.err.strip()) if x)
+        if not out:
+            out = "applied" if res.ok else "command failed"
+        self.pending_apply = None
+        self._finish_done({
+            "title": f"✓ Applied to {label}" if res.ok else "✗ Apply failed",
+            "path": path, "output": out, "ok": res.ok, "action": "apply",
+        }, back)
+
+    def _commit_pending_apply(self):
+        p = self.pending_apply
+        if not p:
+            self.say("nothing pending to apply — press A on a manifest or chart")
+            return
+        self._apply_now(p["path"], p["back"], p["label"])
 
     def apply_from_generate(self, diff=False):
         gen = self.gen
@@ -575,44 +724,37 @@ class App:
         if not self._write_gen_file():
             return
         self.written = gen.path_input
-        ctx = self.kube_context or None
-        label = self.context_label()
         if diff:
-            res = cluster.diff_manifest(ctx, gen.path_input)
-            if not res.ok:
-                title = "✗ Diff failed"
-                output = res.err or res.out or "command failed"
-            elif res.out.strip():
-                title = f"Diff — changes found on {label}"
-                output = res.out.strip()
-            else:
-                title = f"Diff — no changes on {label}"
-                output = "No differences."
-            ok = res.ok
-        else:
-            res = cluster.apply_manifest(ctx, gen.path_input)
-            ok = res.ok
-            if ok:
-                title = f"✓ Applied to {label}"
-            else:
-                title = "✗ Apply failed"
-            output = "\n".join(x for x in (res.out.strip(), res.err.strip()) if x)
-            if not output:
-                output = "command failed" if not ok else "applied"
-        self.done_result = {
-            "title": title,
-            "path": gen.path_input,
-            "output": output,
-            "ok": ok,
-            "action": "diff" if diff else "apply",
-        }
-        self.done_scroll = 0
-        if ok:
             gen.error = None
-            self.screen = SCREEN_DONE
-        else:
-            self.done_result["title"] = title
-            self.screen = SCREEN_DONE
+            self._show_diff(gen.path_input, SCREEN_BROWSER)
+            return
+        check, lines = self._validate_text(gen.preview)
+        if not check["ok"]:
+            self._finish_done({
+                "title": f"✗ Schema check failed — {len(check['errors'])} error(s)",
+                "path": gen.path_input,
+                "output": "\n".join(lines),
+                "ok": False, "action": "validate",
+            }, SCREEN_BROWSER)
+            return
+        self._start_apply(gen.path_input, SCREEN_BROWSER)
+
+    def validate_from_generate(self):
+        gen = self.gen
+        if not gen:
+            return
+        if getattr(gen, "node_export", False):
+            self.say("node configuration exports are native files, not YAML manifests")
+            return
+        check, lines = self._validate_text(gen.preview)
+        title = ("✓ Offline schema check passed" if check["ok"]
+                 else f"✗ Offline schema check — {len(check['errors'])} error(s)")
+        output = "\n".join(lines) or (
+            f"Checked {len(check['docs'])} document(s): no issues.")
+        self._finish_done({
+            "title": title, "path": gen.path_input, "output": output,
+            "ok": check["ok"], "action": "validate",
+        }, SCREEN_BROWSER)
 
     # ---- modal openers
 
@@ -738,12 +880,106 @@ class App:
 
     # ---- key handling
 
+    def _typing_now(self):
+        """True when the current screen is taking typed text."""
+        if self.modal is not None:
+            return True
+        if self.screen == SCREEN_MENU:
+            return self.menu_search is not None or self.docs_sel is not None
+        if self.screen == SCREEN_BROWSER:
+            return self.search is not None or self.docs_sel is not None
+        if self.screen == SCREEN_LOGS:
+            return (self.logs_state or {}).get("search_input") is not None
+        if self.screen == SCREEN_EVENTS:
+            return (self.events_state or {}).get("search_input") is not None
+        if self.screen == SCREEN_GENERATE:
+            return True
+        if self.screen == SCREEN_KUBECTL:
+            k = self.kubectl
+            if k is None:
+                return False
+            return (k.stage in ("kind_other", "name", "exec", "extra", "custom")
+                    or (isinstance(k.stage, tuple)
+                        and k.stage[0] in ("flag_value", "jsonpath")))
+        return False
+
+    def open_keyhelp(self):
+        question = not self._typing_now()
+        rows = keyhelp.flatten(
+            self.screen, self.helm_mode,
+            secret=bool(self.crd is not None and self.crd.kind == "Secret"),
+            question=question)
+        sel = next((i for i, r in enumerate(rows) if "key" in r), 0)
+        self.keyhelp = {"rows": rows, "sel": sel, "question": question}
+        self.keyhelp_back = self.screen
+        self.keyhelp_modal = self.modal
+        self.modal = None
+        self.screen = SCREEN_KEYS
+
+    def close_keyhelp(self):
+        back = self.keyhelp_back or SCREEN_MENU
+        self.screen = back
+        self.modal = self.keyhelp_modal
+        self.keyhelp = None
+        self.keyhelp_modal = None
+
+    def keyhelp_key(self, key):
+        st = self.keyhelp
+        if st is None:
+            self.screen = SCREEN_MENU
+            return
+        rows = st["rows"]
+        selectable = [i for i, r in enumerate(rows) if "key" in r]
+        if key in (ESC, "q", F1, "?"):
+            self.close_keyhelp()
+            return
+        if not selectable:
+            return
+        cur = st.get("sel", selectable[0])
+        if cur not in selectable:
+            cur = selectable[0]
+        pos = selectable.index(cur)
+        if key == UP:
+            pos = (pos - 1) % len(selectable)
+        elif key == DOWN:
+            pos = (pos + 1) % len(selectable)
+        elif key == PAGEUP:
+            pos = max(0, pos - 10)
+        elif key == PAGEDOWN:
+            pos = min(len(selectable) - 1, pos + 10)
+        elif key == HOME:
+            pos = 0
+        elif key == END:
+            pos = len(selectable) - 1
+        elif key == ENTER:
+            row = rows[cur]
+            action = row.get("key")
+            back = self.keyhelp_back
+            modal = self.keyhelp_modal
+            self.keyhelp = None
+            self.keyhelp_modal = None
+            self.screen = back
+            self.modal = modal
+            if action in (None, F1, "?"):
+                return
+            self.on_key(action)
+            return
+        else:
+            return
+        st["sel"] = selectable[pos]
+
     def on_key(self, key):
         if key == CTRL_C:
             self.quit = True
             return
         self.message = None
         self.message_until = None
+        if self.screen == SCREEN_KEYS:
+            self.keyhelp_key(key)
+            return
+        if key == F1 or (key == "?" and not self._typing_now()):
+            self.open_keyhelp()
+            return
         if self.screen == SCREEN_MENU:
             if self.modal is not None:
                 self._handle_modal_key(key)
@@ -771,6 +1007,22 @@ class App:
             self.cluster_key(key)
         elif self.screen == SCREEN_LOGS:
             self.logs_key(key)
+        elif self.screen == SCREEN_LIBRARY:
+            self.library_key(key)
+        elif self.screen == SCREEN_RESOURCES:
+            self.resource_key(key)
+        elif self.screen == SCREEN_EVENTS:
+            self.events_key(key)
+        elif self.screen == SCREEN_SECRET:
+            self.secret_view_key(key)
+        elif self.screen == SCREEN_HISTORY:
+            self.history_key(key)
+        elif self.screen == SCREEN_BACKUPS:
+            self.backups_key(key)
+        elif self.screen == SCREEN_DIAGRAM:
+            self.diagram_key(key)
+        elif self.screen == SCREEN_IMAGES:
+            self.images_key(key)
         if self.modal is not None and isinstance(self.modal, TextModal) and self.helm_mode:
             self._update_autocomplete(self.modal)
 
@@ -956,13 +1208,54 @@ class App:
             nxt, _ = text_key(self, m, key)
             self.modal = nxt
             return
+        if m is not None and getattr(m, "scale_prompt", False):
+            if key == ESC:
+                self.modal = None
+                return
+            if key == ENTER:
+                self._commit_scale_prompt()
+                return
+            from .editors import text_key
+            nxt, _ = text_key(self, m, key)
+            self.modal = nxt
+            return
+        if m is not None and getattr(m, "portforward_prompt", False):
+            if key == ESC:
+                self.modal = None
+                return
+            if key == ENTER:
+                self._commit_portforward_prompt()
+                return
+            from .editors import text_key
+            nxt, _ = text_key(self, m, key)
+            self.modal = nxt
+            return
+        if m is not None and (getattr(m, "image_add", False)
+                              or getattr(m, "image_mirrors", False)):
+            if key == ESC:
+                self.modal = None
+                return
+            if key == ENTER:
+                if getattr(m, "image_add", False):
+                    self._commit_image_add()
+                else:
+                    self._commit_image_mirrors()
+                return
+            from .editors import text_key
+            nxt, _ = text_key(self, m, key)
+            self.modal = nxt
+            return
         modal_key(self, key)
         if self.modal is m and self.modal is not None and isinstance(self.modal, TextModal):
             self._auto_close_blocks(self.modal, old_input, inserting)
 
     def _menu_activate(self, e):
         typ = e[0]
-        if typ == "area":
+        if typ == "group":
+            self.menu_page = e[1]
+            self.menu_section = None
+            self.menu_sel = 0
+        elif typ == "area":
             self.menu_page = e[1]
             self.menu_section = None
             self.menu_sel = 0
@@ -989,6 +1282,26 @@ class App:
             self.open_import_prompt()
         elif typ == "logs":
             self.open_logs()
+        elif typ == "library":
+            self.open_library()
+        elif typ == "resources":
+            self.open_resources()
+        elif typ == "events":
+            self.open_events()
+        elif typ == "history":
+            self.open_history()
+        elif typ == "backups":
+            self.open_backups()
+        elif typ == "diagram":
+            self.open_diagram(SCREEN_MENU)
+        elif typ == "imagepull":
+            self.open_image_puller()
+
+    def _menu_back(self, typ):
+        self.screen = SCREEN_MENU
+        self.menu_section = None
+        self.menu_search = None
+        self.menu_page, self.menu_sel = menu_location(typ)
 
     def menu_key(self, key):
         if self.docs_sel is not None:
@@ -1009,9 +1322,12 @@ class App:
                 self.menu_page = "crds"
                 self.menu_sel = idx
             elif self.menu_page in ("crds", "cli"):
-                area = 0 if self.menu_page == "crds" else 2
+                self.menu_page, self.menu_sel = menu_location(("area", self.menu_page))
+            elif self.menu_page in MENU_GROUPS:
+                gi = next((i for i, e in enumerate(ROOT_MENU)
+                           if e == ("group", self.menu_page)), 0)
                 self.menu_page = "root"
-                self.menu_sel = area
+                self.menu_sel = gi
             else:
                 self.quit = True
         elif key == UP:
@@ -1030,6 +1346,16 @@ class App:
             self.open_logs()
         elif key == "i":
             self.open_import_prompt()
+        elif key == "h":
+            self.open_history()
+        elif key == "b":
+            self.open_backups()
+        elif key == "e":
+            self.open_events()
+        elif key == "d":
+            self.open_diagram(SCREEN_MENU)
+        elif key == "p":
+            self.open_image_puller()
         elif key == ENTER:
             entries = self.menu_entries()
             if self.menu_sel < len(entries):
@@ -1109,10 +1435,30 @@ class App:
                 entries.append(("logs",))
             if q in "import live object cluster kubectl get":
                 entries.append(("import",))
+            if q in "library manifests saved files open manifest":
+                entries.append(("library",))
+            if q in "resources resource list actions delete restart scale port-forward forward":
+                entries.append(("resources",))
+            if q in "events event viewer cluster events":
+                entries.append(("events",))
+            if q in "history command history commands":
+                entries.append(("history",))
+            if q in "backups backup restore archive manifests charts node":
+                entries.append(("backups",))
+            if q in "diagram mermaid png deployment view boxes":
+                entries.append(("diagram",))
+            if q in ("image puller images pull mirror mirrors registry retag ctr "
+                     "kubeadm metrics-server pause coredns etcd"):
+                entries.append(("imagepull",))
+            for gname, (glabel, _items) in MENU_GROUPS.items():
+                if q in f"{gname} {glabel} group section":
+                    entries.append(("group", gname))
             return entries
 
         if self.menu_page == "root":
             return list(ROOT_MENU)
+        if self.menu_page in MENU_GROUPS:
+            return list(MENU_GROUPS[self.menu_page][1])
         if self.menu_page == "crds":
             return [("section", i) for i in range(len(schema.sections()))]
         if self.menu_page == "cli":
@@ -1159,6 +1505,12 @@ class App:
             return
         elif key == "k" and self.crd is not None and self.crd.kind == "Secret":
             self.open_secret_helper()
+            return
+        elif key == "V" and self.crd is not None and self.crd.kind == "Secret":
+            self.open_secret_view()
+            return
+        elif key == "M":
+            self.open_diagram(SCREEN_BROWSER)
             return
         elif key == "g":
             if self.helm_mode:
@@ -1533,6 +1885,12 @@ class App:
         if key == "D":
             self.apply_from_generate(True)
             return
+        if key == "V":
+            self.validate_from_generate()
+            return
+        if key == "M":
+            self.open_diagram(SCREEN_GENERATE)
+            return
         gen = self.gen
         if not gen:
             return
@@ -1562,12 +1920,32 @@ class App:
             gen.cursor += 1
 
     def done_key(self, key):
+        result = self.done_result or {}
+        action = result.get("action")
+        if key == "A" and action == "dryrun" and self.pending_apply:
+            self._commit_pending_apply()
+            return
+        if key == "A" and action == "helm-dryrun":
+            self.apply_helm(confirm=True)
+            return
         if key == "r":
-            if self.helm_mode and self.crd is None:
+            self.pending_apply = None
+            back = getattr(self, "done_back", SCREEN_BROWSER)
+            if back == SCREEN_LIBRARY:
+                self.open_library()
+            elif back == SCREEN_RESOURCES:
+                self._reload_resources()
+            elif back == SCREEN_HELM:
+                self.screen = SCREEN_HELM
+                self.modal = None
+            elif back == SCREEN_GENERATE and self.gen is not None:
+                self.screen = SCREEN_GENERATE
+            elif self.helm_mode and self.crd is None:
                 self.return_to_helm()
             else:
                 self.screen = SCREEN_BROWSER
         elif key == "g":
+            self.pending_apply = None
             if self.gen is not None and not self.helm_mode:
                 self.screen = SCREEN_GENERATE
         elif key in (UP, DOWN, PAGEUP, PAGEDOWN):
@@ -1609,9 +1987,7 @@ class App:
         n = max(len(opts), 1)
         self.context_sel = min(self.context_sel, n - 1)
         if key in (ESC, "q"):
-            self.screen = SCREEN_MENU
-            self.menu_page = "root"
-            self.menu_sel = 3
+            self._menu_back(("contexts",))
             return
         if key == "f":
             self.toggle_wide()
@@ -1632,9 +2008,7 @@ class App:
             self.cluster_data = None
             label = chosen or "kubeconfig current context"
             self.say(f"active context: {label}")
-            self.screen = SCREEN_MENU
-            self.menu_page = "root"
-            self.menu_sel = 3
+            self._menu_back(("contexts",))
 
     def open_cluster(self):
         if self.contexts_info is None:
@@ -1646,9 +2020,7 @@ class App:
 
     def cluster_key(self, key):
         if key in (ESC, "q"):
-            self.screen = SCREEN_MENU
-            self.menu_page = "root"
-            self.menu_sel = 4
+            self._menu_back(("cluster",))
             return
         if key == "f":
             self.toggle_wide()
@@ -1662,6 +2034,12 @@ class App:
             return
         if key == "l":
             self.open_logs()
+            return
+        if key == "e":
+            self.open_events()
+            return
+        if key == "R":
+            self.open_resources()
             return
         if key == UP:
             self.cluster_scroll = max(0, self.cluster_scroll - 1)
@@ -1679,10 +2057,30 @@ class App:
         self.logs_state = {
             "pods": res.get("pods") or [], "sel": 0, "text": "", "scroll": 0,
             "pod": None, "error": res.get("error"), "view": "list",
+            "search": "", "search_input": None, "matches": [], "match_sel": 0,
+            "metrics": cluster.summarize_logs(""),
         }
         self.logs_back = back or self.screen
         self.screen = SCREEN_LOGS
         self.modal = None
+
+    def _refresh_log_matches(self, st):
+        q = (st.get("search") or "").strip().lower()
+        lines = (st.get("text") or "").splitlines()
+        st["matches"] = ([i for i, line in enumerate(lines) if q in line.lower()]
+                         if q else [])
+        if st.get("match_sel", 0) >= len(st.get("matches") or []):
+            st["match_sel"] = 0
+
+    def _jump_log_match(self, st, idx=None):
+        matches = st.get("matches") or []
+        if not matches:
+            return
+        if idx is None:
+            idx = st.get("match_sel", 0)
+        idx = max(0, min(len(matches) - 1, idx))
+        st["match_sel"] = idx
+        st["scroll"] = max(0, matches[idx] - 2)
 
     def _load_pod_logs(self):
         st = self.logs_state
@@ -1705,6 +2103,9 @@ class App:
             st.update({"view": "view", "pod": pod,
                        "text": res.err or res.out or "could not read logs",
                        "scroll": 0, "error": res.err})
+        st["search_input"] = None
+        st["metrics"] = cluster.summarize_logs(st.get("text") or "")
+        self._refresh_log_matches(st)
 
     def logs_key(self, key):
         st = self.logs_state
@@ -1713,6 +2114,26 @@ class App:
             return
         pods = st.get("pods") or []
         n = max(len(pods), 1)
+        if st.get("search_input") is not None:
+            inp = st.get("search_input") or ""
+            if key == ESC:
+                st["search_input"] = None
+            elif key == ENTER:
+                st["search"] = inp.strip()
+                st["search_input"] = None
+                st["match_sel"] = 0
+                self._refresh_log_matches(st)
+                matches = st.get("matches") or []
+                if matches:
+                    self._jump_log_match(st, 0)
+                    self.say(f"{len(matches)} match(es) for '{st['search']}'")
+                elif st.get("search"):
+                    self.say(f"no matches for '{st['search']}'")
+            elif key == BACKSPACE:
+                st["search_input"] = inp[:-1]
+            elif isinstance(key, str) and len(key) == 1:
+                st["search_input"] = inp + key
+            return
         if key == "f":
             self.toggle_wide()
             return
@@ -1721,6 +2142,11 @@ class App:
             return
         if key == ESC:
             if st.get("view") == "view":
+                if st.get("search"):
+                    st["search"] = ""
+                    st["match_sel"] = 0
+                    self._refresh_log_matches(st)
+                    return
                 st["view"] = "list"
                 st["text"] = ""
                 st["scroll"] = 0
@@ -1729,8 +2155,7 @@ class App:
             self.screen = self.logs_back or SCREEN_MENU
             self.logs_state = None
             if self.screen == SCREEN_MENU:
-                self.menu_page = "root"
-                self.menu_sel = 4
+                self._menu_back(("logs",))
             return
         if key == "r":
             if st.get("view") == "view" and st.get("pod") is not None:
@@ -1743,8 +2168,22 @@ class App:
             st["text"] = ""
             st["scroll"] = 0
             st["pod"] = None
+            st["search"] = ""
+            st["matches"] = []
+            st["match_sel"] = 0
+            return
+        if key == "/" and st.get("view") == "view":
+            st["search_input"] = st.get("search") or ""
+            return
+        if key == "c" and st.get("view") == "view" and st.get("search"):
+            st["search"] = ""
+            st["search_input"] = None
+            st["match_sel"] = 0
+            self._refresh_log_matches(st)
+            self.say("search cleared")
             return
         if st.get("view") == "view":
+            matches = st.get("matches") or []
             if key == UP:
                 st["scroll"] = max(0, st["scroll"] - 1)
             elif key == DOWN:
@@ -1755,6 +2194,10 @@ class App:
                 st["scroll"] += 10
             elif key == ENTER:
                 self._load_pod_logs()
+            elif key == "n" and matches:
+                self._jump_log_match(st, (st.get("match_sel", 0) + 1) % len(matches))
+            elif key == "N" and matches:
+                self._jump_log_match(st, (st.get("match_sel", 0) - 1) % len(matches))
             return
         if key == UP:
             st["sel"] = (st.get("sel", 0) + n - 1) % n
@@ -1834,10 +2277,15 @@ class App:
         self.say(f"imported {label} from {self.context_label()} — g generates, a applies")
 
     def open_secret_helper(self):
+        stype = (self.values or {}).get("type") or "Opaque"
+        req = secret.type_keys(stype)
+        desc = ["One entry per line: key=value or key=@/path/to/file",
+                "Values go into .data as base64. Existing keys stay."]
+        if req:
+            desc.append(f"Type {stype} requires: {', '.join(req)}")
         m = TextModal(
             title="Secret helper (base64)",
-            desc=["One entry per line: key=value or key=@/path/to/file",
-                  "Values go into .data as base64. Existing keys stay."],
+            desc=desc,
             info=f"context: {self.context_label()} · Tab/Ctrl+S: add · Esc: cancel",
             input="", cursor=0, edit=EditKind("text"), path=[],
             error=None, cel=False, snippet=0, multiline=True,
@@ -1860,7 +2308,7 @@ class App:
         self.rebuild_rows()
         self.say(f"secret: added {len(entries)} key(s) as base64 to .data")
 
-    def apply_helm(self):
+    def apply_helm(self, confirm=False):
         self.generate_helm(self.helm_dir)
         rel = (self.helm_release.get("Name") or "").strip() or "my-release"
         namespace = (self.helm_release.get("Namespace") or "").strip()
@@ -1868,8 +2316,28 @@ class App:
             namespace = self.config.get("helm_namespace", "default")
         ctx = self.kube_context or None
         label = self.context_label()
-        res = cluster.helm_apply(ctx, rel, self.helm_dir, namespace)
         self.written = self.helm_dir
+        if self.config.get("server_dry_run", True) and not confirm:
+            res = cluster.helm_apply(ctx, rel, self.helm_dir, namespace, dry_run=True)
+            out = "\n".join(x for x in (res.out.strip(), res.err.strip()) if x)
+            if res.ok:
+                self.pending_helm = True
+                title = f"✓ Helm dry-run passed — press A to apply {rel} to {label}"
+                output = out or "Dry-run succeeded. No changes were made."
+                self._finish_done({
+                    "title": title, "path": self.helm_dir, "output": output,
+                    "ok": True, "action": "helm-dryrun",
+                }, SCREEN_HELM)
+            else:
+                self.pending_helm = False
+                self._finish_done({
+                    "title": "✗ Helm dry-run failed", "path": self.helm_dir,
+                    "output": out or "helm dry-run failed", "ok": False,
+                    "action": "helm-dryrun",
+                }, SCREEN_HELM)
+            return
+        res = cluster.helm_apply(ctx, rel, self.helm_dir, namespace)
+        self.pending_helm = False
         if res.ok:
             title = f"✓ Helm release {rel} applied to {label}"
             output = res.out.strip() or f"release {rel} installed or upgraded in {namespace}"
@@ -1877,12 +2345,950 @@ class App:
             title = "✗ Helm apply failed"
             output = "\n".join(x for x in (res.out.strip(), res.err.strip()) if x)
             output = output or "helm command failed"
-        self.done_result = {
+        self._finish_done({
             "title": title, "path": self.helm_dir, "output": output,
             "ok": res.ok, "action": "helm apply",
+        }, SCREEN_HELM)
+
+    # ---- saved manifest library
+
+    def open_library(self):
+        directory = os.path.expanduser(self.config.get("save_dir", ".") or ".")
+        self.library_state = {
+            "dir": directory,
+            "files": manifestlib.list_manifests(directory),
+            "sel": 0, "confirm": None, "error": None,
         }
-        self.done_scroll = 0
-        self.screen = SCREEN_DONE
+        self.screen = SCREEN_LIBRARY
+        self.modal = None
+
+    def library_key(self, key):
+        st = self.library_state
+        if st is None:
+            self.screen = SCREEN_MENU
+            return
+        if self.modal is not None:
+            self._handle_modal_key(key)
+            return
+        files = st.get("files") or []
+        n = max(len(files), 1)
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self._menu_back("library")
+            return
+        if key == "r":
+            self.open_library()
+            self.say("manifests reloaded")
+            return
+        if key in (UP, DOWN, PAGEUP, PAGEDOWN):
+            st["confirm"] = None
+            step = 10 if key in (PAGEUP, PAGEDOWN) else 1
+            delta = -step if key in (UP, PAGEUP) else step
+            sel = max(0, min(n - 1, st.get("sel", 0) + delta))
+            st["sel"] = sel
+            return
+        if not files:
+            if key in (ENTER, "A", "D", "d"):
+                self.say("no manifests in " + st.get("dir", "."))
+            return
+        row = files[min(st.get("sel", 0), len(files) - 1)]
+        if key == "d":
+            if st.get("confirm") != row["path"]:
+                st["confirm"] = row["path"]
+                self.say(f"press d again to delete {row['name']}")
+                return
+            ok, err = manifestlib.delete_manifest(row["path"])
+            if ok:
+                self.open_library()
+                self.say(f"deleted {row['name']}")
+            else:
+                st["error"] = err
+            return
+        st["confirm"] = None
+        if key == ENTER:
+            try:
+                self.edit_file(row["path"])
+            except Exception as exc:
+                st["error"] = str(exc)
+            return
+        if key == "D":
+            self._show_diff(row["path"], SCREEN_LIBRARY)
+            return
+        if key == "A":
+            try:
+                with open(row["path"], encoding="utf-8") as fh:
+                    text = fh.read()
+            except OSError as exc:
+                st["error"] = str(exc)
+                return
+            check, lines = self._validate_text(text)
+            if not check["ok"]:
+                self._finish_done({
+                    "title": f"✗ Schema check failed — {len(check['errors'])} error(s)",
+                    "path": row["path"], "output": "\n".join(lines),
+                    "ok": False, "action": "validate",
+                }, SCREEN_LIBRARY)
+                return
+            self._start_apply(row["path"], SCREEN_LIBRARY)
+
+    # ---- cluster resource list and actions
+
+    def open_resources(self, kind=None, namespace=None):
+        if self.contexts_info is None:
+            self.refresh_contexts()
+        if self.screen not in (SCREEN_RESOURCES, SCREEN_DONE, SCREEN_LOGS):
+            self.resources_back = self.screen
+        kind = kind or "pods"
+        namespace = namespace or ""
+        res = cluster.list_resources(self.kube_context or None, kind,
+                                     namespace or None)
+        nsres = cluster.list_namespaces(self.kube_context or None)
+        self.resource_state = {
+            "kind": kind, "namespace": namespace,
+            "rows": res.get("rows") or [], "error": res.get("error"),
+            "namespaces": nsres.get("namespaces") or [],
+            "sel": 0, "confirm": None,
+        }
+        self.screen = SCREEN_RESOURCES
+        self.modal = None
+
+    def _reload_resources(self):
+        st = self.resource_state
+        if st is None:
+            self.open_resources()
+            return
+        old_sel = st.get("sel", 0)
+        res = cluster.list_resources(self.kube_context or None,
+                                     st.get("kind") or "pods",
+                                     st.get("namespace") or None)
+        st["rows"] = res.get("rows") or []
+        st["error"] = res.get("error")
+        st["confirm"] = None
+        st["sel"] = min(old_sel, max(0, len(st["rows"]) - 1))
+        self.screen = SCREEN_RESOURCES
+
+    def _resource_say_error(self, res, fallback):
+        msg = (res.err or res.out or fallback).strip()
+        self.say((msg.splitlines()[0] if msg else fallback)[:160])
+
+    def _open_pod_logs(self, row):
+        if self.contexts_info is None:
+            self.refresh_contexts()
+        pod = {
+            "name": row.get("name", ""), "namespace": row.get("namespace", ""),
+            "phase": row.get("status") or "", "restarts": row.get("restarts", 0),
+            "node": row.get("node", ""), "containers": row.get("containers") or [],
+        }
+        self.logs_state = {
+            "pods": [pod], "sel": 0, "text": "", "scroll": 0,
+            "pod": None, "error": None, "view": "list",
+        }
+        self.logs_back = SCREEN_RESOURCES
+        self.screen = SCREEN_LOGS
+        self.modal = None
+        self._load_pod_logs()
+
+    def resource_key(self, key):
+        st = self.resource_state
+        if st is None:
+            self.screen = SCREEN_MENU
+            return
+        if self.modal is not None:
+            self._handle_modal_key(key)
+            return
+        rows = st.get("rows") or []
+        n = max(len(rows), 1)
+        kind = st.get("kind") or "pods"
+        namespace = st.get("namespace") or ""
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            if getattr(self, "resources_back", SCREEN_MENU) == SCREEN_CLUSTER:
+                self.screen = SCREEN_CLUSTER
+            else:
+                self._menu_back("resources")
+            return
+        if key == "r":
+            self._reload_resources()
+            self.say("resources refreshed")
+            return
+        if key in ("k", LEFT, RIGHT):
+            kinds = RESOURCE_KINDS
+            idx = kinds.index(kind) if kind in kinds else 0
+            step = -1 if key == LEFT else 1
+            new_kind = kinds[(idx + step) % len(kinds)]
+            self.open_resources(new_kind, namespace)
+            self.say(f"resource kind: {new_kind}")
+            return
+        if key == "n":
+            opts = [""] + list(st.get("namespaces") or [])
+            idx = opts.index(namespace) if namespace in opts else 0
+            new_ns = opts[(idx + 1) % len(opts)]
+            self.open_resources(kind, new_ns)
+            self.say("namespace: " + (new_ns or "all namespaces"))
+            return
+        if key in (UP, DOWN, PAGEUP, PAGEDOWN):
+            st["confirm"] = None
+            step = 10 if key in (PAGEUP, PAGEDOWN) else 1
+            delta = -step if key in (UP, PAGEUP) else step
+            st["sel"] = max(0, min(n - 1, st.get("sel", 0) + delta))
+            return
+        if not rows:
+            if key in (ENTER, "l", "d", "R", "s", "p"):
+                self.say(f"no {kind} found")
+            return
+        row = rows[min(st.get("sel", 0), len(rows) - 1)]
+        ctx = self.kube_context or None
+        ns = row.get("namespace") or None
+        if key == "d":
+            ident = row.get("name", "")
+            if st.get("confirm") != ident:
+                st["confirm"] = ident
+                where = f"{row.get('namespace')}/{ident}" if row.get("namespace") else ident
+                self.say(f"press d again to delete {kind}/{where}")
+                return
+            res = cluster.delete_resource(ctx, kind, ident, ns)
+            if res.ok:
+                self._reload_resources()
+                self.say(f"deleted {kind}/{ident}")
+            else:
+                self._resource_say_error(res, "delete failed")
+            return
+        st["confirm"] = None
+        if key in (ENTER, "l"):
+            if kind == "pods":
+                self._open_pod_logs(row)
+                return
+            res = cluster.get_object(ctx, kind, row.get("name", ""), ns)
+            if not res.ok:
+                self._resource_say_error(res, "could not read object")
+                return
+            self._finish_done({
+                "title": f"{kind}/{row.get('name', '')} — {self.context_label()}",
+                "path": "", "output": res.out, "ok": True, "action": "view",
+            }, SCREEN_RESOURCES)
+            return
+        if key == "R":
+            if kind not in ("deployments", "statefulsets", "daemonsets"):
+                self.say("restart works for deployments, statefulsets and daemonsets")
+                return
+            res = cluster.restart_resource(ctx, kind, row.get("name", ""), ns)
+            if res.ok:
+                self._reload_resources()
+                self.say(f"restarted {kind}/{row.get('name', '')}")
+            else:
+                self._resource_say_error(res, "restart failed")
+            return
+        if key == "s":
+            if kind not in ("deployments", "statefulsets", "daemonsets"):
+                self.say("scale works for deployments, statefulsets and daemonsets")
+                return
+            cur = row.get("replicas")
+            prefill = str(cur if cur is not None else 1)
+            m = TextModal(
+                title=f"Scale {kind}/{row.get('name', '')}",
+                desc=["Enter the new replica count (whole number, 0 pauses).",
+                      f"target: {kind}/{row.get('name', '')} · context: {self.context_label()}"],
+                info="Enter: scale · Esc: cancel",
+                input=prefill, cursor=len(prefill), edit=EditKind("int"),
+                path=[], error=None, cel=False, snippet=0, multiline=False,
+            )
+            m.scale_prompt = True
+            m.scale_target = {"kind": kind, "name": row.get("name", ""),
+                               "namespace": row.get("namespace", "")}
+            self.modal = m
+            return
+        if key == "p":
+            if kind == "nodes":
+                self.say("port-forward needs a pod, service or workload")
+                return
+            m = TextModal(
+                title=f"Port-forward {kind}/{row.get('name', '')}",
+                desc=["Format local:remote, e.g. 8080:80",
+                      f"target: {kind}/{row.get('name', '')} · context: {self.context_label()}"],
+                info="Enter: start kubectl port-forward in the background · Esc: cancel",
+                input="8080:80", cursor=len("8080:80"), edit=EditKind("text"),
+                path=[], error=None, cel=False, snippet=0, multiline=False,
+            )
+            m.portforward_prompt = True
+            m.pf_target = {
+                "kind": cluster.KIND_SINGULAR.get(kind, "pod"),
+                "name": row.get("name", ""),
+                "namespace": row.get("namespace", ""),
+            }
+            self.modal = m
+            return
+
+    def _commit_scale_prompt(self):
+        m = self.modal
+        if m is None:
+            return
+        raw = (m.input or "").strip()
+        try:
+            replicas = int(raw)
+            if replicas < 0:
+                raise ValueError
+        except ValueError:
+            m.error = "enter a whole number >= 0"
+            return
+        tgt = getattr(m, "scale_target", {}) or {}
+        res = cluster.scale_resource(self.kube_context or None, tgt.get("kind"),
+                                     tgt.get("name"), replicas,
+                                     tgt.get("namespace") or None)
+        if res.ok:
+            self.modal = None
+            self._reload_resources()
+            self.say(f"scaled {tgt.get('kind')}/{tgt.get('name')} to {replicas}")
+        else:
+            m.error = (res.err or res.out or "scale failed").strip().splitlines()[0]
+
+    def _commit_portforward_prompt(self):
+        m = self.modal
+        if m is None:
+            return
+        raw = (m.input or "").strip()
+        if ":" not in raw:
+            m.error = "use local:remote, e.g. 8080:80"
+            return
+        left, right = raw.split(":", 1)
+        try:
+            local = int(left.strip())
+            remote = int(right.strip())
+            if not (1 <= local <= 65535 and 1 <= remote <= 65535):
+                raise ValueError
+        except ValueError:
+            m.error = "ports must be whole numbers from 1 to 65535"
+            return
+        tgt = getattr(m, "pf_target", {}) or {}
+        res = cluster.start_port_forward(
+            self.kube_context or None, tgt.get("kind"), tgt.get("name"),
+            tgt.get("namespace"), local, remote)
+        if not res.get("ok"):
+            m.error = res.get("error") or "could not start port-forward"
+            return
+        cmd = res.get("command") or cluster.port_forward_text(
+            self.kube_context or None, tgt.get("kind"), tgt.get("name"),
+            tgt.get("namespace"), local, remote)
+        history.add(cmd)
+        self.modal = None
+        self.say(f"port-forward started (pid {res.get('pid')}) — {cmd}")
+
+    # ---- cluster events
+
+    def _apply_event_filter(self, st):
+        events = st.get("events") or []
+        visible = cluster.filter_events(events, st.get("search") or "")
+        st["visible"] = visible
+        st["metrics"] = cluster.event_metrics(events)
+        if st.get("sel", 0) >= len(visible):
+            st["sel"] = max(0, len(visible) - 1)
+
+    def open_events(self, namespace=None, search=None):
+        if self.contexts_info is None:
+            self.refresh_contexts()
+        if self.screen == SCREEN_EVENTS:
+            back = self.events_back
+        else:
+            back = self.screen
+        ns = namespace or ""
+        res = cluster.get_events(self.kube_context or None, ns or None)
+        nsres = cluster.list_namespaces(self.kube_context or None)
+        events = res.get("events") or []
+        self.events_state = {
+            "events": events, "error": res.get("error"),
+            "namespace": ns, "namespaces": nsres.get("namespaces") or [],
+            "sel": 0, "search": search or "", "search_input": None,
+            "visible": events, "metrics": res.get("metrics") or cluster.event_metrics(events),
+        }
+        self.events_back = back
+        self.screen = SCREEN_EVENTS
+        self.modal = None
+        self._apply_event_filter(self.events_state)
+
+    def events_key(self, key):
+        st = self.events_state
+        if st is None:
+            self.screen = SCREEN_MENU
+            return
+        if st.get("search_input") is not None:
+            inp = st.get("search_input") or ""
+            if key == ESC:
+                st["search_input"] = None
+            elif key == ENTER:
+                st["search"] = inp.strip()
+                st["search_input"] = None
+                st["sel"] = 0
+                self._apply_event_filter(st)
+                count = len(st.get("visible") or [])
+                if st.get("search"):
+                    self.say(f"{count} event(s) match '{st['search']}'")
+            elif key == BACKSPACE:
+                st["search_input"] = inp[:-1]
+            elif isinstance(key, str) and len(key) == 1:
+                st["search_input"] = inp + key
+            return
+        events = st.get("visible") if "visible" in st else (st.get("events") or [])
+        n = max(len(events), 1)
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            if key == ESC and (st.get("search") or ""):
+                st["search"] = ""
+                st["search_input"] = None
+                st["sel"] = 0
+                self._apply_event_filter(st)
+                return
+            back = self.events_back or SCREEN_MENU
+            if back == SCREEN_CLUSTER:
+                self.screen = SCREEN_CLUSTER
+            else:
+                self._menu_back("events")
+            return
+        if key == "/":
+            st["search_input"] = st.get("search") or ""
+            return
+        if key == "c" and (st.get("search") or ""):
+            st["search"] = ""
+            st["search_input"] = None
+            st["sel"] = 0
+            self._apply_event_filter(st)
+            self.say("filter cleared")
+            return
+        if key == "r":
+            self.open_events(st.get("namespace") or "", search=st.get("search") or "")
+            self.say("events refreshed")
+            return
+        if key == "n":
+            opts = [""] + list(st.get("namespaces") or [])
+            cur = st.get("namespace") or ""
+            idx = opts.index(cur) if cur in opts else 0
+            new_ns = opts[(idx + 1) % len(opts)]
+            self.open_events(new_ns, search=st.get("search") or "")
+            self.say("namespace: " + (new_ns or "all namespaces"))
+            return
+        if key in (UP, DOWN, PAGEUP, PAGEDOWN):
+            step = 10 if key in (PAGEUP, PAGEDOWN) else 1
+            delta = -step if key in (UP, PAGEUP) else step
+            st["sel"] = max(0, min(n - 1, st.get("sel", 0) + delta))
+
+    # ---- Secret decode view
+
+    def open_secret_view(self):
+        if self.crd is None or self.crd.kind != "Secret":
+            return
+        self.secret_view = {
+            "info": secret.decode_secret(self.values),
+            "sel": 0, "revealed": set(),
+        }
+        self.screen = SCREEN_SECRET
+        self.modal = None
+
+    def secret_view_key(self, key):
+        st = self.secret_view
+        if st is None:
+            self.screen = SCREEN_BROWSER
+            return
+        entries = (st.get("info") or {}).get("entries") or []
+        n = max(len(entries), 1)
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self.secret_view = None
+            self.screen = SCREEN_BROWSER
+            return
+        if key in (UP, DOWN, PAGEUP, PAGEDOWN):
+            step = 10 if key in (PAGEUP, PAGEDOWN) else 1
+            delta = -step if key in (UP, PAGEUP) else step
+            st["sel"] = max(0, min(n - 1, st.get("sel", 0) + delta))
+            return
+        if not entries:
+            return
+        idx = min(st.get("sel", 0), len(entries) - 1)
+        entry = entries[idx]
+        ident = (entry.get("field"), entry.get("key"))
+        if key in ("v", ENTER):
+            if ident in st["revealed"]:
+                st["revealed"].discard(ident)
+            else:
+                st["revealed"].add(ident)
+            return
+        if key in ("c", "y"):
+            if entry.get("missing"):
+                self.say(f"{entry.get('key')} is required but not set")
+                return
+            if entry.get("value") is None:
+                self.say(entry.get("error") or "value could not be decoded")
+                return
+            from .kubectl import copy_to_clipboard
+            ok, err = copy_to_clipboard(entry["value"])
+            if ok:
+                self.say(f"copied decoded value of {entry.get('key')}")
+            else:
+                self.say(f"copy failed: {err}")
+
+    # ---- command history
+
+    def open_history(self):
+        self.history = history.load()
+        self.history_sel = 0
+        self.screen = SCREEN_HISTORY
+        self.modal = None
+
+    def history_key(self, key):
+        items = self.history or []
+        n = max(len(items), 1)
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self._menu_back("history")
+            return
+        if key == "r":
+            self.history = history.load()
+            self.history_sel = 0
+            self.say("history reloaded")
+            return
+        if key in (UP, DOWN, PAGEUP, PAGEDOWN):
+            step = 10 if key in (PAGEUP, PAGEDOWN) else 1
+            delta = -step if key in (UP, PAGEUP) else step
+            self.history_sel = max(0, min(n - 1, self.history_sel + delta))
+            return
+        if not items:
+            if key in (ENTER, "R", "x"):
+                self.say("command history is empty")
+            return
+        idx = min(self.history_sel, len(items) - 1)
+        cmd = items[idx]
+        if key in (ENTER, "c"):
+            from .kubectl import copy_to_clipboard
+            ok, err = copy_to_clipboard(cmd)
+            if ok:
+                self.say("✓ copied — paste it into your terminal")
+            else:
+                self.say(f"copy failed: {err}")
+            return
+        if key == "R":
+            if self.run_shell:
+                self.run_shell(cmd)
+                self.needs_clear = True
+            else:
+                self.say("shell is not available in this session")
+            return
+        if key == "x":
+            self.history = history.remove(cmd)
+            self.history_sel = min(self.history_sel, max(0, len(self.history) - 1))
+            self.say("removed from history")
+
+    # ---- backups
+
+    def _backup_sources(self):
+        cfg = self.config
+        sources = []
+        save_dir = os.path.abspath(os.path.expanduser(cfg.get("save_dir", ".") or "."))
+        for path in backup.collect_saved_files(save_dir):
+            sources.append(path)
+        for raw in (cfg.get("helm_dir", ""), cfg.get("diagram_dir", "")):
+            if not raw:
+                continue
+            path = os.path.abspath(os.path.expanduser(raw))
+            if not os.path.exists(path):
+                continue
+            if path in sources:
+                continue
+            sources.append(path)
+        return sources
+
+    def open_backups(self):
+        directory = os.path.expanduser(self.config.get("backup_dir", "backups") or "backups")
+        self.backups_state = {
+            "dir": os.path.abspath(directory),
+            "backups": backup.list_backups(directory),
+            "sel": 0, "error": None, "confirm": None,
+        }
+        self.screen = SCREEN_BACKUPS
+        self.modal = None
+
+    def _backup_extra_files(self):
+        extra = {}
+        docs = self.all_docs()
+        if docs:
+            try:
+                text, _ = emit.render_docs(docs, self.comments)
+                extra["current/manifest.yaml"] = text
+            except Exception:
+                pass
+        return extra
+
+    def create_backup_now(self):
+        res = backup.create_backup(
+            self.config.get("backup_dir", "backups"),
+            sources=self._backup_sources(),
+            extra_files=self._backup_extra_files(),
+            meta={"context": self.context_label()},
+        )
+        if res.get("ok"):
+            self.open_backups()
+            self.say(f"✓ backup created: {res['path']} ({len(res.get('files') or [])} file(s))")
+            return res
+        if self.backups_state is None:
+            self.open_backups()
+        self.backups_state["error"] = res.get("error")
+        self.say(f"backup failed: {res.get('error')}")
+        return res
+
+    def backups_key(self, key):
+        st = self.backups_state
+        if st is None:
+            self.screen = SCREEN_MENU
+            return
+        items = st.get("backups") or []
+        n = max(len(items), 1)
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self._menu_back("backups")
+            return
+        if key == "r":
+            self.open_backups()
+            self.say("backups reloaded")
+            return
+        if key == "b":
+            self.create_backup_now()
+            return
+        if key in (UP, DOWN, PAGEUP, PAGEDOWN):
+            step = 10 if key in (PAGEUP, PAGEDOWN) else 1
+            delta = -step if key in (UP, PAGEUP) else step
+            st["sel"] = max(0, min(n - 1, st.get("sel", 0) + delta))
+            return
+        if not items:
+            if key in ("x", "R", "d"):
+                self.say("no backups yet — press b to create one")
+            return
+        row = items[min(st.get("sel", 0), len(items) - 1)]
+        if key in ("x", "R"):
+            dest = os.path.join(st.get("dir"), "restore-" + time.strftime("%Y%m%d-%H%M%S"))
+            if os.path.exists(dest):
+                dest += f"-{int(time.time() * 1000) % 1000}"
+            res = backup.restore_backup(row["path"], dest)
+            if res.get("ok"):
+                self.say(f"restored {res.get('files')} file(s) to {res.get('path')}")
+            else:
+                self.say(f"restore failed: {res.get('error')}")
+            return
+        if key == "d":
+            if st.get("confirm") != row["path"]:
+                st["confirm"] = row["path"]
+                self.say(f"press d again to delete backup {row['name']}")
+                return
+            try:
+                os.remove(row["path"])
+            except OSError as exc:
+                st["error"] = str(exc)
+                return
+            self.open_backups()
+            self.say(f"deleted backup {row['name']}")
+
+    # ---- deployment diagram
+
+    def open_diagram(self, back=None):
+        if back is None:
+            back = (self.diagram_back if self.screen == SCREEN_DIAGRAM
+                    else self.screen)
+        model = diagram.build_model(self.all_docs(), context=self.context_label())
+        self.diagram_state = {
+            "model": model, "view": "boxes", "scroll": 0, "saved": None,
+        }
+        self.diagram_back = back or SCREEN_MENU
+        self.screen = SCREEN_DIAGRAM
+        self.modal = None
+
+    def save_diagram_now(self):
+        st = self.diagram_state
+        if st is None:
+            return None
+        directory = os.path.expanduser(self.config.get("diagram_dir", "diagrams") or "diagrams")
+        try:
+            res = diagram.save_diagram(st.get("model") or {"namespaces": []},
+                                       directory, context=self.context_label())
+        except OSError as exc:
+            self.say(f"could not save diagram: {exc}")
+            return None
+        st["saved"] = res
+        self.say(f"saved diagram PNG {res['png']} and Mermaid {res['mmd']}")
+        return res
+
+    def diagram_key(self, key):
+        st = self.diagram_state
+        if st is None:
+            self.screen = SCREEN_MENU
+            return
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            back = self.diagram_back or SCREEN_MENU
+            self.screen = back
+            if back == SCREEN_MENU:
+                self._menu_back("diagram")
+            elif back == SCREEN_HELM:
+                self.helm_mode = True
+            return
+        if key == "m":
+            st["view"] = "mermaid" if st.get("view") == "boxes" else "boxes"
+            st["scroll"] = 0
+            return
+        if key == "p":
+            self.save_diagram_now()
+            return
+        if key in (UP, DOWN, PAGEUP, PAGEDOWN):
+            step = 10 if key in (PAGEUP, PAGEDOWN) else 1
+            delta = -step if key in (UP, PAGEUP) else step
+            st["scroll"] = max(0, st.get("scroll", 0) + delta)
+
+    # ---- image puller
+
+    @staticmethod
+    def _cfg_list(value):
+        if isinstance(value, (list, tuple)):
+            return [str(x).strip() for x in value if str(x).strip()]
+        if isinstance(value, str):
+            return [x.strip() for x in value.replace("\n", ",").split(",") if x.strip()]
+        return []
+
+    def open_image_puller(self):
+        cfg = config_mod.load_safe()
+        self.config = cfg
+        images = self._cfg_list(cfg.get("image_pull_images"))
+        mirrors = self._cfg_list(cfg.get("image_mirrors"))
+        self.images_state = {
+            "images": images,
+            "mirrors": mirrors,
+            "namespace": cfg.get("image_namespace") or "k8s.io",
+            "source_registry": cfg.get("image_source_registry") or "registry.k8s.io",
+            "entries": [], "sel": 0, "confirm": None, "script": "",
+        }
+        self._rebuild_image_plan()
+        self.screen = SCREEN_IMAGES
+        self.modal = None
+
+    def _rebuild_image_plan(self):
+        st = self.images_state
+        if st is None:
+            return
+        st["entries"] = imagepull.build_plan(
+            st.get("images") or [], st.get("mirrors") or [],
+            namespace=st.get("namespace") or "k8s.io",
+            default_registry=st.get("source_registry") or "registry.k8s.io")
+        entries = st["entries"]
+        if entries:
+            st["sel"] = max(0, min(st.get("sel", 0), len(entries) - 1))
+        else:
+            st["sel"] = 0
+        st["script"] = imagepull.script(entries, st.get("namespace") or "k8s.io",
+                                        st.get("mirrors") or [])
+        st["confirm"] = None
+
+    def _persist_image_config(self):
+        st = self.images_state
+        if st is None:
+            return
+        try:
+            cfg = config_mod.set_values({
+                "image_pull_images": list(st.get("images") or []),
+                "image_mirrors": list(st.get("mirrors") or []),
+            })
+            self.config = cfg
+        except OSError as exc:
+            self.say(f"could not save config: {exc}")
+
+    def open_image_add_prompt(self):
+        m = TextModal(
+            title="Add image to pull",
+            desc=["Enter an image reference. Short names use image_source_registry.",
+                  "Examples: metrics-server/metrics-server:v0.7.2",
+                  "          registry.k8s.io/pause:3.10"],
+            info=f"source registry: {(self.images_state or {}).get('source_registry', 'registry.k8s.io')}"
+                 " · Enter: add · Esc: cancel",
+            input="", cursor=0, edit=EditKind("text"), path=[],
+            error=None, cel=False, snippet=0, multiline=False,
+        )
+        m.image_add = True
+        self.modal = m
+
+    def _commit_image_add(self):
+        m = self.modal
+        st = self.images_state
+        if m is None or st is None:
+            return
+        raw = (m.input or "").strip()
+        try:
+            info = imagepull.parse_ref(
+                raw, st.get("source_registry") or "registry.k8s.io")
+        except ValueError as exc:
+            m.error = str(exc)
+            return
+        target = info["target"]
+        images = list(st.get("images") or [])
+        if target in images:
+            self.modal = None
+            self.say(f"{target} is already in the list")
+            return
+        images.append(target)
+        st["images"] = images
+        self.modal = None
+        self._persist_image_config()
+        self._rebuild_image_plan()
+        cands = imagepull.mirror_candidates(
+            target, st.get("mirrors") or [],
+            st.get("source_registry") or "registry.k8s.io")
+        self.say(f"added {target} — {len(cands)} mirror candidate(s)")
+
+    def open_image_mirrors_prompt(self):
+        st = self.images_state or {}
+        current = ", ".join(st.get("mirrors") or [])
+        m = TextModal(
+            title="Image pull mirrors",
+            desc=["Enter mirror registries/repositories separated by commas or new lines.",
+                  "They are saved to image_mirrors in config.toml and tried in order.",
+                  "For registry.k8s.io images both the full path and the flat name are tried."],
+            info="Enter: save mirrors · Esc: cancel",
+            input=current, cursor=len(current), edit=EditKind("text"),
+            path=[], error=None, cel=False, snippet=0, multiline=False,
+        )
+        m.image_mirrors = True
+        self.modal = m
+
+    def _commit_image_mirrors(self):
+        m = self.modal
+        st = self.images_state
+        if m is None or st is None:
+            return
+        mirrors = self._cfg_list(m.input)
+        if not mirrors:
+            m.error = "give at least one mirror registry"
+            return
+        st["mirrors"] = mirrors
+        self.modal = None
+        self._persist_image_config()
+        self._rebuild_image_plan()
+        self.say(f"{len(mirrors)} mirror(s) saved: " + ", ".join(mirrors))
+
+    def _image_run_script(self, entries, label):
+        st = self.images_state
+        if st is None or not entries:
+            self.say("nothing to pull")
+            return
+        script = imagepull.script(entries, st.get("namespace") or "k8s.io",
+                                  st.get("mirrors") or [])
+        if self.run_shell is None:
+            self.say("no shell here — press c to copy the pull script")
+            return
+        import tempfile
+        try:
+            fd, path = tempfile.mkstemp(prefix="crdforge-pull-", suffix=".sh")
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(script)
+        except OSError as exc:
+            self.say(f"could not write pull script: {exc}")
+            return
+        self.say(f"running {label} pulls — output appears in the terminal")
+        self.run_shell(f"bash {shlex.quote(path)}")
+        self.needs_clear = True
+        self.say(f"{label} pulls finished — press r to reload the plan")
+
+    def images_key(self, key):
+        st = self.images_state
+        if st is None:
+            self.screen = SCREEN_MENU
+            return
+        if self.modal is not None:
+            self._handle_modal_key(key)
+            return
+        entries = st.get("entries") or []
+        n = max(len(entries), 1)
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self._menu_back(("imagepull",))
+            return
+        if key == "a":
+            self.open_image_add_prompt()
+            return
+        if key == "m":
+            self.open_image_mirrors_prompt()
+            return
+        if key == "r":
+            self.open_image_puller()
+            self.say("image puller reloaded from config")
+            return
+        if key == "c":
+            from .kubectl import copy_to_clipboard
+            ok, err = copy_to_clipboard(st.get("script") or "")
+            if ok:
+                self.say("✓ copied the pull script — run it on a node with bash")
+            else:
+                self.say(f"copy failed: {err}")
+            return
+        if key == "y":
+            from .kubectl import copy_to_clipboard
+            if not entries:
+                return
+            entry = entries[min(st.get("sel", 0), len(entries) - 1)]
+            lines = [f"# {entry.get('target')}"]
+            for _action, cmd in imagepull.entry_commands(
+                    entry, st.get("namespace") or "k8s.io"):
+                lines.append(cmd)
+            ok, err = copy_to_clipboard("\n".join(lines) + "\n")
+            if ok:
+                self.say("✓ copied commands for the selected image")
+            else:
+                self.say(f"copy failed: {err}")
+            return
+        if key == "P":
+            self._image_run_script(entries, "all")
+            return
+        if key == "p":
+            if entries:
+                entry = entries[min(st.get("sel", 0), len(entries) - 1)]
+                self._image_run_script([entry], "selected")
+            return
+        if key == "d":
+            if not entries:
+                return
+            idx = min(st.get("sel", 0), len(entries) - 1)
+            target = entries[idx].get("target") or entries[idx].get("input")
+            if st.get("confirm") != target:
+                st["confirm"] = target
+                self.say(f"press d again to delete {target}")
+                return
+            images = list(st.get("images") or [])
+            ref = entries[idx].get("input")
+            removed = False
+            for candidate in (ref, target):
+                if candidate in images:
+                    images.remove(candidate)
+                    removed = True
+                    break
+            if not removed and idx < len(images):
+                images.pop(idx)
+            st["images"] = images
+            st["confirm"] = None
+            self._persist_image_config()
+            self._rebuild_image_plan()
+            self.say(f"removed {target}")
+            return
+        if key in (UP, DOWN, PAGEUP, PAGEDOWN):
+            step = 10 if key in (PAGEUP, PAGEDOWN) else 1
+            delta = -step if key in (UP, PAGEUP) else step
+            st["confirm"] = None
+            st["sel"] = max(0, min(n - 1, st.get("sel", 0) + delta))
 
     # ---- kubectl wiring
 
@@ -2434,19 +3840,9 @@ class App:
         ents = self.helm_entries()
         n = max(len(ents), 1)
         self.helm_sel = min(self.helm_sel, n - 1)
-        if key == "q":
-            self.screen = SCREEN_MENU
-            self.menu_page = "root"
-            self.menu_sel = 0
-            self.menu_section = None
+        if key in ("q", ESC):
             self.helm_mode = False
-            return
-        if key == ESC:
-            self.screen = SCREEN_MENU
-            self.menu_page = "root"
-            self.menu_sel = 0
-            self.menu_section = None
-            self.helm_mode = False
+            self._menu_back(("helm",))
             return
         if key == UP:
             self.helm_sel = (self.helm_sel + n - 1) % n
@@ -2472,6 +3868,9 @@ class App:
             return
         if key == "A":
             self.apply_helm()
+            return
+        if key == "M":
+            self.open_diagram(SCREEN_HELM)
             return
         if key == "d":
             if self.helm_sel < len(ents):
@@ -2578,6 +3977,7 @@ class App:
         if kind == "none":
             return
         if kind == "copy":
+            history.add(outcome[1])
             ok, err = copy_to_clipboard(outcome[1])
             if ok:
                 self.say("✓ copied — paste it into your terminal")
@@ -2588,6 +3988,7 @@ class App:
             if self.kube_context and cmd.startswith("kubectl "):
                 from .kubectl import quote
                 cmd = f"kubectl --context {quote(self.kube_context)} " + cmd[len("kubectl "):]
+            history.add(cmd)
             if self.run_shell:
                 self.run_shell(cmd)
             self.needs_clear = True
@@ -2819,7 +4220,10 @@ def _preview_of(v):
     if isinstance(v, (int, float)):
         return str(v)
     if isinstance(v, dict):
-        return f"{{{len(v)}}}"
+        if not v:
+            return "{}"
+        keys = ", ".join(str(k) for k in v.keys())
+        return _truncate("{" + keys + "}", 40)
     if isinstance(v, list):
         return f"[{len(v)}]"
     return None

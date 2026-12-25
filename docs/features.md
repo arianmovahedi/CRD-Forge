@@ -2,7 +2,7 @@
 
 ## Bundled schema browser
 
-`registry.json` lists 360 kinds. Each entry has a key, display label, API
+`registry.json` lists 361 kinds. Each entry has a key, display label, API
 version, short description, and CRD file name. The CRD YAML files are packed
 in `bundled.tar.gz` inside the package.
 
@@ -24,14 +24,21 @@ format as the bundled CRDs: `InitConfiguration`, `JoinConfiguration`,
 The Node Configurations section holds the node-level builders:
 `KubeletConfiguration`, `ContainerdConfiguration`, `CrioConfiguration`,
 `CNIConfiguration`, `KernelModules`, `SysctlParameters`, `SystemdUnit`,
-`ChronyConfiguration`, `EtcdConfiguration`, and `HaproxyConfiguration`. All
-of them open in the same tree editor; node configuration kinds export native
-TOML, JSON, INI, sysctl, module-load, or YAML text.
+`ChronyConfiguration`, `EtcdConfiguration`, `HaproxyConfiguration`, and
+`Bind9Configuration`. All of them open in the same tree editor with expanded
+options and enum choices; node configuration kinds export native TOML, JSON,
+INI, sysctl, module-load, YAML, `haproxy.cfg`, or BIND `named.conf` text.
+Saving a BIND9 config also writes one `db.<zone>` zone file per configured
+zone with its A/AAAA/CNAME/MX/TXT/NS/PTR/SRV records.
 
-The root menu has **CRDs**, **Helm chart builder**, **CLI Tools**, **Cluster
-contexts**, **Cluster dashboard**, and **Import live object**. The CRDs area
-lists the 28 ecosystems; entering one lists its kinds.
-Menu search matches kinds, ecosystems, tools, and the Helm builder. The browser supports path search, for example `.spec.instances` or
+The root menu groups entries into **Manifests** (CRDs, Helm, saved manifest
+library, import), **Cluster** (dashboard, resources, events, logs), **Tools**
+(CLI Tools, contexts, history, image puller), and **System** (backups,
+deployment diagram). Old shortcuts such as `x l i h b e d p` still work.
+The CRDs area lists the 28 ecosystems; entering one lists its kinds.
+Menu search matches kinds, ecosystems, tools, screens, and the Helm builder.
+Press `F1` anywhere (or `?` when not typing) for the scrollable key-binding
+helper. Pick a binding and press `Enter` to run it. The browser supports path search, for example `.spec.instances` or
 `instance`. If no row is visible, the search falls back to walking the schema.
 
 ## Typed field editing
@@ -93,10 +100,13 @@ kinds and malformed files produce a clear error listing supported kinds.
 The root menu has **Cluster contexts** (`x`), **Cluster dashboard**, and
 **Import live object** (`i`). The context selector lists the kubeconfig
 contexts and sets the active context used by apply, diff, the dashboard, the
-log reader, import, and command runs. The dashboard shows the Kubernetes
-version, namespace count and names, node readiness, pod phase counts, and
-`kubectl top nodes` usage when metrics are available. Press `l` to open the log
-reader, pick a pod, and read its logs with a scrollable viewer.
+log reader, import, and command runs. The dashboard shows the Kubernetes version, namespace count and names, node
+readiness, pod phase counts, workload counts, problem pods, and `kubectl top`
+usage with ASCII gauges and per-node detail lines when metrics are available.
+Press `l` to open the log reader, pick a pod, and read its logs with a
+scrollable viewer. Logs and events support `/` search, match jumping (`n`/`N`),
+and a metrics strip (line/byte counts and severity, or event totals,
+warnings, repeats, and top reasons).
 
 ## Apply, diff, save, and live import
 
@@ -115,6 +125,47 @@ The Secret kind stays in the schema browser. Press `k` on the Secret kind to
 open the secret helper. Enter `key=value` lines or `key=@/path/to/file` lines.
 The helper base64-encodes the values into `.data` and keeps existing keys.
 
+## Helper screens, safety checks, backups, and diagrams
+
+- **Saved manifest library** — lists files in `save_dir`; `Enter` opens a file,
+  `D` diffs it, `A` applies it (server dry-run first), and `d` deletes it after
+  a second press.
+- **Cluster resources** — `R` on the dashboard or the root menu entry lists
+  pods, workloads, services, and more. Use `Enter` for logs or the object view,
+  `d` delete, `R` restart, `s` scale, and `p` port-forward. `k`/`←→` cycles the
+  kind and `n` cycles the namespace.
+- **Events** — `e` shows recent Kubernetes events, newest first, with a
+  namespace filter.
+- **Port-forward helper** — from the resource list, `p` asks for `local:remote`
+  and starts `kubectl port-forward` in the background.
+- **Server dry-run** — with `server_dry_run = true` (default), `A` on Generate,
+  the manifest library, and Helm runs a dry-run first. Press `A` on the Done
+  screen to apply.
+- **Offline schema check** — `V` on Generate checks the manifest against the
+  bundled CRD schemas without a cluster. Errors block apply; unknown kinds and
+  unknown fields are warnings.
+- **Secret decode view and type keys** — choosing a Secret type adds its
+  required keys to `.data` and `.stringData` (for example `.dockerconfigjson`
+  for `kubernetes.io/dockerconfigjson`). Press `V` in the Secret browser to
+  open the decode view: values are masked, `v` reveals, and `c` copies the
+  decoded value.
+- **Backups** — `b` opens the Backups screen. It archives saved manifests,
+  node config files, the Helm chart, diagrams, and the current open manifest.
+  Restore with `x` into a new timestamped folder.
+- **Command history** — CLI builder copy/run actions and port-forward commands
+  are saved to `history.json`. `h` lists them; `Enter` copies and `R` runs.
+- **Deployment diagram** — `M` in the browser, Generate, or Helm, or `d` on the
+  root menu, shows boxes for namespaces, services, workloads, pods, and their
+  links. Press `m` to toggle the Mermaid text and `p` to save a PNG and `.mmd`
+  file to `diagram_dir`. The Mermaid output uses colored classes, rounded
+  node shapes, nested Network/Workloads/Config sections, styled links, and
+  animated dashed arrows.
+- **Image puller** — `p` on the root menu (or Tools → Image puller) pulls
+  images from `image_mirrors` and re-tags them as their original references.
+  Press `a` to add an image, `d` twice to delete, `m` to edit mirrors, `c` to
+  copy the full script, `y` to copy commands for the selected image, and `p`/`P`
+  to run the selected image or all images on the current node.
+
 ## Undo, redo, copy, and paste
 
 In the browser, `u` undoes and `U` redoes value changes with up to 100 steps.
@@ -124,16 +175,17 @@ array or after the selected item. Nested objects are deep-copied.
 ## Node configuration exports
 
 The **Node Configurations** section has Kubelet, containerd, CRI-O, CNI,
-kernel modules, sysctl, systemd, chrony, etcd, and HAProxy builders. When you
-press `g`, each builder exports its native format: containerd and CRI-O TOML,
-CNI JSON, a sysctl drop-in, a modules-load file, a systemd unit, `chrony.conf`,
-etcd YAML, or `haproxy.cfg`. The Generate screen saves that native text with
-the matching extension; it does not run `kubectl apply` for node configs.
+kernel modules, sysctl, systemd, chrony, etcd, HAProxy, and BIND9 builders.
+When you press `g`, each builder exports its native format: containerd and
+CRI-O TOML, CNI JSON, a sysctl drop-in, a modules-load file, a systemd unit,
+`chrony.conf`, hyphenated etcd YAML, `haproxy.cfg`, or BIND `named.conf` plus
+`db.<zone>` files. The Generate screen saves that native text with the
+matching extension; it does not run `kubectl apply` for node configs.
 
 ## CLI command builders
 
 The **CLI Tools** area of the root menu contains command builders for
-`kubectl`, `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `etcdctl`, and `helm`. All of them share the same
+`kubectl`, `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `crictl`, `etcdctl`, and `helm`. All of them share the same
 wizard engine: pick an action, set flags, add extra arguments, review the
 command, then copy or run it. Each tool's `custom` action accepts a free-form
 command tail. The **etcdctl** builder covers endpoint health, members, keys,

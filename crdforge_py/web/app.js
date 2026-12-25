@@ -1019,7 +1019,7 @@
     let dead = false;
     const defaults = state.data.defaultConfig;
     const docs = state.data.configDocs;
-    const order = ["indent", "save_dir", "helm_dir", "comments", "wrap", "refresh_dir", "web_port", "kube_context", "helm_namespace", "log_tail"];
+    const order = ["indent", "save_dir", "helm_dir", "comments", "wrap", "refresh_dir", "web_port", "kube_context", "helm_namespace", "log_tail", "server_dry_run", "backup_dir", "diagram_dir", "history_size", "image_mirrors", "image_pull_images", "image_namespace", "image_source_registry"];
     const cur = clone(defaults);
     const emitState = { yaml: "# loading…", warns: [] };
     const grid = h("div", { class: "form-grid" });
@@ -1044,6 +1044,7 @@
     function tomlValue(v) {
       if (typeof v === "boolean") return v ? "true" : "false";
       if (typeof v === "number") return String(v);
+      if (Array.isArray(v)) return "[" + v.map((x) => JSON.stringify(String(x))).join(", ") + "]";
       return JSON.stringify(String(v));
     }
     function tomlText() {
@@ -1114,6 +1115,14 @@
         num.addEventListener("change", () => sync(num.value));
         ctl = h("div", { class: "cfg-ctl" }, range, num);
         controls[key] = num;
+      } else if (meta.type === "list") {
+        const inp = h("input", { type: "text", value: (cur[key] || []).join(", "), spellcheck: "false" });
+        inp.addEventListener("input", () => {
+          cur[key] = inp.value.split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
+          touch();
+        });
+        ctl = h("div", { class: "cfg-ctl" }, inp);
+        controls[key] = inp;
       } else {
         const inp = h("input", { type: "text", value: cur[key], spellcheck: "false" });
         inp.addEventListener("input", () => { cur[key] = inp.value; touch(); });

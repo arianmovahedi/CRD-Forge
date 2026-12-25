@@ -4,7 +4,7 @@
 custom-resource manifests from bundled CRD schemas. You pick a resource kind,
 fill in fields in a tree, and get a clean YAML manifest. The tool also includes
 interactive CLI command builders (`kubectl`, `cilium`, `vault`, `cnpg`,
-`argo`, `longhornctl`, `velero`, `ctr`, `etcdctl`, and `helm`), a Helm chart/template builder,
+`argo`, `longhornctl`, `velero`, `ctr`, `crictl`, `etcdctl`, and `helm`), a Helm chart/template builder,
 Kubeadm and node configuration schemas, a terminal documentation browser, and
 an interactive documentation website.
 
@@ -13,7 +13,7 @@ repo root: `crdforge_py/`, `pyproject.toml`, `docs/`, and the Docker files.
 
 ## Features
 
-- Browse 360 bundled CRD, native Kubernetes, and configuration types, grouped
+- Browse 361 bundled CRD, native Kubernetes, and configuration types, grouped
   into 28 sections.
 - Kubeadm configuration section: `InitConfiguration`, `JoinConfiguration`,
   `ClusterConfiguration`, `ResetConfiguration`, `UpgradeConfiguration`,
@@ -21,7 +21,9 @@ repo root: `crdforge_py/`, `pyproject.toml`, `docs/`, and the Docker files.
   and `KubeControllerManagerConfiguration`.
 - Node Configurations section: `KubeletConfiguration`,
   `ContainerdConfiguration`, `CrioConfiguration`, `CNIConfiguration`,
-  `KernelModules`, and `SysctlParameters`.
+  `KernelModules`, `SysctlParameters`, `SystemdUnit`, `ChronyConfiguration`,
+  `EtcdConfiguration`, `HaproxyConfiguration`, and `Bind9Configuration`
+  (DNS zones and records saved as `named.conf` plus `db.<zone>` files).
 - Bundled ecosystems include CloudNativePG, HashiCorp Vault, native Kubernetes,
   Gateway API, Capsule, KEDA, cert-manager, ArgoCD, Argo Rollouts, Kyverno,
   Prometheus Operator, Jaeger, Velero, Rook Ceph, Elastic (ECK), Grafana
@@ -33,11 +35,20 @@ repo root: `crdforge_py/`, `pyproject.toml`, `docs/`, and the Docker files.
 - Live YAML render pane, search, required-field warnings, and comment toggle.
 - Open and edit existing manifests, including multi-document files.
 - Queue several documents and generate a multi-document manifest with `---`.
-- Root TUI menu with **CRDs**, **Helm chart builder**, **CLI Tools**, **Cluster
-  contexts**, **Cluster dashboard**, and **Import live object**.
+- Grouped root TUI menu with four sections (**Manifests**, **Cluster**,
+  **Tools**, **System**) and direct shortcuts for common screens.
+- Scrollable key-binding helper (`F1` everywhere; `?` when not typing) with
+  searchable actions. Press `Enter` on a binding to run it.
+- Live helpers: resource list with delete/restart/scale/logs/port-forward,
+  dashboard gauges and node details, events view, server dry-run before apply,
+  offline schema check (`V`), Secret decode view with type-specific keys,
+  backups and restore, command history, log/event search with metrics, and a
+  colored deployment diagram that saves Mermaid `.mmd` and PNG files.
+- Image puller: pulls images from configured mirror registries, re-tags them
+  back to their original names, and can copy or run the pull script on a node.
 - Interactive command builders for `kubectl`, `cilium`, `vault`, `cnpg`,
   `argo` (Argo CD `argocd` commands plus `kubectl argo rollouts`),
-  `longhornctl`, `velero`, `ctr` (containerd), `etcdctl`, and `helm`, with flags, validation
+  `longhornctl`, `velero`, `ctr` (containerd), `crictl`, `etcdctl`, and `helm`, with flags, validation
   warnings, copy, and run actions.
 - Helm chart builder: `Chart.yaml`, `values.yaml`, release values, `.tpl`
   files, per-document templates, raw template editing, autocomplete, and a live
@@ -114,7 +125,7 @@ folder to `/work` to keep generated manifests and charts. See
 `crdforge config` prints the active settings and the file path. `crdforge
 config edit` creates and opens `~/.config/crdforge/config.toml`. Keys: `indent`,
 `save_dir`, `helm_dir`, `comments`, `wrap`, `refresh_dir`, `web_port`,
-`kube_context`, `helm_namespace`, and `log_tail`.
+`kube_context`, `helm_namespace`, `log_tail`, `server_dry_run`, `backup_dir`, `diagram_dir`, `history_size`, `image_mirrors`, `image_pull_images`, `image_namespace`, and `image_source_registry`.
 
 ## Testing
 
@@ -165,7 +176,7 @@ The same content is available in the app:
     ├── emit.py             YAML emitter and validation
     ├── helm.py             Helm chart builder and template renderer
     ├── kubectl.py          CLI command builder engine and kubectl actions
-    ├── clitools.py         cilium, vault, cnpg, argo, longhornctl, velero, ctr, etcdctl, and helm builder specs
+    ├── clitools.py         cilium, vault, cnpg, argo, longhornctl, velero, ctr, crictl, etcdctl, and helm builder specs
     ├── import.py           manifest import
     ├── refresh.py          schema downloader (maintainer)
     ├── render.py           screen drawing

@@ -35,6 +35,14 @@ and defaults, opens it, then loads it again and reports TOML errors.
 | `kube_context` | string | `""` | Default kubeconfig context for the context selector, dashboard, logs, import, apply, diff, and command runners. `""` follows the current kubeconfig context. |
 | `helm_namespace` | string | `"default"` | Namespace used by Helm apply when the release has none. |
 | `log_tail` | integer, 10–5000 | `200` | Number of log lines fetched per pod by the log reader. |
+| `server_dry_run` | boolean | `true` | Run a server-side dry-run before `kubectl apply` and Helm apply. Press `A` a second time to apply. |
+| `backup_dir` | string | `"backups"` | Folder for backup archives (`.tar.gz`) of manifests, Helm charts, node configs, and diagrams. |
+| `diagram_dir` | string | `"diagrams"` | Folder for saved deployment diagrams (`.png` and `.mmd`). |
+| `history_size` | integer, 10–5000 | `200` | Maximum number of CLI commands kept in the command history. |
+| `image_mirrors` | list | `["registry.aliyuncs.com/google_containers"]` | Mirror registries/repositories tried in order by the image puller. Full-path and flat-name candidates are tried for nested paths. Supports `{path}`, `{name}`, `{registry}`, `{tag}` placeholders. |
+| `image_pull_images` | list | kubeadm v1.32.13 images plus `registry.k8s.io/metrics-server/metrics-server:v0.7.2` | Images the image puller pulls from mirrors and re-tags with their original names. |
+| `image_namespace` | string | `"k8s.io"` | containerd namespace for image pulls and tags (`ctr -n`). |
+| `image_source_registry` | string | `"registry.k8s.io"` | Registry added to short image names that have no registry part. |
 
 ## Default file
 
@@ -74,6 +82,31 @@ helm_namespace = "default"
 # number of log lines the log reader fetches per pod
 # range: 10..5000
 log_tail = 200
+
+# run kubectl/helm server-side dry-run before apply
+server_dry_run = true
+
+# directory for backup archives (manifests, charts, node configs)
+backup_dir = "backups"
+
+# directory for saved deployment diagrams (.png and .mmd)
+diagram_dir = "diagrams"
+
+# number of CLI commands kept in the command history
+# range: 10..5000
+history_size = 200
+
+# mirror registries tried in order by the image puller
+image_mirrors = ["registry.aliyuncs.com/google_containers"]
+
+# images the image puller pulls and re-tags to their original names
+image_pull_images = ["registry.k8s.io/kube-apiserver:v1.32.13", "registry.k8s.io/kube-controller-manager:v1.32.13", "registry.k8s.io/kube-scheduler:v1.32.13", "registry.k8s.io/kube-proxy:v1.32.13", "registry.k8s.io/pause:3.10", "registry.k8s.io/etcd:3.5.24-0", "registry.k8s.io/coredns/coredns:v1.11.3", "registry.k8s.io/metrics-server/metrics-server:v0.7.2"]
+
+# containerd namespace for image pulls and tags
+image_namespace = "k8s.io"
+
+# registry used for short image names
+image_source_registry = "registry.k8s.io"
 ```
 
 ## Behavior notes
@@ -101,6 +134,28 @@ log_tail = 200
   `Namespace` value in the Helm screen takes priority when set.
 - `log_tail` controls how many lines the log reader asks for (`kubectl logs
   --tail`).
+- `server_dry_run` controls the apply safety step. When on, `A` on the
+  Generate screen, the manifest library, and the Helm screen runs a server-side
+  dry-run first. Press `A` again on the Done screen to apply. Set it to `false`
+  to apply in one step.
+- `backup_dir` is where the Backups screen writes archives. A backup stores
+  saved manifests, node configuration files, the Helm chart, diagrams, and the
+  current open manifest. Restores go into a new timestamped folder.
+- `diagram_dir` is where the deployment view saves PNG and Mermaid `.mmd`
+  files. The deployment view is opened with `M` in the browser, Generate, or
+  Helm screen, or with `d` on the root menu.
+- `history_size` caps the command history file next to `config.toml`
+  (`history.json`).
+- `image_mirrors` is the ordered mirror list for the image puller. For an
+  image such as `registry.k8s.io/coredns/coredns:v1.11.3` and mirror
+  `registry.aliyuncs.com/google_containers`, the puller tries
+  `<mirror>/coredns/coredns:v1.11.3`, then the flat name
+  `<mirror>/coredns:v1.11.3`. After a pull it runs
+  `ctr -n k8s.io images tag <mirror-ref> <original-ref>`.
+- `image_pull_images` lists the images shown in the Image puller screen.
+  Adding or deleting images there writes this key. `image_namespace` sets the
+  containerd namespace and `image_source_registry` fills in missing registries
+  for short image names.
 - `web_port` is read by `crdforge doc --web`. The `--port` flag overrides it
   for one run. In Docker, `CRDFORGE_WEB_PORT` sets the docs port.
 - The docs web server binds to `127.0.0.1` unless `--host` says otherwise.

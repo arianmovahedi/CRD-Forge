@@ -103,3 +103,25 @@ spec:
             items:
               type: string
               description: Sysctl name, e.g. net.ipv4.ip_local_port_range.
+          image_volumes:
+            type: string
+            description: How image volumes are handled (image_volumes).
+            enum:
+            - mkdir
+            - bind
+            - ignore
+          selinux:
+            type: boolean
+            description: Enable SELinux labeling for containers.
+          seccomp_profile:
+            type: string
+            description: Path to the default seccomp profile (usually /etc/crio/seccomp.json).
+          ctr_stop_timeout:
+            type: integer
+            description: Seconds to wait before a container is forcefully stopped.
+          enable_metrics:
+            type: boolean
+            description: Expose CRI-O Prometheus metrics.
+          metrics_port:
+            type: integer
+            description: Port for the CRI-O metrics endpoint (default 9533).

@@ -14,7 +14,17 @@ Each file in `crdforge_py/` has a page here.
 | [`editors.py`](editors.md) | Text, enum, and list/map modal editors. |
 | [`helm.py`](helm.md) | Helm chart builder helpers and Go-template renderer. |
 | [`kubectl.py`](kubectl.md) | Shared CLI command wizard engine and kubectl action definitions. |
-| [`clitools.py`](clitools.md) | Tool specs and actions for cilium, vault, cnpg, argo, longhornctl, velero, ctr, etcdctl, and helm builders. |
+| [`clitools.py`](clitools.md) | Tool specs and actions for cilium, vault, cnpg, argo, longhornctl, velero, ctr, crictl, etcdctl, and helm builders. |
+| [`cluster.py`](cluster.md) | Live cluster helpers: contexts, dashboard, logs, resources, actions, events, port-forward, dry-run, apply, diff, helm apply. |
+| [`nodeconfig.py`](nodeconfig.md) | Native exports for node configuration builders. |
+| [`secret.py`](secret.md) | Secret base64 helper, type keys, and decoded Secret view. |
+| [`manifestlib.py`](manifestlib.md) | Saved manifest listing and delete. |
+| [`validate.py`](validate.md) | Offline manifest schema check. |
+| [`backup.py`](backup.md) | Backup archives and safe restore. |
+| [`history.py`](history.md) | Persistent CLI command history. |
+| [`diagram.py`](diagram.md) | Deployment model, coloured Mermaid text, and PNG writer. |
+| [`imagepull.py`](imagepull.md) | Image puller plans, mirror candidates, `ctr` pull/tag commands, and script. |
+| [`keyhelp.py`](keyhelp.md) | Contextual key-binding catalogue for the key help screen. |
 | [`import.py`](import.md) | Imports existing YAML manifests into editor values. |
 | [`refresh.py`](refresh.md) | Downloads CRD schemas for maintainers. |
 | [`render.py`](render.md) | Draws every screen, modal, and preview. |

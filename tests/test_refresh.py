@@ -77,6 +77,7 @@ class RefreshTests(BaseCase):
             "nodeconfig.k8s.io_", "longhorn.io_",
             "systemd.config.k8s.io_", "chrony.config.k8s.io_",
             "etcd.config.k8s.io_", "haproxy.config.k8s.io_",
+            "bind9.config.k8s.io_",
         )
         missing = [
             entry.file for entry in schema.BUNDLED

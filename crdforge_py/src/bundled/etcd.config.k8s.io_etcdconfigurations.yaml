@@ -114,3 +114,48 @@ spec:
             - info
             - warn
             - error
+          auto_compaction_mode:
+            type: string
+            description: Auto compaction mode.
+            enum:
+            - periodic
+            - revision
+          auto_compaction_retention:
+            type: string
+            description: Retention for auto compaction, e.g. 1h for periodic or 1000 for revision.
+          snapshot_count:
+            type: integer
+            description: Number of committed transactions between snapshots (default 10000).
+          backend_batch_limit:
+            type: integer
+            description: Maximum operations per backend transaction batch (default 10000).
+          max_request_bytes:
+            type: integer
+            description: Maximum client request size in bytes (default 1572864).
+          max_txn_ops:
+            type: integer
+            description: Maximum operations in one transaction (default 128).
+          logger:
+            type: string
+            description: Logger implementation.
+            enum:
+            - zap
+            - capnslog
+          log_outputs:
+            type: array
+            description: Log destinations (log-outputs), e.g. stderr, stdout or default.
+            items:
+              type: string
+              description: Destination, e.g. stderr or default.
+          enable_pprof:
+            type: boolean
+            description: Enable /debug/pprof profiling endpoints (keep off in production).
+          enable_v2:
+            type: boolean
+            description: Enable the deprecated etcd v2 API.
+          cipher_suites:
+            type: array
+            description: TLS cipher suites allowed for clients (TLS 1.2), e.g. TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256.
+            items:
+              type: string
+              description: Go TLS cipher suite name.

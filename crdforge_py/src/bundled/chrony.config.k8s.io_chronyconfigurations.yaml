@@ -53,3 +53,39 @@ spec:
             type: boolean
             description: Copy system time to the real-time clock periodically (rtcsync).
             default: true
+          port:
+            type: integer
+            description: NTP server port to listen on (default 123).
+            default: 123
+          cmdport:
+            type: integer
+            description: Port for the chronyc command interface; 0 disables the local interface.
+          local_stratum:
+            type: integer
+            description: Serve time as a local reference clock with this stratum (1-15).
+          max_sources:
+            type: integer
+            description: Maximum number of selectable time sources.
+          min_sources:
+            type: integer
+            description: Minimum number of time sources required before the clock is updated.
+          leapsecmode:
+            type: string
+            description: How to handle a leap second (leapsecmode).
+            enum:
+            - system
+            - step
+            - slew
+            - ignore
+          leapsectz:
+            type: string
+            description: Time zone used to obtain leap second data, e.g. right/UTC.
+          log_tracking:
+            type: boolean
+            description: Log clock tracking statistics (log tracking).
+          log_statistics:
+            type: boolean
+            description: Log statistics about time sources (log statistics).
+          nts:
+            type: boolean
+            description: Enable Network Time Security for NTP sources (nts).

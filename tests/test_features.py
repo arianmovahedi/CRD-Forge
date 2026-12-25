@@ -255,9 +255,10 @@ class AppFeatureTests(BaseCase):
         self.assertEqual(a.kube_context, "prod")
         self.assertEqual(a.screen, appmod.SCREEN_MENU)
         self.assertEqual(a.context_label(), "prod")
-        # menu entry opens it too
+        # menu entry opens it too (Tools group -> Cluster contexts)
+        self.assertEqual(a.menu_page, "tools")
+        self.assertEqual(a.menu_sel, 1)
         with mock.patch.object(cluster, "list_contexts", return_value=info):
-            a.menu_sel = 3
             a.on_key(ENTER)
         self.assertEqual(a.screen, appmod.SCREEN_CONTEXTS)
         a.on_key(UP)
@@ -326,7 +327,15 @@ class AppFeatureTests(BaseCase):
         a.gen.path_input = target
         a.gen.cursor = len(target)
         res = cluster.RunResult(True, "configmap/cm configured\n")
-        with mock.patch.object(cluster, "apply_manifest", return_value=res) as apply:
+        with mock.patch.object(cluster, "dry_run_manifest",
+                               return_value=cluster.RunResult(True, "configmap/cm configured (dry run)\n")) as dry, \
+                mock.patch.object(cluster, "apply_manifest", return_value=res) as apply:
+            a.on_key("A")
+            self.assertEqual(a.screen, appmod.SCREEN_DONE)
+            dry.assert_called_once_with("prod", target)
+            apply.assert_not_called()
+            self.assertEqual(a.done_result["action"], "dryrun")
+            self.assertIn("dry-run passed", a.done_result["title"])
             a.on_key("A")
         self.assertEqual(a.screen, appmod.SCREEN_DONE)
         self.assertTrue(os.path.exists(target))
@@ -380,7 +389,10 @@ class AppFeatureTests(BaseCase):
         a.gen.path_input = target
         a.gen.cursor = len(target)
         res = cluster.RunResult(False, "", "forbidden: user cannot apply")
-        with mock.patch.object(cluster, "apply_manifest", return_value=res):
+        with mock.patch.object(cluster, "dry_run_manifest",
+                               return_value=cluster.RunResult(True, "ok\n")), \
+                mock.patch.object(cluster, "apply_manifest", return_value=res):
+            a.on_key("A")
             a.on_key("A")
         self.assertEqual(a.screen, appmod.SCREEN_DONE)
         self.assertFalse(a.done_result["ok"])
@@ -420,10 +432,13 @@ class AppFeatureTests(BaseCase):
         with mock.patch.object(cluster, "helm_apply",
                                return_value=cluster.RunResult(True, "Release upgraded\n")) as hap:
             a.on_key("A")
+            self.assertEqual(a.done_result["action"], "helm-dryrun")
+            hap.assert_called_once_with("prod", "web", chart, "shop", dry_run=True)
+            a.on_key("A")
         self.assertEqual(a.screen, appmod.SCREEN_DONE)
         self.assertTrue(os.path.isdir(chart))
         self.assertTrue(os.path.exists(os.path.join(chart, "Chart.yaml")))
-        hap.assert_called_once_with("prod", "web", chart, "shop")
+        hap.assert_called_with("prod", "web", chart, "shop")
         self.assertTrue(a.done_result["ok"])
         self.assertIn("web", a.done_result["title"])
         a.on_key("r")

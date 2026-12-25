@@ -52,13 +52,16 @@ class RenderTests(BaseCase):
         a = self.new_app()
         out = self.draw(a)
         self.assertIn("crdforge", out)
+        for label in ("Manifests", "Cluster", "Tools", "System"):
+            self.assertIn(label, out)
         self.assertIn("CRDs", out)
-        self.assertIn("360 kinds", out)
+        self.assertIn("Helm", out)
+        self.assertIn("F1 all keys", out)
+        a.on_key(ENTER)
+        out = self.draw(a)
+        self.assertIn("361 kinds", out)
         self.assertIn("28 ecosystems", out)
-        self.assertIn("Helm chart builder", out)
-        self.assertIn("CLI Tools", out)
-        for tool in ("kubectl", "cilium", "vault", "cnpg", "argo"):
-            self.assertIn(tool, out)
+        self.assertIn("Saved manifest library", out)
 
     def test_menu_search_and_sections_render(self):
         a = self.new_app()
@@ -74,7 +77,8 @@ class RenderTests(BaseCase):
     def test_crds_pages_and_kubeadm_section_render(self):
         from crdforge_py import schema
         a = self.new_app()
-        a.on_key(ENTER)
+        a.on_key(ENTER)  # open Manifests group
+        a.on_key(ENTER)  # open CRDs page
         names = [name for name, _items in schema.sections()]
         a.menu_sel = names.index("Kubeadm")
         out = self.draw(a)
@@ -105,19 +109,23 @@ class RenderTests(BaseCase):
         self.assertIn("CrioConfiguration", out)
         self.assertIn("KernelModules", out)
         self.assertIn("SysctlParameters", out)
+        self.assertIn("Bind9Configuration", out)
 
     def test_cli_page_and_tool_screens_render(self):
         from crdforge_py import clitools, kubectl as k
         a = self.new_app()
         a.menu_sel = 2
-        a.on_key(ENTER)
+        a.on_key(ENTER)  # open Tools group
+        a.menu_sel = 0
+        a.on_key(ENTER)  # open CLI Tools page
         out = self.draw(a)
         self.assertIn("CLI Tools", out)
         for title in ("kubectl command builder", "cilium command builder",
                       "vault command builder", "cnpg command builder",
                       "argo command builder", "longhorn command builder",
                       "velero command builder", "containerd (ctr) command builder",
-                      "etcdctl command builder", "helm command builder"):
+                      "crictl command builder", "etcdctl command builder",
+                      "helm command builder"):
             self.assertIn(title, out)
         samples = {
             "cilium": ("status", "cilium status"),
@@ -127,6 +135,7 @@ class RenderTests(BaseCase):
             "longhorn": ("version", "longhornctl version"),
             "velero": ("version", "velero version"),
             "ctr": ("images_list", "ctr images list"),
+            "crictl": ("version", "crictl version"),
             "etcdctl": ("version", "etcdctl version"),
             "helm": ("version", "helm version"),
         }
@@ -161,7 +170,7 @@ class RenderTests(BaseCase):
         a.select_crd("configmap")
         out = self.draw(a)
         self.assertIn("HELM", out)
-        self.assertIn("o add template", out)
+        self.assertIn("F1 keys", out)
 
     def test_browser_help_render_modes_and_modal(self):
         a = self.new_app()

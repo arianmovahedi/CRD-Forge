@@ -21,7 +21,7 @@ crdforge_py/
   editors.py       value modals
   helm.py          Helm builder + renderer
   kubectl.py       shared CLI command-builder engine + kubectl actions
-  clitools.py      cilium, vault, cnpg, argo, longhornctl, velero, ctr, etcdctl, and helm builder specs
+  clitools.py      cilium, vault, cnpg, argo, longhornctl, velero, ctr, crictl, etcdctl, and helm builder specs
   import.py        manifest import
   render.py        drawing
   tui.py           event loop

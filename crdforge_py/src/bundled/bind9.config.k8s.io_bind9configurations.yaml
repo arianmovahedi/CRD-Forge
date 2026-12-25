@@ -1,0 +1,206 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: bind9configurations.bind9.config.k8s.io
+spec:
+  group: bind9.config.k8s.io
+  names:
+    kind: Bind9Configuration
+    plural: bind9configurations
+    singular: bind9configuration
+  scope: Cluster
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        description: "Bind9Configuration holds a BIND 9 DNS server configuration for local clusters: named.conf options and primary zones with DNS records. Saving writes named.conf and one zone file per zone (db.<zone>)."
+        properties:
+          options:
+            type: object
+            description: The global options { ... } block of named.conf.
+            properties:
+              directory:
+                type: string
+                description: Working directory BIND uses for relative zone file paths (default /var/cache/bind).
+              listen_on:
+                type: array
+                description: IPv4 addresses to listen on (listen-on { ... };).
+                items:
+                  type: string
+                  description: Address, e.g. 127.0.0.1 or 10.0.0.10, or "any".
+              listen_on_v6:
+                type: array
+                description: IPv6 addresses to listen on (listen-on-v6 { ... };).
+                items:
+                  type: string
+                  description: Address, e.g. ::1, or "any" / "none".
+              port:
+                type: integer
+                description: DNS port to listen on (default 53).
+                default: 53
+              recursion:
+                type: boolean
+                description: Answer recursive queries (recursion yes/no). Turn off for an authoritative-only server.
+              allow_query:
+                type: array
+                description: Networks allowed to query this server (allow-query { ... };).
+                items:
+                  type: string
+                  description: Address or network, e.g. 10.0.0.0/24, any, localhost, none.
+              allow_recursion:
+                type: array
+                description: Networks allowed recursive queries (allow-recursion { ... };).
+                items:
+                  type: string
+                  description: Address or network, e.g. 10.0.0.0/24, localhost, any.
+              allow_transfer:
+                type: array
+                description: Secondary servers allowed zone transfers (allow-transfer { ... };). Use none unless you need them.
+                items:
+                  type: string
+                  description: Address or network, e.g. 10.0.0.0/24, none.
+              forwarders:
+                type: array
+                description: Upstream DNS servers for forwarded queries.
+                items:
+                  type: string
+                  description: Resolver IP, e.g. 1.1.1.1 or 9.9.9.9.
+              forward:
+                type: string
+                description: Forwarding policy (forward first/only).
+                enum:
+                - first
+                - only
+              dnssec_validation:
+                type: string
+                description: DNSSEC validation mode (dnssec-validation).
+                enum:
+                - auto
+                - "yes"
+                - "no"
+              querylog:
+                type: boolean
+                description: Log DNS queries (querylog yes/no).
+              minimal_responses:
+                type: boolean
+                description: Omit unnecessary records to reduce response size (minimal-responses).
+              pid_file:
+                type: string
+                description: Path of the BIND PID file (usually /run/named/named.pid).
+          zones:
+            type: array
+            description: DNS zones served by this BIND instance.
+            items:
+              type: object
+              description: One zone block with its DNS records.
+              required:
+              - name
+              properties:
+                name:
+                  type: string
+                  description: Zone name, e.g. lab.local or 0.0.10.in-addr.arpa.
+                type:
+                  type: string
+                  description: Zone type (primary is BIND 9.18+, master is the older name).
+                  enum:
+                  - primary
+                  - secondary
+                  - master
+                  - slave
+                  - forward
+                  default: primary
+                file:
+                  type: string
+                  description: Zone file name (default db.<zone name>).
+                primaries:
+                  type: array
+                  description: Primary servers for a secondary/slave zone (primaries { ... };).
+                  items:
+                    type: string
+                    description: Primary server address, e.g. 10.0.0.11.
+                allow_update:
+                  type: array
+                  description: Clients allowed dynamic updates (allow-update { ... };). Use none for static records.
+                  items:
+                    type: string
+                    description: Address or network, e.g. 10.0.0.0/24, none.
+                allow_transfer:
+                  type: array
+                  description: Secondary servers allowed to copy this zone (allow-transfer { ... };). Use none unless needed.
+                  items:
+                    type: string
+                    description: Address or network, e.g. 10.0.0.0/24, none.
+                ttl:
+                  type: integer
+                  description: Default record TTL in seconds for this zone's $TTL directive.
+                  default: 3600
+                soa:
+                  type: object
+                  description: Start of authority fields for the zone.
+                  properties:
+                    primary_ns:
+                      type: string
+                      description: Primary nameserver for the zone, e.g. ns1.lab.local. (defaults to the first NS record or ns1.<zone>).
+                    admin:
+                      type: string
+                      description: Admin email in DNS form, e.g. admin.lab.local. (defaults to hostmaster.<zone>).
+                    serial:
+                      type: integer
+                      description: SOA serial number (defaults to the current date as YYYYMMDD01).
+                    refresh:
+                      type: integer
+                      description: Secondary refresh interval in seconds (default 3600).
+                    retry:
+                      type: integer
+                      description: Secondary retry interval in seconds (default 900).
+                    expire:
+                      type: integer
+                      description: Secondary expire interval in seconds (default 604800).
+                    minimum:
+                      type: integer
+                      description: Negative caching TTL in seconds (default 300).
+                records:
+                  type: array
+                  description: DNS records in this zone.
+                  items:
+                    type: object
+                    description: One DNS record.
+                    required:
+                    - name
+                    - type
+                    - value
+                    properties:
+                      name:
+                        type: string
+                        description: Record name relative to the zone, e.g. @ (zone apex), www, api, ns1.
+                      type:
+                        type: string
+                        description: DNS record type.
+                        enum:
+                        - A
+                        - AAAA
+                        - CNAME
+                        - MX
+                        - TXT
+                        - NS
+                        - PTR
+                        - SRV
+                      ttl:
+                        type: integer
+                        description: Record TTL in seconds (optional; zone TTL is used when empty).
+                      value:
+                        type: string
+                        description: Record data, e.g. 10.0.0.20 for A, target host for CNAME/MX/NS/SRV.
+                      priority:
+                        type: integer
+                        description: Priority for MX records (default 10).
+                        default: 10
+                      weight:
+                        type: integer
+                        description: Weight for SRV records (default 0).
+                      port:
+                        type: integer
+                        description: Port for SRV records (default 0).

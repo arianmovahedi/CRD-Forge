@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 from . import emit
+from .imagepull import DEFAULT_IMAGES, DEFAULT_MIRRORS
 
 APP_NAME = "crdforge"
 FILE_NAME = "config.toml"
@@ -23,6 +24,14 @@ DEFAULTS = {
     "kube_context": "",
     "helm_namespace": "default",
     "log_tail": 200,
+    "server_dry_run": True,
+    "backup_dir": "backups",
+    "diagram_dir": "diagrams",
+    "history_size": 200,
+    "image_mirrors": list(DEFAULT_MIRRORS),
+    "image_pull_images": list(DEFAULT_IMAGES),
+    "image_namespace": "k8s.io",
+    "image_source_registry": "registry.k8s.io",
 }
 
 # key -> (type, min, max, description)
@@ -45,6 +54,22 @@ DOCS = {
                        "namespace for helm apply when the release has none"),
     "log_tail": ("int", 10, 5000,
                  "number of log lines the log reader fetches per pod"),
+    "server_dry_run": ("bool", None, None,
+                       "run kubectl/helm server-side dry-run before apply"),
+    "backup_dir": ("str", None, None,
+                  "directory for backup archives (manifests, charts, node configs)"),
+    "diagram_dir": ("str", None, None,
+                    "directory for saved deployment diagrams (.png and .mmd)"),
+    "history_size": ("int", 10, 5000,
+                     "number of CLI commands kept in the command history"),
+    "image_mirrors": ("list", None, None,
+                     "mirror registries/repositories tried in order when pulling images"),
+    "image_pull_images": ("list", None, None,
+                         "image references the image puller pulls from mirrors and re-tags"),
+    "image_namespace": ("str", None, None,
+                       "containerd namespace for image pulls and tags (default k8s.io)"),
+    "image_source_registry": ("str", None, None,
+                             "source registry used for image names without a registry"),
 }
 
 _current = dict(DEFAULTS)
@@ -71,6 +96,9 @@ def _toml_value(v) -> str:
         return "true" if v else "false"
     if isinstance(v, int):
         return str(v)
+    if isinstance(v, (list, tuple)):
+        import json
+        return json.dumps([str(x) for x in v])
     return _toml_str(str(v))
 
 
@@ -114,6 +142,15 @@ def _mini_parse(text: str) -> dict:
         key, val = line.split("=", 1)
         key = key.strip().strip('"')
         val = val.strip()
+        if val.startswith("["):
+            try:
+                import json
+                parsed = json.loads(val)
+                if isinstance(parsed, list):
+                    out[key] = [str(x) for x in parsed]
+                    continue
+            except Exception:
+                pass
         if val.startswith(('"', "'")) and val.endswith(('"', "'")) and len(val) >= 2:
             out[key] = val[1:-1]
         elif val in ("true", "false"):
@@ -127,11 +164,15 @@ def _mini_parse(text: str) -> dict:
 
 
 def _clean(raw: dict) -> dict:
-    cfg = dict(DEFAULTS)
+    cfg = {k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}
     for key, (kind, lo, hi, _desc) in DOCS.items():
         if key not in raw:
             continue
         val = raw[key]
+        if kind == "list":
+            if isinstance(val, (list, tuple)):
+                cfg[key] = [str(x).strip() for x in val if str(x).strip()]
+            continue
         if kind == "bool":
             if isinstance(val, bool):
                 cfg[key] = val
@@ -175,7 +216,25 @@ def load_safe() -> dict:
 
 
 def get(key: str):
-    return _current.get(key, DEFAULTS[key])
+    val = _current.get(key, DEFAULTS[key])
+    return list(val) if isinstance(val, list) else val
+
+
+def set_values(changes: dict) -> dict:
+    """Update config keys, write config.toml and return the new config."""
+    global _current
+    cfg = load_safe()
+    merged = dict(cfg)
+    merged.update(changes)
+    cleaned = _clean(merged)
+    path = config_path()
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(dump(cleaned))
+    _current = cleaned
+    return cleaned
 
 
 def ensure_file() -> str:

@@ -8,7 +8,7 @@
   serves the TUI in a browser terminal instead.
 - A terminal that understands ANSI/VT100 escape codes and UTF-8 text.
 - CLI binaries are optional: `kubectl`, `cilium`, `vault`, `argocd`,
-  `longhornctl`, `velero`, `ctr`, `etcdctl`, and `helm` (and the CloudNativePG `kubectl cnpg`
+  `longhornctl`, `velero`, `ctr`, `crictl`, `etcdctl`, and `helm` (and the CloudNativePG `kubectl cnpg`
   plugin). The command builders copy commands
   by default; a binary is only needed to check the kubectl context and to run
   commands from the review screen.

@@ -66,6 +66,14 @@ spec:
               level:
                 type: string
                 description: Log level, e.g. debug or info.
+                enum:
+                - trace
+                - debug
+                - info
+                - warn
+                - error
+                - fatal
+                - panic
           sandbox_image:
             type: string
             description: Pause sandbox image used by the CRI plugin, e.g. registry.k8s.io/pause:3.10.
@@ -91,3 +99,16 @@ spec:
           plugins:
             type: object
             description: Per-plugin settings, keyed by containerd plugin ID (free-form).
+          snapshotter:
+            type: string
+            description: Snapshotter used by the CRI plugin for the container filesystem.
+            enum:
+            - overlayfs
+            - native
+            - fuse-overlayfs
+            - btrfs
+            - zfs
+            - devmapper
+          runtime:
+            type: string
+            description: Runtime handler used by the CRI plugin by default, e.g. runc or runc.cncf.io.

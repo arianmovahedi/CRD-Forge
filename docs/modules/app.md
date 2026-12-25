@@ -123,7 +123,7 @@ has four pages in `menu_page`:
   Kubeadm), shown as `("section", idx)` entries.
 - `section` — the kinds in `menu_section`, shown as `("kind", idx)` entries.
 - `cli` — `("tool", key)` entries for `clitools.TOOL_KEYS` (`kubectl`,
-  `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `etcdctl`, `helm`).
+  `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `crictl`, `etcdctl`, `helm`).
 
 `menu_entries()` builds the entries for the current page or search results.
 Search outside a section matches kinds, ecosystem/area labels, Helm, and tool

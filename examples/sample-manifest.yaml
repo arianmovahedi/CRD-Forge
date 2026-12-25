@@ -1,0 +1,100 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sample
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sample-config
+  namespace: sample
+data:
+  GREETING: hello-from-crdforge
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: sample-secret
+  namespace: sample
+type: Opaque
+stringData:
+  API_TOKEN: change-me
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sample-app
+  namespace: sample
+  labels:
+    app: sample-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: sample-app
+  template:
+    metadata:
+      labels:
+        app: sample-app
+    spec:
+      containers:
+      - name: web
+        image: nginxinc/nginx-unprivileged:1.27
+        ports:
+        - containerPort: 8080
+        envFrom:
+        - configMapRef:
+            name: sample-config
+        - secretRef:
+            name: sample-secret
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sample-app
+  namespace: sample
+spec:
+  type: ClusterIP
+  selector:
+    app: sample-app
+  ports:
+  - port: 80
+    targetPort: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sample-app
+  namespace: sample
+spec:
+  rules:
+  - host: sample.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: sample-app
+            port:
+              number: 80
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: sample-job
+  namespace: sample
+spec:
+  schedule: "*/15 * * * *"
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: sample-job
+        spec:
+          restartPolicy: OnFailure
+          containers:
+          - name: job
+            image: busybox:1.36
+            command: ["sh", "-c", "echo hello"]

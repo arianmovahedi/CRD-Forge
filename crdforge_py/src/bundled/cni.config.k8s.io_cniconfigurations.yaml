@@ -42,6 +42,23 @@ spec:
                 type:
                   type: string
                   description: Plugin type, e.g. bridge, host-local, portmap, loopback, tuning.
+                  enum:
+                  - bridge
+                  - host-local
+                  - portmap
+                  - loopback
+                  - tuning
+                  - firewall
+                  - static
+                  - macvlan
+                  - ipvlan
+                  - vlan
+                  - sbr
+                  - bfd
+                  - whereabouts
+                  - cilium-cni
+                  - calico
+                  - flannel
                 bridge:
                   type: string
                   description: Bridge name for the bridge plugin, e.g. cni0.
@@ -76,6 +93,11 @@ spec:
                     type:
                       type: string
                       description: IPAM plugin type, e.g. host-local or whereabouts.
+                      enum:
+                      - host-local
+                      - static
+                      - whereabouts
+                      - dhcp
                     ranges:
                       type: array
                       description: IP ranges to allocate from.

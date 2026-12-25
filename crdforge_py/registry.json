@@ -2518,5 +2518,12 @@
     "api_version": "haproxy.config.k8s.io/v1",
     "blurb": "HAProxy API server load balancer for control-plane nodes",
     "file": "haproxy.config.k8s.io_haproxyconfigurations.yaml"
+  },
+  {
+    "key": "bind9configuration",
+    "label": "Bind9Configuration",
+    "api_version": "bind9.config.k8s.io/v1",
+    "blurb": "BIND 9 DNS server options and zones with DNS records for local clusters",
+    "file": "bind9.config.k8s.io_bind9configurations.yaml"
   }
 ]

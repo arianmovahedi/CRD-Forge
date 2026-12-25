@@ -101,7 +101,7 @@ class FieldKindTests(unittest.TestCase):
 
 class RegistryTests(unittest.TestCase):
     def test_registry_has_bundled_entries(self):
-        self.assertEqual(len(schema.BUNDLED), 360)
+        self.assertEqual(len(schema.BUNDLED), 361)
         keys = [b.key for b in schema.BUNDLED]
         self.assertEqual(len(keys), len(set(keys)))
         files = [b.file for b in schema.BUNDLED]
@@ -118,7 +118,7 @@ class RegistryTests(unittest.TestCase):
         with tarfile.open(os.path.join(here, "bundled.tar.gz"), "r:gz") as tf:
             names = {name for name in tf.getnames() if not name.endswith("/")}
         self.assertEqual(names, {b.file for b in schema.BUNDLED})
-        self.assertEqual(len(names), 360)
+        self.assertEqual(len(names), 361)
 
     def test_sections_cover_every_bundled_kind(self):
         covered = []
@@ -156,6 +156,7 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(schema.section("crio.config.k8s.io/v1"), "Node Configurations")
         self.assertEqual(schema.section("cni.config.k8s.io/v1"), "Node Configurations")
         self.assertEqual(schema.section("nodeconfig.k8s.io/v1"), "Node Configurations")
+        self.assertEqual(schema.section("bind9.config.k8s.io/v1"), "Node Configurations")
 
     def test_kind_and_containerd_schemas_load(self):
         kind = schema.load_crd("kindcluster")
@@ -231,6 +232,7 @@ class RegistryTests(unittest.TestCase):
             "crioconfiguration", "cniconfiguration", "kernelmodules",
             "sysctlparameters", "systemdunit", "chronyconfiguration",
             "etcdconfiguration", "haproxyconfiguration",
+            "bind9configuration",
         })
         for i in node:
             entry = schema.BUNDLED[i]

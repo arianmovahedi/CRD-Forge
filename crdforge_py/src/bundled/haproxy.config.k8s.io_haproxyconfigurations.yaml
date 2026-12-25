@@ -27,6 +27,22 @@ spec:
           frontend_bind:
             type: string
             description: Address and port the API frontend binds to, e.g. 0.0.0.0:6443.
+          frontend_options:
+            type: array
+            description: Extra option directives for the API frontend (option <name>).
+            items:
+              type: string
+              description: Frontend option, e.g. tcp-check, httplog, forwardfor.
+              enum:
+              - tcp-check
+              - httpchk
+              - forwardfor
+              - dontlognull
+              - tcplog
+              - httplog
+              - socket-stats
+              - clitcpka
+              - http-server-close
           backend_name:
             type: string
             description: Name of the API server backend pool.
@@ -47,18 +63,43 @@ spec:
             - roundrobin
             - leastconn
             - source
+            - first
+            - random
+            - hash
+            - uri
           options:
             type: array
-            description: Extra backend options (option directives).
+            description: Extra backend option directives (option <name>). Common values are listed; custom text is allowed.
             items:
               type: string
-              description: Option name, e.g. tcp-check or redispatch.
+              description: Option name, e.g. tcp-check, redispatch, httpchk, srvtcpka.
+          defaults_options:
+            type: array
+            description: Extra option directives for the defaults section.
+            items:
+              type: string
+              description: Defaults option, e.g. dontlognull, redispatch, tcplog.
+              enum:
+              - tcp-check
+              - httpchk
+              - redispatch
+              - forwardfor
+              - dontlognull
+              - log-health-checks
+              - clitcpka
+              - srvtcpka
+              - tcplog
+              - httplog
+              - socket-stats
           stats_bind:
             type: string
-            description: Address and port for the stats page, e.g. 127.0.0.1:9000.
+            description: Address and port for the stats page, e.g. 127.0.0.1:9000 (use localhost to keep stats private).
           stats_uri:
             type: string
             description: URL path for the stats page (default /stats).
+          stats_refresh:
+            type: string
+            description: Auto-refresh interval for the stats page, e.g. 10s.
           timeout_client:
             type: string
             description: Client timeout, e.g. 10m.
@@ -68,6 +109,12 @@ spec:
           timeout_connect:
             type: string
             description: Connect timeout, e.g. 10s.
+          timeout_check:
+            type: string
+            description: Check timeout, e.g. 10s.
           maxconn:
             type: integer
             description: Maximum concurrent connections in the global section.
+          nbthread:
+            type: integer
+            description: Number of HAProxy worker threads (0 = one per CPU).

@@ -20,7 +20,8 @@ overrides the path; this is useful for tests.
 - `_current` — active values after `load()`.
 
 Keys: `indent`, `save_dir`, `helm_dir`, `comments`, `wrap`, `refresh_dir`,
-`web_port`, `kube_context`, `helm_namespace`, `log_tail`. See [`../configuration.md`](../configuration.md).
+`web_port`, `kube_context`, `helm_namespace`, `log_tail`, `server_dry_run`,
+`backup_dir`, `diagram_dir`, `history_size`, `image_mirrors`, `image_pull_images`, `image_namespace`, `image_source_registry`. List keys (`image_mirrors`, `image_pull_images`) are TOML string arrays. See [`../configuration.md`](../configuration.md).
 
 ## Functions
 
@@ -32,13 +33,14 @@ Keys: `indent`, `save_dir`, `helm_dir`, `comments`, `wrap`, `refresh_dir`,
 | `load()` | Reads the file if present, cleans values, stores `_current`, calls `emit.set_format(indent, wrap)`, returns the dict. Raises `ConfigError` on read/parse errors. |
 | `load_safe()` | Calls `load()`. On `ConfigError`, resets defaults and applies them to the emitter. Does not raise. Used by CLI and `App`. |
 | `get(key)` | Returns the active value for a key. Used at runtime by the app, editors, and renderer. |
+| `set_values(changes)` | Merges changes, cleans and writes `config.toml`, updates `_current`, returns the new config. Used by the image puller. |
 | `ensure_file()` | Creates the config folder and writes the default file if it does not exist. Returns the path. |
 | `edit()` | Ensures the file, opens it with `$VISUAL`, `$EDITOR`, or a fallback editor, waits, then runs `load()` to validate. Raises `ConfigError` if the editor fails or validation fails. |
 
 ## TOML writer
 
-`_toml_value` writes booleans as `true`/`false`, ints as decimal, and strings
-as JSON-quoted strings (valid TOML basic strings). `dump` adds a comment above
+`_toml_value` writes booleans as `true`/`false`, ints as decimal, strings
+as JSON-quoted strings (valid TOML basic strings), and lists as TOML arrays. `dump` adds a comment above
 each key and a range note for bounded integers.
 
 ## Integration

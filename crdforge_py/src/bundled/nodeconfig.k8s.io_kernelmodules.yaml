@@ -43,3 +43,9 @@ spec:
             items:
               type: string
               description: Recommended module name.
+          blacklist:
+            type: array
+            description: Modules to block from loading (blacklist <name> lines in modprobe.d).
+            items:
+              type: string
+              description: Module name to blacklist, e.g. floppy.
