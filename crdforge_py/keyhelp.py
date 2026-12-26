@@ -39,6 +39,13 @@ SCREEN_TITLES = {
     "plugins": "Plugins",
     "profiles": "Config profiles",
     "netpol": "NetworkPolicy builder",
+    "changelog": "Local change log",
+    "finalizers": "Finalizer manager",
+    "waitready": "Wait for ready",
+    "stacks": "Saved stacks",
+    "quota": "Namespace quotas",
+    "drift": "Folder drift",
+    "deleteimpact": "Delete impact",
     "keys": "Key bindings",
 }
 
@@ -84,6 +91,11 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("y", "y", "NetworkPolicy builder"),
             ("u", "u", "plugins"),
             ("m", "m", "config profiles"),
+            ("c", "c", "local change log of applies"),
+            ("j", "j", "stuck finalizer manager"),
+            ("Q", "Q", "namespace quota view"),
+            ("a", "a", "saved stacks and bundles"),
+            ("g", "g", "folder drift view"),
             ("f", "f", "toggle full/centered layout"),
             ("q", "q", "quit"),
         ]))
@@ -106,6 +118,7 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("u", "u", "undo"),
             ("U", "U", "redo"),
             ("y", "y", "copy the selected value"),
+            ("Y", "Y", "copy the manifest in other formats (or with secrets masked)"),
             ("p", "p", "paste the copied value"),
             ("i", "i", "import a live object from the cluster"),
             ("c", "c", "toggle documentation comments"),
@@ -149,6 +162,7 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("S", "S", "manifest security scan"),
             ("P", "P", "apply plan preview"),
             ("M", "M", "deployment diagram"),
+            ("Y", "Y", "copy the manifest in other formats (or with secrets masked)"),
             (ESC, "Esc", "back to the editor"),
         ]))
         groups.append(("File path", [
@@ -164,6 +178,7 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
     elif screen == "done":
         groups.append(("Actions", [
             ("A", "A", "apply now (after a dry-run result)"),
+            ("w", "w", "wait for the applied resources to become Ready"),
             ("r", "r", "go back / reload"),
             ("g", "g", "back to the generate screen"),
             (UP, "↑", "scroll output up"),
@@ -257,6 +272,7 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("d", "d", "delete the file (press d twice)"),
             ("v", "v", "saved versions of the selected manifest"),
             ("C", "C", "compare saved manifest with the live object (choose side)"),
+            ("s", "s", "add the selected manifest to a saved stack"),
             ("r", "r", "reload the library"),
             ("f", "f", "toggle full/centered layout"),
             ("q", "q", "back"),
@@ -282,6 +298,7 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("T", "T", "restart marked workloads"),
             ("L", "L", "label marked rows (or current row)"),
             ("d", "d", "delete the selected resource (press d twice)"),
+            ("I", "I", "delete impact check (show what depends on the selected resource)"),
             ("R", "R", "restart the selected workload"),
             ("s", "s", "scale the selected workload"),
             ("p", "p", "port-forward the selected pod or service"),
@@ -430,8 +447,20 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("q", "q", "back"),
             (ESC, "Esc", "back"),
         ]))
-    elif screen in ("ingress", "storage", "rbac"):
+    elif screen in ("ingress", "storage"):
         groups.append(("Actions", [
+            (UP, "↑", "scroll up"),
+            (DOWN, "↓", "scroll down"),
+            (PAGEUP, "PgUp", "page up"),
+            (PAGEDOWN, "PgDn", "page down"),
+            ("r", "r", "refresh data"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"),
+            (ESC, "Esc", "back"),
+        ]))
+    elif screen == "rbac":
+        groups.append(("Actions", [
+            ("i", "i", "kubectl auth can-i check (verb resource [name] [-n ns])"),
             (UP, "↑", "scroll up"),
             (DOWN, "↓", "scroll down"),
             (PAGEUP, "PgUp", "page up"),
@@ -506,6 +535,91 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("r", "r", "reset the form"),
             ("f", "f", "toggle full/centered layout"),
             ("q", "q", "back"), (ESC, "Esc", "back"),
+        ]))
+    elif screen == "changelog":
+        groups.append(("Local change log", [
+            (UP, "↑", "select previous entry"),
+            (DOWN, "↓", "select next entry"),
+            (PAGEUP, "PgUp", "jump up 10 entries"),
+            (PAGEDOWN, "PgDn", "jump down 10 entries"),
+            (ENTER, "Enter", "expand or collapse the selected entry"),
+            ("v", "v", "expand or collapse the selected entry"),
+            ("d", "d", "delete the selected entry (press d twice)"),
+            ("x", "x", "clear the whole log (press x twice)"),
+            ("r", "r", "reload the log"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"),
+            (ESC, "Esc", "back"),
+        ]))
+    elif screen == "finalizers":
+        groups.append(("Finalizer manager", [
+            (UP, "↑", "select previous object"),
+            (DOWN, "↓", "select next object"),
+            ("d", "d", "remove all finalizers from the selected object (press d twice)"),
+            ("k", "k", "change the resource kind"),
+            ("r", "r", "refresh the list"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"),
+            (ESC, "Esc", "back"),
+        ]))
+    elif screen == "waitready":
+        groups.append(("Wait for ready", [
+            ("r", "r", "check the Ready state once"),
+            ("w", "w", "poll until all resources are Ready or the timeout ends"),
+            (UP, "↑", "scroll up"),
+            (DOWN, "↓", "scroll down"),
+            (PAGEUP, "PgUp", "page up"),
+            (PAGEDOWN, "PgDn", "page down"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"),
+            (ESC, "Esc", "back"),
+        ]))
+    elif screen == "stacks":
+        groups.append(("Saved stacks", [
+            (UP, "↑", "select previous stack"),
+            (DOWN, "↓", "select next stack"),
+            (ENTER, "Enter", "expand or collapse the stack"),
+            ("a", "a", "apply the stack manifests in saved order"),
+            ("s", "s", "add a manifest path to the selected stack"),
+            ("n", "n", "create a new stack"),
+            ("x", "x", "remove the last manifest from the stack (press x twice)"),
+            ("d", "d", "delete the selected stack (press d twice)"),
+            ("r", "r", "reload the stacks"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"),
+            (ESC, "Esc", "back"),
+        ]))
+    elif screen == "quota":
+        groups.append(("Namespace quotas", [
+            (UP, "↑", "select previous quota"),
+            (DOWN, "↓", "select next quota"),
+            ("n", "n", "cycle namespace filter"),
+            ("r", "r", "refresh quotas"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"),
+            (ESC, "Esc", "back"),
+        ]))
+    elif screen == "drift":
+        groups.append(("Folder drift", [
+            (UP, "↑", "select previous manifest"),
+            (DOWN, "↓", "select next manifest"),
+            (ENTER, "Enter", "view the diff for the selected manifest"),
+            ("v", "v", "view the diff for the selected manifest"),
+            ("r", "r", "rescan the folder"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"),
+            (ESC, "Esc", "back"),
+        ]))
+    elif screen == "deleteimpact":
+        groups.append(("Delete impact", [
+            (UP, "↑", "scroll up"),
+            (DOWN, "↓", "scroll down"),
+            (PAGEUP, "PgUp", "scroll up 10 lines"),
+            (PAGEDOWN, "PgDn", "scroll down 10 lines"),
+            ("r", "r", "run the impact check again"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back to the resource list"),
+            (ESC, "Esc", "back to the resource list"),
         ]))
     elif screen == "keys":
         groups.append(("Key help", [

@@ -11,9 +11,10 @@ import unittest
 from unittest import mock
 
 from crdforge_py import (app as appmod, backup, clitools, cluster, config,
-                         diagram, helm as helmmod, history, imagepull, keyhelp,
-                         lint as lintmod, manifestlib, nodeconfig,
-                         render, schema, secret, security, validate)
+                         copyformats, diagram, doctor, drift, helm as helmmod,
+                         history, imagepull, impact, keyhelp,
+                         lint as lintmod, manifestlib, nodeconfig, quota, redact,
+                         render, schema, secret, security, stacks, validate)
 from crdforge_py import kubectl as k
 from crdforge_py.keys import BACKSPACE, DOWN, ENTER, ESC, F1, TAB, UP
 from tests.base import BaseCase
@@ -1290,14 +1291,15 @@ class RootMenuGroupTests(BaseCase):
         self.assertEqual(a.menu_entries(), [
             ("cluster",), ("resources",), ("events",), ("logs",),
             ("security",), ("nodes",), ("ingress",), ("storage",), ("rbac",),
-            ("netpol",)])
+            ("netpol",), ("finalizers",), ("quota",)])
         a.on_key(ESC)
         self.assertEqual(a.menu_page, "root")
         self.assertEqual(a.menu_sel, 1)
         a.menu_sel = 2
         a.on_key(ENTER)
         self.assertEqual(a.menu_entries(), [
-            ("area", "cli"), ("contexts",), ("history",), ("imagepull",)])
+            ("area", "cli"), ("contexts",), ("history",), ("changelog",),
+            ("imagepull",), ("stacks",), ("drift",)])
         a.on_key(ESC)
         a.menu_sel = 3
         a.on_key(ENTER)
@@ -2668,3 +2670,973 @@ if __name__ == "__main__":
 
 
 
+
+
+class SecretGuidanceTests(BaseCase):
+    def test_secret_types_catalog_and_field_hints(self):
+        self.assertIn("kubernetes.io/tls", secret.type_options())
+        self.assertIn("kubernetes.io/dockerconfigjson", secret.type_options())
+        self.assertEqual(secret.type_keys("kubernetes.io/tls"), ["tls.crt", "tls.key"])
+        info = secret.type_info("kubernetes.io/dockerconfigjson")
+        self.assertIn(".dockerconfigjson", info["required"])
+        self.assertIn("registry", secret.key_help("kubernetes.io/dockerconfigjson", ".dockerconfigjson").lower())
+        self.assertIn("tls.crt", secret.type_hint("kubernetes.io/tls"))
+        self.assertIn("kubernetes.io/tls", secret.field_hint(["spec", "tls", 0, "secretName"]))
+        self.assertIn("dockerconfigjson", secret.field_hint(["spec", "imagePullSecrets", 0]))
+        self.assertIn("Opaque", secret.field_hint(["spec", "backupTarget", "credentialSecret"]))
+        self.assertIsNone(secret.field_hint(["spec", "replicas"]))
+        self.assertIn("Custom Secret type", secret.type_info("my.company/secret")["description"])
+
+    def test_secret_type_picker_updates_keys(self):
+        from crdforge_py import editors as editorsmod
+        render.init_colors()
+        a = self.new_app()
+        a.select_crd("secret")
+        a.expanded = {"", "metadata", "data", "stringData"}
+        a.rebuild_rows()
+        a.tree_sel = self.row_index(a, ["type"])
+        a.on_key(ENTER)
+        m = a.modal
+        self.assertIsInstance(m, editorsmod.EnumModal)
+        self.assertIn("kubernetes.io/tls", m.values)
+        self.assertIn("Opaque", m.values)
+        self.assertTrue(any("tls.crt" in d for d in m.details))
+        m.selected = m.values.index("kubernetes.io/tls")
+        render.init_colors()
+        s = StubScreen(44, 150)
+        render.draw(s, a)
+        self.assertIn("TLS certificate", s.text())
+        a.on_key(ENTER)
+        self.assertIsNone(a.modal)
+        self.assertEqual(a.values["data"]["tls.crt"], "")
+        self.assertIn("tls.key", a.values["stringData"])
+        cert = base64.b64encode(b"cert").decode()
+        a.set_value(["data", "tls.crt"], cert)
+        a.set_value(["type"], "kubernetes.io/dockerconfigjson")
+        # empty old keys go away, user data stays, new type keys appear
+        self.assertEqual(a.values["data"]["tls.crt"], cert)
+        self.assertNotIn("tls.key", a.values["data"])
+        self.assertNotIn("tls.key", a.values["stringData"])
+        self.assertIn(".dockerconfigjson", a.values["data"])
+        self.assertIn(".dockerconfigjson", a.values["stringData"])
+
+    def test_secret_map_suggestions_follow_type(self):
+        a = self.new_app()
+        a.select_crd("secret")
+        a.set_value(["type"], "kubernetes.io/tls")
+        a.set_value(["data"], {"custom": "eA=="})
+        a.open_editor_for(["data"])
+        m = a.modal
+        self.assertEqual(getattr(m, "secret_map", None), "data")
+        self.assertTrue(any("tls.crt" in d for d in m.desc))
+        a.on_key("a")
+        self.assertIn("tls.crt", m.suggestions)
+        self.assertIn("ca.crt", m.suggestions)
+        self.assertNotIn("custom", m.suggestions)
+        m.sug_sel = m.suggestions.index("tls.crt")
+        a.on_key(TAB)
+        self.assertEqual(m.input, "tls.crt")
+        # change type: suggestions reflect the new type
+        a.on_key(ESC)
+        a.on_key(ESC)
+        a.set_value(["type"], "kubernetes.io/ssh-auth")
+        a.open_editor_for(["stringData"])
+        m2 = a.modal
+        # the new type's required key is already present in the map
+        self.assertIn("ssh-privatekey", [k for k, _ in m2.items])
+        self.assertNotIn("tls.crt", [k for k, _ in m2.items])
+        a.on_key("a")
+        self.assertIn("ssh-publickey", m2.suggestions)
+        self.assertNotIn("ssh-privatekey", m2.suggestions)
+        self.assertTrue(any("SSH private key" in d for d in m2.desc))
+        a.on_key(ESC)
+        a.on_key(ESC)
+
+    def test_crd_secret_field_hint_and_secret_header(self):
+        render.init_colors()
+        a = self.new_app()
+        a.select_crd("ingress")
+        a.open_editor_for(["spec", "tls", 0, "secretName"])
+        self.assertIsNotNone(a.modal)
+        self.assertTrue(any("kubernetes.io/tls" in d for d in a.modal.desc))
+        a.modal = None
+        a.select_crd("secret")
+        a.set_value(["type"], "kubernetes.io/tls")
+        s = StubScreen(40, 160)
+        render.draw(s, a)
+        out = s.text()
+        self.assertIn("secret type: kubernetes.io/tls", out)
+        self.assertIn("tls.crt", out)
+
+
+class ApplyOpsTests(BaseCase):
+    def test_explain_failure_patterns(self):
+        from crdforge_py import applyops
+        find = lambda text: applyops.explain_failure(text)[0]["id"]
+        f = applyops.explain_failure(
+            'Error from server: admission webhook "validate.example.io" denied the request: spec.replicas too large')
+        self.assertEqual(f[0]["id"], "webhook")
+        self.assertIn("validate.example.io", f[0]["detail"])
+        self.assertEqual(find('Error from server (Forbidden): deployments.apps "web" is forbidden: User "bob" cannot patch'), "forbidden")
+        self.assertEqual(find('Error from server (NotFound): namespaces "prod" not found'), "namespace")
+        self.assertEqual(find('no matches for kind "Foo" in version "example.io/v1"'), "no-kind")
+        self.assertEqual(find("Error: another operation (install/upgrade/rollback) is in progress"), "helmlock")
+        self.assertEqual(find("Unable to connect to the server: dial tcp 10.0.0.1:6443: connect: connection refused"), "connection")
+        self.assertEqual(find("exceeded quota: team-quota, requested: pods=1, used: pods=10, limited: pods=10"), "quota")
+        self.assertEqual(find("Error from server: field is immutable"), "immutable")
+        self.assertEqual(find("Error from server: unknown field \"foo\""), "unknown-field")
+        self.assertEqual(applyops.explain_failure("something odd happened")[0]["title"], "The command failed")
+        text = applyops.with_explanation("Error from server (Forbidden): cannot get secrets", "Why it failed")
+        self.assertIn("Access denied by RBAC", text)
+        self.assertIn("Next step:", text)
+
+    def test_apply_failure_and_dry_run_explain(self):
+        render.init_colors()
+        a = self.new_app()
+        a.config["save_dir"] = self.tmp
+        manifest = self.write("cm.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n")
+        a.open_library()
+        err = 'Error from server: admission webhook "policy.example.io" denied the request: labels are required'
+        with mock.patch.object(cluster, "dry_run_manifest", return_value=cluster.RunResult(True, "ok")), \
+                mock.patch.object(cluster, "apply_manifest", return_value=cluster.RunResult(False, "", err)):
+            a.on_key("A")
+            a.on_key("A")
+        self.assertEqual(a.done_result["action"], "apply")
+        self.assertFalse(a.done_result["ok"])
+        self.assertIn("Apply failed", a.done_result["title"])
+        self.assertIn("Admission webhook rejected the change", a.done_result["output"])
+        self.assertIn("policy.example.io", a.done_result["output"])
+        s = StubScreen(40, 140)
+        render.draw(s, a)
+        self.assertIn("Admission webhook rejected", s.text())
+        a.open_library()
+        with mock.patch.object(cluster, "dry_run_manifest",
+                               return_value=cluster.RunResult(False, "", "Error from server (Forbidden): cannot patch configmaps")):
+            a.on_key("A")
+        self.assertIn("Why the dry-run failed", a.done_result["output"])
+        self.assertIn("Access denied by RBAC", a.done_result["output"])
+        self.assertIn("Why the dry-run failed", a.done_result["output"])
+
+    def test_status_polling_and_wait_loop(self):
+        from crdforge_py import applyops
+        ready = {"metadata": {"name": "x"}, "status": {"conditions": [
+            {"type": "Ready", "status": "True", "reason": "Synced", "message": "ok"}]}}
+        st = applyops.ready_state(ready)
+        self.assertEqual(st["state"], "ready")
+        self.assertEqual(st["reason"], "Synced")
+        pending = {"status": {"conditions": [
+            {"type": "Ready", "status": "False", "reason": "Progressing", "message": "waiting"}]}}
+        self.assertEqual(applyops.ready_state(pending)["state"], "pending")
+        self.assertEqual(applyops.ready_state({"status": {"phase": "Running"}})["state"], "ready")
+        self.assertEqual(applyops.ready_state({"metadata": {"deletionTimestamp": "x"}})["state"], "deleting")
+        self.assertEqual(applyops.ready_state({})["state"], "ready")
+        refs = applyops.parse_resources_text(
+            "apiVersion: longhorn.io/v1beta2\nkind: Volume\nmetadata:\n  name: v1\n  namespace: storage\n")
+        self.assertEqual(refs[0]["resource"], "volumes.longhorn.io")
+        self.assertEqual(applyops.ref_label(refs[0]), "Volume/v1 -n storage")
+        seq = [
+            cluster.RunResult(True, "status:\n  conditions:\n  - type: Ready\n    status: 'False'\n    reason: Progressing\n"),
+            cluster.RunResult(True, "status:\n  conditions:\n  - type: Ready\n    status: 'True'\n    reason: Synced\n"),
+        ]
+        clock = {"t": 0.0}
+
+        def fake_sleep(dt):
+            clock["t"] += dt
+
+        with mock.patch.object(cluster, "get_object", side_effect=seq) as go:
+            res = cluster.wait_ready(None, refs, timeout=5, interval=1.0,
+                                     sleep=fake_sleep, clock=lambda: clock["t"])
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["checks"], 2)
+        self.assertFalse(res["timed_out"])
+        self.assertEqual(go.call_args[0][1], "volumes.longhorn.io")
+        clock = {"t": 0.0}
+        with mock.patch.object(cluster, "get_object",
+                               return_value=cluster.RunResult(True, "status:\n  conditions:\n  - type: Ready\n    status: 'False'\n")):
+            res2 = cluster.wait_ready(None, refs, timeout=2, interval=1.0,
+                                      sleep=lambda dt: clock.__setitem__("t", clock["t"] + dt),
+                                      clock=lambda: clock["t"])
+        self.assertFalse(res2["ok"])
+        self.assertTrue(res2["timed_out"])
+        self.assertGreaterEqual(res2["checks"], 2)
+
+    def test_wait_screen_from_apply_done(self):
+        render.init_colors()
+        a = self.new_app()
+        manifest = self.write("cm.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n")
+        a.done_result = {"title": "✓ Applied to ctx", "path": manifest,
+                         "output": "ok", "ok": True, "action": "apply"}
+        a.done_back = appmod.SCREEN_LIBRARY
+        a.screen = appmod.SCREEN_DONE
+        snap = {"ok": False, "results": [
+            {"label": "ConfigMap/cm", "state": "pending", "reason": "Progressing",
+             "message": "waiting for sync",
+             "conditions": [{"type": "Ready", "status": "False", "reason": "Progressing", "message": "waiting"}]}]}
+        with mock.patch.object(cluster, "check_ready", return_value=dict(snap)) as cr:
+            a.on_key("w")
+        self.assertEqual(a.screen, appmod.SCREEN_WAITREADY)
+        cr.assert_called_once()
+        s = StubScreen(40, 140)
+        render.draw(s, a)
+        out = s.text()
+        self.assertIn("Wait for ready", out)
+        self.assertIn("ConfigMap/cm", out)
+        self.assertIn("Progressing", out)
+        ready = {"ok": True, "results": [
+            {"label": "ConfigMap/cm", "state": "ready", "reason": "Synced", "conditions": []}],
+            "timed_out": False, "checks": 2, "elapsed": 1.0}
+        with mock.patch.object(cluster, "wait_ready", return_value=ready) as wr:
+            a.on_key("w")
+        wr.assert_called_once()
+        self.assertEqual(a.wait_state["status"], "ready")
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_DONE)
+
+
+class ChangeLogTests(BaseCase):
+    def test_store_limits_remove_and_clear(self):
+        from crdforge_py import changelog
+        self.assertEqual(changelog.load(), [])
+        self.assertTrue(changelog.changelog_path().endswith(".changelog.json"))
+        changelog.add({"context": "ctx-a", "action": "apply", "resources": ["ConfigMap/x"],
+                       "ok": True, "summary": "configured"})
+        changelog.add({"context": "ctx-b", "action": "apply", "resources": ["Secret/y"],
+                       "ok": False, "summary": "denied"}, limit=1)
+        items = changelog.load()
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["context"], "ctx-b")
+        self.assertFalse(items[0]["ok"])
+        changelog.add({"context": "ctx-c", "action": "apply", "resources": ["Pod/z"], "ok": True})
+        changelog.remove(0)
+        self.assertEqual(changelog.load()[0]["context"], "ctx-b")
+        changelog.clear()
+        self.assertEqual(changelog.load(), [])
+
+    def test_app_apply_and_helm_recorded(self):
+        from crdforge_py import changelog
+        render.init_colors()
+        a = self.new_app()
+        a.config["save_dir"] = self.tmp
+        manifest = self.write("cm.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n  namespace: prod\n")
+        a.open_library()
+        with mock.patch.object(cluster, "dry_run_manifest", return_value=cluster.RunResult(True, "ok")), \
+                mock.patch.object(cluster, "apply_manifest",
+                                  return_value=cluster.RunResult(True, "configmap/cm configured")):
+            a.on_key("A")
+            a.on_key("A")
+        items = changelog.load()
+        self.assertEqual(items[0]["resources"], ["ConfigMap/cm -n prod"])
+        self.assertTrue(items[0]["ok"])
+        self.assertEqual(items[0]["action"], "apply")
+        self.assertIn("configmap/cm configured", items[0]["output"])
+        # Helm apply also records with the release name
+        a.helm_dir = os.path.join(self.tmp, "chart")
+        a.helm_release_text = "Name: web\nNamespace: prod\n"
+        a.sync_helm_release()
+        a.screen = appmod.SCREEN_HELM
+        a.helm_mode = True
+        with mock.patch.object(cluster, "helm_apply",
+                               return_value=cluster.RunResult(True, "release web upgraded")):
+            a.apply_helm(confirm=True)
+        items = changelog.load()
+        self.assertEqual(items[0]["action"], "helm-apply")
+        self.assertEqual(items[0]["resources"], ["helm:web -n prod"])
+        self.assertTrue(items[0]["ok"])
+        # screen rows, expand, delete and clear
+        a.open_changelog()
+        self.assertEqual(a.screen, appmod.SCREEN_CHANGELOG)
+        s = StubScreen(40, 150)
+        render.draw(s, a)
+        out = s.text()
+        self.assertIn("Local change log", out)
+        self.assertIn("helm-apply", out)
+        self.assertIn("OK", out)
+        a.on_key(ENTER)
+        self.assertIn(0, a.changelog_state["expanded"])
+        a.on_key("d")
+        a.on_key("d")
+        self.assertEqual(len(changelog.load()), 1)
+        a.on_key("x")
+        a.on_key("x")
+        self.assertEqual(changelog.load(), [])
+        self.assertIn("change log cleared", a.message)
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_MENU)
+
+    def test_menu_shortcut_and_keyhelp(self):
+        a = self.new_app()
+        a.on_key("c")
+        self.assertEqual(a.screen, appmod.SCREEN_CHANGELOG)
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_MENU)
+        rows = keyhelp.flatten("changelog", False, False, True)
+        self.assertTrue(any(r.get("header") == "Local change log" for r in rows))
+        menu_rows = keyhelp.flatten("menu", False, False, True)
+        keys = [r.get("key") for r in menu_rows if "key" in r]
+        self.assertIn("c", keys)
+        self.assertIn("j", keys)
+
+
+class RbacCanITests(BaseCase):
+    def test_parse_and_command(self):
+        req = cluster.parse_cani_request("create deployments.apps web -n prod --as alice")
+        self.assertEqual(req, {"verb": "create", "resource": "deployments.apps",
+                               "name": "web", "namespace": "prod", "subresource": None,
+                               "as_user": "alice", "as_group": None})
+        req2 = cluster.parse_cani_request("get pods/log --subresource=log --as-group ops")
+        self.assertEqual(req2["resource"], "pods/log")
+        self.assertEqual(req2["subresource"], "log")
+        self.assertEqual(req2["as_group"], "ops")
+        with self.assertRaises(ValueError):
+            cluster.parse_cani_request("pods")
+        with self.assertRaises(ValueError):
+            cluster.parse_cani_request("get pods --bogus")
+        with mock.patch.object(cluster, "run", return_value=cluster.RunResult(True, "yes\n")) as run:
+            res = cluster.can_i("prod-ctx", req)
+        args = run.call_args[0][0]
+        self.assertEqual(args[:7], ["auth", "can-i", "create", "deployments.apps", "web", "-n", "prod"])
+        self.assertIn("--as", args)
+        self.assertEqual(args[-2:], ["--context", "prod-ctx"])
+        self.assertTrue(cluster.can_i_allowed(res))
+        self.assertFalse(cluster.can_i_allowed(cluster.RunResult(True, "no - no RBAC policy matched\n")))
+        self.assertIsNone(cluster.can_i_allowed(cluster.RunResult(False, "", "error: You must be logged in")))
+
+    def test_rbac_can_i_prompt_and_result(self):
+        render.init_colors()
+        a = self.new_app()
+        overview = {"bindings": [], "roles": [], "findings": [],
+                    "summary": {"bindings": 0, "cluster_admin": 0, "wildcards": 0},
+                    "error": None}
+        with mock.patch.object(cluster, "rbac_overview", return_value=overview):
+            a.open_rbac()
+        a.on_key("i")
+        self.assertTrue(getattr(a.modal, "cani_prompt", False))
+        a.modal.input = "get secrets -n prod"
+        with mock.patch.object(cluster, "can_i", return_value=cluster.RunResult(True, "yes\n")) as ci:
+            a.on_key(ENTER)
+        ci.assert_called_once()
+        self.assertEqual(ci.call_args[0][1]["verb"], "get")
+        self.assertEqual(ci.call_args[0][1]["namespace"], "prod")
+        self.assertEqual(a.screen, appmod.SCREEN_DONE)
+        self.assertIn("Allowed", a.done_result["title"])
+        self.assertTrue(a.done_result["ok"])
+        s = StubScreen(40, 140)
+        render.draw(s, a)
+        self.assertIn("get secrets", s.text())
+        self.assertIn("Allowed", s.text())
+        a.on_key("r")
+        self.assertEqual(a.screen, appmod.SCREEN_RBAC)
+        # bad input keeps the modal open with an error
+        a.on_key("i")
+        a.modal.input = "bad"
+        a.on_key(ENTER)
+        self.assertIsNotNone(a.modal)
+        self.assertIn("verb resource", a.modal.error)
+        a.modal.input = "delete pods app-1 -n prod"
+        with mock.patch.object(cluster, "can_i",
+                               return_value=cluster.RunResult(True, "no - no RBAC policy matched\n")):
+            a.on_key(ENTER)
+        self.assertIn("Not allowed", a.done_result["title"])
+        self.assertFalse(a.done_result["ok"])
+        rows = keyhelp.flatten("rbac", False, False, True)
+        self.assertTrue(any(r.get("key") == "i" for r in rows))
+
+
+class FinalizerManagerTests(BaseCase):
+    def test_list_and_remove_patch(self):
+        data = {"items": [
+            {"kind": "Volume", "metadata": {"name": "ok", "namespace": "storage", "finalizers": ["longhorn.io"]}},
+            {"kind": "Volume", "metadata": {"name": "stuck", "namespace": "storage",
+                                            "finalizers": ["a", "b"],
+                                            "deletionTimestamp": "2026-01-01T00:00:00Z"}},
+            {"kind": "Volume", "metadata": {"name": "plain", "namespace": "storage"}},
+        ]}
+        with mock.patch.object(cluster, "_json", return_value=(data, cluster.RunResult(True))):
+            res = cluster.list_finalizers(None, "volumes.longhorn.io")
+        self.assertIsNone(res["error"])
+        self.assertEqual([r["name"] for r in res["rows"]], ["stuck", "ok"])
+        self.assertTrue(res["rows"][0]["deleting"])
+        self.assertEqual(res["rows"][0]["finalizers"], ["a", "b"])
+        with mock.patch.object(cluster, "run", return_value=cluster.RunResult(True, "patched")) as run:
+            cluster.remove_finalizers(None, "volumes.longhorn.io", "stuck", "storage", [])
+        args = run.call_args[0][0]
+        self.assertEqual(args[:5], ["patch", "volumes.longhorn.io", "stuck", "-n", "storage"])
+        body = json.loads(args[args.index("-p") + 1])
+        self.assertIsNone(body["metadata"]["finalizers"])
+        self.assertIn("--type=merge", args)
+
+    def test_finalizers_screen_flow(self):
+        render.init_colors()
+        a = self.new_app()
+        rows = [{"kind": "Volume", "name": "stuck", "namespace": "storage",
+                 "finalizers": ["longhorn.io/a", "longhorn.io/b"],
+                 "deleting": True, "deleted_at": "x"}]
+        a.on_key("j")
+        self.assertEqual(a.screen, appmod.SCREEN_FINALIZERS)
+        self.assertTrue(getattr(a.modal, "finalizer_kind_prompt", False))
+        with mock.patch.object(cluster, "list_finalizers",
+                               return_value={"rows": rows, "error": None,
+                                             "kind": "volumes.longhorn.io"}) as lf:
+            a.modal.input = "volumes.longhorn.io"
+            a.on_key(ENTER)
+        lf.assert_called_once_with(None, "volumes.longhorn.io")
+        self.assertIsNone(a.modal)
+        s = StubScreen(40, 150)
+        render.draw(s, a)
+        out = s.text()
+        self.assertIn("Finalizer manager", out)
+        self.assertIn("TERMINATING", out)
+        self.assertIn("longhorn.io/a", out)
+        with mock.patch.object(cluster, "remove_finalizers",
+                               return_value=cluster.RunResult(True, "patched")) as rf, \
+                mock.patch.object(cluster, "list_finalizers",
+                                  return_value={"rows": [], "error": None,
+                                                "kind": "volumes.longhorn.io"}):
+            a.on_key("d")
+            rf.assert_not_called()
+            self.assertIn("press d again", a.message)
+            a.on_key("d")
+        rf.assert_called_once_with(None, "volumes.longhorn.io", "stuck", "storage", [])
+        self.assertEqual(a.finalizers_state["rows"], [])
+        self.assertIn("removed finalizers", a.finalizers_state["result"])
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_MENU)
+
+
+class FeatureDocsTests(unittest.TestCase):
+    def test_docpages_cover_new_features(self):
+        from crdforge_py import docdata
+        pages = {p["id"]: p for p in docdata.PAGES}
+        for pid in ("secret-types", "apply-failures", "screen-changelog",
+                    "screen-finalizers", "screen-waitready", "screen-rbac-can-i"):
+            self.assertIn(pid, pages)
+        self.assertIn("secret type", pages["secret-types"]["body"].lower())
+        self.assertIn("tls.crt", pages["secret-types"]["body"])
+        self.assertIn("Admission webhook", pages["apply-failures"]["body"])
+        self.assertIn("kubectl auth can-i", pages["screen-rbac-can-i"]["body"])
+        self.assertIn("wait_timeout", pages["screen-waitready"]["body"])
+        self.assertIn("metadata.finalizers", pages["screen-finalizers"]["body"])
+        self.assertIn(".changelog.json", pages["screen-changelog"]["body"])
+        cfg = pages["config-overview"]["body"]
+        self.assertIn("changelog_size", cfg)
+        self.assertIn("wait_timeout", cfg)
+        self.assertIn("w", pages["screen-done"]["body"])
+
+    def test_markdown_docs_cover_new_features(self):
+        base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(base, "docs", "features.md"), encoding="utf-8") as fh:
+            features = fh.read()
+        for term in ("Why it failed", "Wait for ready", "Local change log",
+                     "RBAC can-i", "Stuck finalizer manager",
+                     "Secrets helper and Secret types"):
+            self.assertIn(term, features)
+        with open(os.path.join(base, "docs", "configuration.md"), encoding="utf-8") as fh:
+            cfg = fh.read()
+        self.assertIn("changelog_size", cfg)
+        self.assertIn("wait_timeout", cfg)
+        with open(os.path.join(base, "docs", "usage.md"), encoding="utf-8") as fh:
+            usage = fh.read()
+        self.assertIn("local change log", usage.lower())
+        self.assertIn("finalizer", usage.lower())
+        for name in ("applyops.md", "changelog.md"):
+            self.assertTrue(os.path.isfile(os.path.join(base, "docs", "modules", name)))
+        with open(os.path.join(base, "docs", "modules", "README.md"), encoding="utf-8") as fh:
+            mods = fh.read()
+        self.assertIn("applyops.py", mods)
+        self.assertIn("changelog.py", mods)
+
+
+class RedactCopyFormatTests(BaseCase):
+    def test_redact_documents_and_text(self):
+        doc = {"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+               "metadata": {"name": "s"},
+               "data": {"user": "YWxpY2U=", "empty": ""},
+               "stringData": {"password": "plain"}}
+        out = redact.redact_document(doc)
+        self.assertEqual(out["data"]["user"], redact.MASK)
+        self.assertEqual(out["data"]["empty"], "")
+        self.assertEqual(out["stringData"]["password"], redact.MASK)
+        self.assertEqual(out["type"], "Opaque")
+        # original is not changed
+        self.assertEqual(doc["data"]["user"], "YWxpY2U=")
+        cm = {"kind": "ConfigMap", "data": {"a": "b"}}
+        self.assertEqual(redact.redact_document(cm)["data"]["a"], "b")
+        text = ("apiVersion: v1\nkind: Secret\nmetadata:\n  name: s\n"
+                "data:\n  token: c2VjcmV0\n---\napiVersion: v1\nkind: ConfigMap\n"
+                "metadata:\n  name: cm\ndata:\n  a: b\n")
+        masked = redact.redact_text(text)
+        self.assertIn(redact.MASK, masked)
+        self.assertNotIn("c2VjcmV0", masked)
+        self.assertIn("a: b", masked)
+        with self.assertRaises(ValueError):
+            redact.redact_text("kind: [oops")
+
+    def test_copy_formats_builders(self):
+        docs = [{"apiVersion": "v1", "kind": "ConfigMap",
+                 "metadata": {"name": "cm", "namespace": "prod"},
+                 "data": {"a": "b"}}]
+        self.assertIn("kind: ConfigMap", copyformats.build("yaml", docs))
+        kube = copyformats.build("kubectl", docs, context="prod-ctx")
+        self.assertIn("kubectl --context prod-ctx apply -f - <<'EOF'", kube)
+        self.assertTrue(kube.rstrip().endswith("EOF"))
+        kust = copyformats.build("kustomize", docs, path="/tmp/app.yaml")
+        self.assertIn("kind: Kustomization", kust)
+        self.assertIn("- app.yaml", kust)
+        self.assertIn("namespace: prod", kust)
+        argo = copyformats.build("argocd", docs, path="/tmp/app.yaml")
+        self.assertIn("kind: Application", argo)
+        self.assertIn("cm-app", argo)
+        self.assertIn("namespace: prod", argo)
+        self.assertIn("REPLACE_ME", argo)
+        secret = [{"kind": "Secret", "metadata": {"name": "s"},
+                   "data": {"password": "cGxhaW4="}}]
+        masked = copyformats.build("redacted", secret)
+        self.assertIn(redact.MASK, masked)
+        self.assertNotIn("cGxhaW4=", masked)
+        with self.assertRaises(ValueError):
+            copyformats.build("nope", docs)
+
+    def test_browser_copy_format_modal_masks_secret(self):
+        render.init_colors()
+        a = self.new_app()
+        a.select_crd("secret")
+        a.values = {"metadata": {"name": "s"}, "type": "Opaque",
+                    "data": {"password": "c2VjcmV0"}}
+        a.on_key("Y")
+        self.assertIsNotNone(a.modal)
+        self.assertTrue(getattr(a.modal, "copy_format", False))
+        a.on_key(DOWN)  # redacted format is second
+        self.assertEqual(a.modal.selected, 1)
+        with mock.patch("crdforge_py.kubectl.copy_to_clipboard",
+                        return_value=(True, None)) as clip:
+            a.on_key(ENTER)
+        self.assertIsNone(a.modal)
+        copied = clip.call_args[0][0]
+        self.assertIn(redact.MASK, copied)
+        self.assertNotIn("c2VjcmV0", copied)
+        self.assertIn("masked", a.message)
+
+    def test_generate_copy_modal_handles_arrows_and_enter(self):
+        a = self.new_app()
+        a.select_crd("configmap")
+        a.values = {"metadata": {"name": "cm"}, "data": {"a": "b"}}
+        a.open_generate()
+        a.on_key("Y")
+        self.assertIsNotNone(a.modal)
+        self.assertTrue(getattr(a.modal, "copy_format", False))
+        a.on_key(DOWN)
+        a.on_key(UP)
+        self.assertEqual(a.modal.selected, 0)
+        with mock.patch("crdforge_py.kubectl.copy_to_clipboard",
+                        return_value=(True, None)) as clip:
+            a.on_key(ENTER)
+        self.assertIsNone(a.modal)
+        self.assertEqual(a.screen, appmod.SCREEN_GENERATE)
+        self.assertIn("kind: ConfigMap", clip.call_args[0][0])
+
+
+class StacksTests(BaseCase):
+    def test_stack_store_crud_and_missing(self):
+        a = self.write("a.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n")
+        b = self.write("b.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: b\n")
+        self.assertEqual(stacks.load(), [])
+        self.assertTrue(stacks.stacks_path().endswith(".stacks.json"))
+        ok, err = stacks.create("web")
+        self.assertTrue(ok)
+        self.assertFalse(stacks.create("web")[0])
+        ok, err = stacks.add_path("web", a)
+        self.assertTrue(ok)
+        self.assertFalse(stacks.add_path("web", a)[0])
+        stacks.add_path("web", b)
+        self.assertEqual([os.path.basename(p) for p in stacks.get("web")["paths"]],
+                         ["a.yaml", "b.yaml"])
+        self.assertEqual(stacks.missing(stacks.get("web")), [])
+        stacks.add_path("missing", os.path.join(self.tmp, "nope.yaml"))
+        self.assertEqual(len(stacks.missing(stacks.get("missing"))), 1)
+        self.assertTrue(stacks.remove_path("web", a)[0])
+        self.assertTrue(stacks.delete("web")[0])
+        self.assertIsNone(stacks.get("web"))
+
+    def test_library_add_to_stack_and_apply_in_order(self):
+        a_path = self.write("a.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n")
+        b_path = self.write("b.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: b\n")
+        config.set_values({"save_dir": self.tmp})
+        a = self.new_app()
+        a.open_library()
+        # pick a.yaml (library order is newest first; find it by name)
+        idx = next(i for i, r in enumerate(a.library_state["files"])
+                   if r["name"] == "a.yaml")
+        a.library_state["sel"] = idx
+        a.on_key("s")
+        self.assertTrue(getattr(a.modal, "stack_prompt", False))
+        a.modal.input = "web"
+        a.on_key(ENTER)
+        self.assertIsNone(a.modal)
+        self.assertEqual(stacks.get("web")["paths"], [os.path.abspath(a_path)])
+        # add b directly and apply the stack
+        stacks.add_path("web", b_path)
+        a.open_stacks()
+        self.assertEqual(a.screen, appmod.SCREEN_STACKS)
+        sys_paths = a.stacks_state["stacks"][0]["paths"]
+        self.assertEqual(sys_paths, [os.path.abspath(a_path), os.path.abspath(b_path)])
+        with mock.patch.object(cluster, "dry_run_manifest",
+                               return_value=cluster.RunResult(True, "ok")) as dry, \
+                mock.patch.object(cluster, "apply_manifest",
+                                  return_value=cluster.RunResult(True, "configured")) as apply:
+            a.on_key("a")
+        self.assertEqual(a.screen, appmod.SCREEN_DONE)
+        self.assertTrue(a.done_result["ok"])
+        self.assertIn("Applied stack", a.done_result["title"])
+        self.assertEqual([c.args[1] for c in dry.call_args_list],
+                         [os.path.abspath(a_path), os.path.abspath(b_path)])
+        self.assertEqual([c.args[1] for c in apply.call_args_list],
+                         [os.path.abspath(a_path), os.path.abspath(b_path)])
+        self.assertEqual(len(__import__("crdforge_py.changelog", fromlist=["load"]).load()), 2)
+        s = StubScreen(40, 120)
+        a.on_key("r")
+        self.assertEqual(a.screen, appmod.SCREEN_STACKS)
+        a.on_key(ENTER)
+        render.draw(s, a)
+        self.assertIn("Saved stacks", s.text())
+        self.assertIn("a.yaml", s.text())
+
+    def test_stack_dry_run_failure_stops_apply_and_missing_file(self):
+        path = self.write("cm.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n")
+        stacks.create("web", [path])
+        a = self.new_app()
+        a.open_stacks()
+        with mock.patch.object(cluster, "dry_run_manifest",
+                               return_value=cluster.RunResult(False, "", "exceeded quota: team")), \
+                mock.patch.object(cluster, "apply_manifest") as apply:
+            a.on_key("a")
+        apply.assert_not_called()
+        self.assertFalse(a.done_result["ok"])
+        self.assertIn("Stack dry-run failed", a.done_result["title"])
+        self.assertIn("Namespace quota exceeded", a.done_result["output"])
+        # missing file blocks before any cluster call
+        stacks.create("bad", [os.path.join(self.tmp, "gone.yaml")])
+        b = self.new_app()
+        b.open_stacks()
+        idx = next(i for i, s in enumerate(b.stacks_state["stacks"])
+                   if s["name"] == "bad")
+        b.stacks_state["sel"] = idx
+        with mock.patch.object(cluster, "dry_run_manifest") as dry:
+            b.on_key("a")
+        dry.assert_not_called()
+        self.assertIn("missing files", b.done_result["title"])
+
+
+class QuotaTests(BaseCase):
+    def test_quantity_parse_percent_and_rows(self):
+        self.assertEqual(quota.parse_quantity("500m"), 0.5)
+        self.assertEqual(quota.parse_quantity("2"), 2.0)
+        self.assertEqual(quota.parse_quantity("1Ki"), 1024.0)
+        self.assertEqual(quota.parse_quantity("1Gi"), 1024.0 ** 3)
+        self.assertEqual(quota.parse_quantity("250M"), 250000000.0)
+        self.assertIsNone(quota.parse_quantity("nope"))
+        self.assertEqual(quota.percent("900m", "1"), 90)
+        self.assertIsNone(quota.percent("1", "0"))
+        self.assertEqual(quota.level(79), "ok")
+        self.assertEqual(quota.level(80), "warn")
+        self.assertEqual(quota.level(100), "full")
+        item = {"metadata": {"name": "team", "namespace": "prod"},
+                "status": {"hard": {"pods": "10", "requests.cpu": "2",
+                                      "requests.memory": "4Gi"},
+                           "used": {"pods": "9", "requests.cpu": "1",
+                                    "requests.memory": "4Gi"}}}
+        row = quota.row_from_quota(item)
+        self.assertEqual(row["namespace"], "prod")
+        self.assertEqual(row["level"], "full")
+        self.assertEqual(row["worst"], 100)
+        by_res = {e["resource"]: e for e in row["entries"]}
+        self.assertEqual(by_res["pods"]["percent"], 90)
+        self.assertEqual(by_res["pods"]["level"], "warn")
+        self.assertEqual(by_res["requests.memory"]["level"], "full")
+
+    def test_cluster_overview_and_screen(self):
+        data = {"items": [{"metadata": {"name": "q", "namespace": "prod"},
+                           "status": {"hard": {"pods": "2"},
+                                      "used": {"pods": "1"}}}]}
+        with mock.patch.object(cluster, "_json",
+                               return_value=(data, cluster.RunResult(True))) as j:
+            res = cluster.quota_overview("prod")
+        self.assertIsNone(res["error"])
+        self.assertEqual(res["rows"][0]["namespace"], "prod")
+        self.assertIn("-A", j.call_args[0][0])
+        render.init_colors()
+        a = self.new_app()
+        with mock.patch.object(cluster, "quota_overview", return_value=res):
+            a.open_quota()
+        self.assertEqual(a.screen, appmod.SCREEN_QUOTA)
+        s = StubScreen(40, 140)
+        render.draw(s, a)
+        out = s.text()
+        self.assertIn("Namespace quotas", out)
+        self.assertIn("prod/q", out)
+        self.assertIn("pods", out)
+        a.on_key(UP)
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_MENU)
+
+    def test_quota_key_filter_cycle(self):
+        rows = [quota.row_from_quota({"metadata": {"name": "q1", "namespace": "a"},
+                                      "status": {"hard": {"pods": "2"},
+                                                 "used": {"pods": "1"}}}),
+                quota.row_from_quota({"metadata": {"name": "q2", "namespace": "b"},
+                                      "status": {"hard": {"pods": "2"},
+                                                 "used": {"pods": "2"}}})]
+        a = self.new_app()
+        with mock.patch.object(cluster, "quota_overview",
+                               return_value={"rows": rows, "error": None}):
+            a.open_quota()
+        a.on_key("n")
+        self.assertEqual(a.quota_state["namespace"], "a")
+        a.on_key("n")
+        self.assertEqual(a.quota_state["namespace"], "b")
+
+
+class DriftTests(BaseCase):
+    def test_classify_results(self):
+        self.assertEqual(drift.classify(cluster.RunResult(True, "", ""))[0], "in-sync")
+        self.assertEqual(drift.classify(cluster.RunResult(True, "+x\n-y\n", ""))[0], "changed")
+        self.assertEqual(drift.classify(cluster.RunResult(False, "", "Error from server (NotFound): x"))[0], "missing")
+        self.assertEqual(drift.classify(cluster.RunResult(False, "", "boom"))[0], "error")
+
+    def test_scan_and_screen(self):
+        a_path = self.write("a.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n")
+        b_path = self.write("b.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: b\n")
+        render.init_colors()
+
+        def fake_diff(ctx, path):
+            if os.path.basename(path) == "a.yaml":
+                return cluster.RunResult(True, "+data: x\n", "")
+            return cluster.RunResult(False, "", "Error from server (NotFound): b")
+
+        with mock.patch.object(cluster, "diff_manifest", side_effect=fake_diff):
+            res = drift.scan(None, self.tmp)
+        rows = {r["name"]: r for r in res["rows"]}
+        self.assertEqual(rows["a.yaml"]["status"], "changed")
+        self.assertEqual(rows["b.yaml"]["status"], "missing")
+        self.assertEqual(res["counts"]["changed"], 1)
+        self.assertEqual(res["counts"]["missing"], 1)
+        self.assertEqual(res["changed"], 2)
+        a = self.new_app()
+        with mock.patch.object(drift, "scan", return_value=res):
+            a.open_drift()
+        self.assertEqual(a.screen, appmod.SCREEN_DRIFT)
+        s = StubScreen(40, 140)
+        render.draw(s, a)
+        out = s.text()
+        self.assertIn("Folder drift", out)
+        self.assertIn("changed", out)
+        self.assertIn("a.yaml", out)
+        a.on_key(ENTER)
+        self.assertEqual(a.screen, appmod.SCREEN_DONE)
+        self.assertIn("Drift", a.done_result["title"])
+        a.on_key("r")
+        self.assertEqual(a.screen, appmod.SCREEN_DRIFT)
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_MENU)
+
+
+class DeleteImpactTests(BaseCase):
+    def test_dependency_matchers_and_summarize(self):
+        pod = {"metadata": {"name": "p", "namespace": "prod"},
+               "spec": {"nodeName": "node-1",
+                        "serviceAccountName": "worker",
+                        "volumes": [
+                            {"name": "v", "secret": {"secretName": "sec"}},
+                            {"name": "d", "persistentVolumeClaim": {"claimName": "data"}}],
+                        "containers": [{"name": "c", "envFrom": [
+                            {"configMapRef": {"name": "cfg"}}]}]}}
+        self.assertTrue(impact.pod_uses_secret(pod, "sec", "prod"))
+        self.assertFalse(impact.pod_uses_secret(pod, "sec", "other"))
+        self.assertTrue(impact.pod_uses_secret(pod, "cfg", "prod", kind="ConfigMap"))
+        self.assertTrue(impact.pod_uses_pvc(pod, "data", "prod"))
+        self.assertTrue(impact.pod_on_node(pod, "node-1"))
+        self.assertTrue(impact.pod_references_service_account(pod, "worker", "prod"))
+        ing = {"metadata": {"name": "i", "namespace": "prod"},
+               "spec": {"rules": [{"http": {"paths": [{"backend": {"service": {"name": "web"}}}]}}]}}
+        self.assertTrue(impact.ingress_uses_service(ing, "web", "prod"))
+        deps = [impact.dependent("Pod", f"p{i}", "prod", "uses") for i in range(5)]
+        res = impact.summarize("Secret/s", deps, errors=["oops"], notes=["n"], limit=2)
+        self.assertEqual(res["count"], 5)
+        self.assertEqual(len(res["dependents"]), 2)
+        self.assertTrue(res["truncated"])
+        self.assertEqual(res["errors"], ["oops"])
+
+    def test_cluster_delete_impact_node_and_secret(self):
+        pods = [{"metadata": {"name": "app", "namespace": "prod"},
+                 "spec": {"nodeName": "node-1",
+                          "volumes": [{"name": "v", "secret": {"secretName": "sec"}}]}},
+                {"metadata": {"name": "other", "namespace": "prod"},
+                 "spec": {"nodeName": "node-2"}}]
+        with mock.patch.object(cluster, "_impact_items",
+                               return_value=pods) as items:
+            res = cluster.delete_impact(None, "nodes", "node-1")
+        self.assertEqual(res["count"], 1)
+        self.assertEqual(res["dependents"][0]["name"], "app")
+        self.assertIn("runs on this node", res["dependents"][0]["reason"])
+        with mock.patch.object(cluster, "_impact_items",
+                               side_effect=[pods, []]) as items:
+            res = cluster.delete_impact(None, "secrets", "sec", "prod")
+        self.assertEqual(res["count"], 1)
+        self.assertEqual(res["dependents"][0]["name"], "app")
+
+    def test_resource_delete_shows_impact_and_i_opens_screen(self):
+        render.init_colors()
+        a = self.new_app()
+        a.resource_state = {
+            "kind": "deployments", "namespace": "shop",
+            "rows": [{"name": "web", "namespace": "shop", "status": "1/1", "detail": ""}],
+            "sel": 0, "confirm": None, "selected": set(), "namespaces": ["shop"],
+        }
+        a.resources_back = appmod.SCREEN_MENU
+        a.screen = appmod.SCREEN_RESOURCES
+        imp = {"target": "deployments/web -n shop", "count": 2,
+               "dependents": [impact.dependent("Pod", "web-0", "shop", "selected"),
+                              impact.dependent("Pod", "web-1", "shop", "selected")],
+               "truncated": False, "errors": [], "notes": []}
+        with mock.patch.object(cluster, "delete_impact", return_value=imp) as di, \
+                mock.patch.object(cluster, "delete_resource",
+                                  return_value=cluster.RunResult(True, "deleted")) as delete, \
+                mock.patch.object(a, "_reload_resources"):
+            a.on_key("d")
+            delete.assert_not_called()
+            self.assertIn("impact: 2 dependent", a.message)
+            self.assertIn("Pod/web-0", a.message)
+            a.on_key("d")
+        delete.assert_called_once_with(None, "deployments", "web", "shop")
+        self.assertTrue(di.called)
+        with mock.patch.object(cluster, "delete_impact", return_value=imp):
+            a.on_key("I")
+        self.assertEqual(a.screen, appmod.SCREEN_DELETEIMPACT)
+        s = StubScreen(40, 130)
+        render.draw(s, a)
+        out = s.text()
+        self.assertIn("Delete impact", out)
+        self.assertIn("Pod/shop/web-0", out)
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_RESOURCES)
+
+
+class DoctorAndCliTests(BaseCase):
+    def _ok_checks(self):
+        with mock.patch.object(doctor.shutil, "which",
+                               side_effect=lambda n: "/bin/" + n if n == "kubectl" else None), \
+                mock.patch.object(cluster, "current_context", return_value="kind"), \
+                mock.patch.object(cluster, "run",
+                                  return_value=cluster.RunResult(True, "{}")), \
+                mock.patch.object(cluster, "can_i",
+                                  return_value=cluster.RunResult(True, "yes")):
+            return doctor.run_checks()
+
+    def test_doctor_checks_and_report(self):
+        res = self._ok_checks()
+        self.assertTrue(res["ok"])
+        names = {c["name"] for c in res["checks"]}
+        for want in ("python", "config", "kubectl", "helm", "context",
+                     "cluster", "permissions", "save_dir"):
+            self.assertIn(want, names)
+        report = doctor.format_report(res)
+        self.assertIn("[OK] kubectl", report)
+        self.assertIn("[WARN] helm", report)
+        self.assertIn("All checks passed", report)
+
+    def test_doctor_fail_when_cluster_unreachable(self):
+        with mock.patch.object(doctor.shutil, "which", return_value="/bin/kubectl"), \
+                mock.patch.object(cluster, "current_context", return_value="kind"), \
+                mock.patch.object(cluster, "run",
+                                  return_value=cluster.RunResult(False, "", "connection refused")):
+            res = doctor.run_checks()
+        self.assertFalse(res["ok"])
+        cl = next(c for c in res["checks"] if c["name"] == "cluster")
+        self.assertEqual(cl["status"], "fail")
+        self.assertIn("connection refused", cl["detail"])
+        self.assertIn("One or more checks failed", doctor.format_report(res))
+
+    def test_cli_doctor_redact_and_drift(self):
+        from click.testing import CliRunner
+        from crdforge_py import cli
+        runner = CliRunner()
+        ok = {"ok": True, "context": "kind",
+              "checks": [{"name": "python", "status": "ok", "detail": "3.11", "hint": ""}]}
+        with mock.patch.object(doctor, "run_checks", return_value=ok):
+            res = runner.invoke(cli.cli, ["doctor"])
+        self.assertEqual(res.exit_code, 0)
+        self.assertIn("[OK] python", res.output)
+        bad = {"ok": False, "context": "",
+               "checks": [{"name": "cluster", "status": "fail",
+                           "detail": "down", "hint": "start it"}]}
+        with mock.patch.object(doctor, "run_checks", return_value=bad):
+            res = runner.invoke(cli.cli, ["doctor"])
+        self.assertEqual(res.exit_code, 1)
+        self.assertIn("start it", res.output)
+
+        sec = self.write("secret.yaml",
+                         "apiVersion: v1\nkind: Secret\nmetadata:\n  name: s\n"
+                         "data:\n  password: c2VjcmV0\n")
+        res = runner.invoke(cli.cli, ["redact", sec])
+        self.assertEqual(res.exit_code, 0)
+        self.assertIn(redact.MASK, res.output)
+        self.assertNotIn("c2VjcmV0", res.output)
+        out_path = os.path.join(self.tmp, "masked.yaml")
+        res = runner.invoke(cli.cli, ["redact", sec, "--out", out_path])
+        self.assertEqual(res.exit_code, 0)
+        self.assertTrue(os.path.isfile(out_path))
+        self.assertIn(redact.MASK, self.read(out_path))
+        res = runner.invoke(cli.cli, ["redact", os.path.join(self.tmp, "none.yaml")])
+        self.assertNotEqual(res.exit_code, 0)
+
+        scanned = {"directory": self.tmp,
+                   "rows": [{"name": "a.yaml", "status": "changed",
+                             "detail": "2 diff line(s)"}],
+                   "counts": {"in-sync": 0, "changed": 1, "missing": 0, "error": 0}}
+        with mock.patch.object(drift, "scan", return_value=scanned):
+            res = runner.invoke(cli.cli, ["drift", self.tmp])
+        self.assertEqual(res.exit_code, 0)
+        self.assertIn("changed", res.output)
+        self.assertIn("1 changed", res.output)
+        with mock.patch.object(drift, "scan", return_value={"rows": [], "counts": {}}):
+            res = runner.invoke(cli.cli, ["drift", self.tmp])
+        self.assertIn("no manifests found", res.output)
+
+
+class MoreFeatureDocsTests(unittest.TestCase):
+    def test_docpages_cover_seven_new_features(self):
+        from crdforge_py import docdata
+        pages = {p["id"]: p for p in docdata.PAGES}
+        for pid in ("screen-stacks", "feature-copy-redact", "screen-deleteimpact",
+                    "screen-quota", "screen-drift", "cmd-doctor", "cmd-redact",
+                    "cmd-drift"):
+            self.assertIn(pid, pages)
+        self.assertIn(".stacks.json", pages["screen-stacks"]["body"])
+        self.assertIn("******", pages["feature-copy-redact"]["body"])
+        self.assertIn("delete impact", pages["screen-deleteimpact"]["title"].lower())
+        self.assertIn("ResourceQuota", pages["screen-quota"]["body"])
+        self.assertIn("kubectl diff", pages["screen-drift"]["body"])
+        self.assertIn("auth can-i", pages["cmd-doctor"]["body"])
+        self.assertIn("--out", pages["cmd-redact"]["body"])
+        self.assertIn("save_dir", pages["cmd-drift"]["body"])
+
+    def test_markdown_docs_and_module_pages(self):
+        base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(base, "docs", "features.md"), encoding="utf-8") as fh:
+            features = fh.read()
+        for term in ("Saved stacks and bundles", "Copy in other formats and redact secrets",
+                     "Delete impact check", "Namespace quota view",
+                     "Folder drift view", "Doctor command"):
+            self.assertIn(term, features)
+        with open(os.path.join(base, "docs", "usage.md"), encoding="utf-8") as fh:
+            usage = fh.read()
+        for term in ("crdforge doctor", "crdforge redact", "crdforge drift",
+                     "Stacks, quotas, drift, and delete impact", "`Y`"):
+            self.assertIn(term, usage)
+        for name in ("redact.md", "copyformats.md", "stacks.md", "drift.md",
+                     "quota.md", "impact.md", "doctor.md"):
+            self.assertTrue(os.path.isfile(os.path.join(base, "docs", "modules", name)), name)
+        with open(os.path.join(base, "docs", "modules", "README.md"), encoding="utf-8") as fh:
+            mods = fh.read()
+        for term in ("stacks.py", "copyformats.py", "redact.py", "drift.py",
+                     "quota.py", "impact.py", "doctor.py"):
+            self.assertIn(term, mods)

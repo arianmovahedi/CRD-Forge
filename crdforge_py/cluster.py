@@ -16,6 +16,10 @@ import tempfile
 import time
 from dataclasses import dataclass
 
+import yaml
+
+from . import applyops, impact, quota
+
 
 @dataclass
 class RunResult:
@@ -388,6 +392,187 @@ def dry_run_manifest(context, path):
     return run(args, timeout=60)
 
 
+def parse_cani_request(text):
+    """Parse a kubectl auth can-i request line.
+
+    Format: ``verb resource [name] [-n namespace] [--subresource=name]
+    [--as user] [--as-group group]``.  Returns a dict or raises ValueError.
+    """
+    words = shlex.split(text or "")
+    if len(words) < 2:
+        raise ValueError("use: verb resource [name] [-n namespace]")
+    req = {"verb": words[0], "resource": words[1], "name": None,
+           "namespace": None, "subresource": None, "as_user": None,
+           "as_group": None}
+    if req["verb"].startswith("-") or req["resource"].startswith("-"):
+        raise ValueError("start with the verb, e.g. get pods")
+    rest = words[2:]
+    i = 0
+    positioned = []
+    while i < len(rest):
+        w = rest[i]
+        if w in ("-n", "--namespace") and i + 1 < len(rest):
+            req["namespace"] = rest[i + 1]
+            i += 2
+        elif w.startswith("--namespace="):
+            req["namespace"] = w.split("=", 1)[1]
+            i += 1
+        elif w.startswith("--subresource="):
+            req["subresource"] = w.split("=", 1)[1]
+            i += 1
+        elif w in ("--as",) and i + 1 < len(rest):
+            req["as_user"] = rest[i + 1]
+            i += 2
+        elif w.startswith("--as="):
+            req["as_user"] = w.split("=", 1)[1]
+            i += 1
+        elif w in ("--as-group",) and i + 1 < len(rest):
+            req["as_group"] = rest[i + 1]
+            i += 2
+        elif w.startswith("--as-group="):
+            req["as_group"] = w.split("=", 1)[1]
+            i += 1
+        elif w.startswith("-"):
+            raise ValueError(f"unknown option: {w}")
+        else:
+            positioned.append(w)
+            i += 1
+    if len(positioned) > 1:
+        raise ValueError("give at most one resource name after verb and resource")
+    if positioned:
+        req["name"] = positioned[0]
+    return req
+
+
+def can_i(context, request):
+    """Run kubectl auth can-i for a parsed request dict."""
+    args = ["auth", "can-i", request["verb"], request["resource"]]
+    if request.get("name"):
+        args.append(request["name"])
+    if request.get("namespace"):
+        args += ["-n", request["namespace"]]
+    if request.get("subresource"):
+        args.append(f"--subresource={request['subresource']}")
+    if request.get("as_user"):
+        args += ["--as", request["as_user"]]
+    if request.get("as_group"):
+        args += ["--as-group", request["as_group"]]
+    args += _ctx_args(context)
+    return run(args)
+
+
+def can_i_allowed(result):
+    """Return True/False for a can-i result, or None when unclear."""
+    out = ((result.out or "") + "\n" + (result.err or "")).strip().lower()
+    first = out.splitlines()[0] if out else ""
+    if first.startswith("yes"):
+        return True
+    if first.startswith("no"):
+        return False
+    return None
+
+
+def list_finalizers(context, kind, namespace=None):
+    """List objects of ``kind`` that carry metadata.finalizers.
+
+    Terminating objects (deletionTimestamp set) are listed first.
+    """
+    args = ["get", kind, "-o", "json"]
+    if namespace:
+        args += ["-n", namespace]
+    else:
+        args.append("-A")
+    args += _ctx_args(context)
+    data, r = _json(args)
+    if data is None:
+        return {"rows": [], "error": r.err or r.out or "could not list objects", "kind": kind}
+    rows = []
+    for item in data.get("items", []) or []:
+        if not isinstance(item, dict):
+            continue
+        meta = item.get("metadata") or {}
+        fins = meta.get("finalizers") or []
+        if not isinstance(fins, list) or not fins:
+            continue
+        rows.append({
+            "kind": str(item.get("kind") or kind),
+            "name": str(meta.get("name") or ""),
+            "namespace": str(meta.get("namespace") or ""),
+            "finalizers": [str(x) for x in fins],
+            "deleting": bool(meta.get("deletionTimestamp")),
+            "deleted_at": str(meta.get("deletionTimestamp") or ""),
+        })
+    rows.sort(key=lambda x: (not x["deleting"], x["namespace"], x["name"]))
+    return {"rows": rows, "error": None, "kind": kind}
+
+
+def remove_finalizers(context, kind, name, namespace, remaining):
+    """Patch metadata.finalizers to ``remaining`` (empty removes the list)."""
+    remaining = [str(x) for x in (remaining or [])]
+    body = {"metadata": {"finalizers": remaining if remaining else None}}
+    args = ["patch", kind, name]
+    if namespace:
+        args += ["-n", namespace]
+    args += ["-p", json.dumps(body), "--type=merge"] + _ctx_args(context)
+    return run(args, timeout=60)
+
+
+def object_ready(context, ref):
+    """Fetch one resource and classify its Ready state."""
+    label = applyops.ref_label(ref)
+    r = get_object(context, ref.get("resource") or ref.get("kind") or "",
+                   ref.get("name") or "", ref.get("namespace") or None)
+    if not r.ok:
+        msg = (r.err or r.out or "").strip()
+        low = msg.lower()
+        if "notfound" in low or "not found" in low:
+            return {"ref": ref, "label": label, "ok": False, "exists": False,
+                    "state": "missing", "reason": "object not found",
+                    "message": msg[:300], "conditions": []}
+        return {"ref": ref, "label": label, "ok": False, "exists": None,
+                "state": "error", "reason": "kubectl get failed",
+                "message": msg[:300], "conditions": []}
+    try:
+        obj = yaml.safe_load(r.out) or {}
+    except yaml.YAMLError as exc:
+        return {"ref": ref, "label": label, "ok": False, "exists": True,
+                "state": "error", "reason": "invalid YAML from cluster",
+                "message": str(exc)[:300], "conditions": []}
+    st = applyops.ready_state(obj)
+    return {"ref": ref, "label": label, "ok": st["state"] == "ready",
+            "exists": True, "state": st["state"], "reason": st["reason"],
+            "message": st["message"], "conditions": st["conditions"]}
+
+
+def check_ready(context, refs):
+    """One readiness snapshot for a list of resource refs."""
+    results = [object_ready(context, ref) for ref in (refs or [])]
+    return {"results": results,
+            "ok": bool(results) and all(x.get("ok") for x in results)}
+
+
+def wait_ready(context, refs, timeout=60, interval=1.5,
+               sleep=time.sleep, clock=time.monotonic):
+    """Poll refs until all are ready or ``timeout`` seconds pass."""
+    start = clock()
+    checks = 0
+    out = {"results": [], "ok": False, "timed_out": False,
+           "checks": 0, "elapsed": 0.0}
+    while True:
+        checks += 1
+        snap = check_ready(context, refs)
+        elapsed = max(0.0, clock() - start)
+        out.update(snap)
+        out["checks"] = checks
+        out["elapsed"] = round(elapsed, 1)
+        if snap["ok"]:
+            return out
+        if elapsed >= timeout:
+            out["timed_out"] = True
+            return out
+        sleep(min(interval, max(0.0, timeout - elapsed)))
+
+
 def diff_manifest(context, path):
     args = ["diff", "-f", path] + _ctx_args(context)
     r = run(args, timeout=60)
@@ -540,6 +725,171 @@ def delete_resource(context, kind, name, namespace=None):
     if namespace:
         args += ["-n", namespace]
     return run(args + _ctx_args(context), timeout=60)
+
+
+def quota_overview(context=None, namespace=None):
+    """Read namespaces' ResourceQuota usage in one kubectl call."""
+    args = ["get", "resourcequotas"]
+    if namespace:
+        args += ["-n", namespace]
+    else:
+        args.append("-A")
+    args += ["-o", "json"]
+    data, r = _json(args + _ctx_args(context))
+    if data is None:
+        return {"rows": [], "error": r.err or "could not list resource quotas"}
+    rows = quota.rows_from_items(data.get("items") or [])
+    return {"rows": rows, "error": None}
+
+
+def _impact_items(context, resource, namespace=None, errors=None):
+    """Fetch item dicts for an impact check; return [] on failure."""
+    args = ["get", resource]
+    if resource in NAMESPACED_KINDS:
+        if namespace:
+            args += ["-n", namespace]
+        else:
+            args.append("-A")
+    args += ["-o", "json", "--request-timeout=10s"]
+    data, r = _json(args + _ctx_args(context))
+    if data is None:
+        if errors is not None:
+            first = (r.err or r.out or f"could not list {resource}").strip()
+            errors.append(first.splitlines()[0] if first else f"could not list {resource}")
+        return []
+    return [x for x in (data.get("items") or []) if isinstance(x, dict)]
+
+
+def _meta_of(item):
+    meta = item.get("metadata") if isinstance(item, dict) else None
+    return meta if isinstance(meta, dict) else {}
+
+
+def delete_impact(context, kind, name, namespace=None):
+    """Return objects that depend on one resource before a delete."""
+    kind = str(kind or "")
+    name = str(name or "")
+    namespace = str(namespace or "")
+    deps = []
+    notes = []
+    errors = []
+
+    def add(dep_kind, dep_name, dep_ns, reason):
+        deps.append(impact.dependent(dep_kind, dep_name, dep_ns, reason))
+
+    if kind == "namespaces":
+        for rk in ("pods", "deployments", "statefulsets", "daemonsets",
+                   "services", "configmaps", "secrets", "persistentvolumeclaims",
+                   "jobs", "cronjobs", "ingresses"):
+            for item in _impact_items(context, rk, name, errors):
+                m = _meta_of(item)
+                add(kind_label(rk), m.get("name", ""), m.get("namespace") or name,
+                    "in this namespace")
+    elif kind == "nodes":
+        for pod in _impact_items(context, "pods", None, errors):
+            if impact.pod_on_node(pod, name):
+                m = _meta_of(pod)
+                add("Pod", m.get("name", ""), m.get("namespace", ""),
+                    "runs on this node")
+    elif kind == "storageclasses":
+        for pvc in _impact_items(context, "persistentvolumeclaims", None, errors):
+            spec = pvc.get("spec") or {}
+            if str(spec.get("storageClassName") or "") == name:
+                m = _meta_of(pvc)
+                add("PersistentVolumeClaim", m.get("name", ""),
+                    m.get("namespace", ""), "uses this StorageClass")
+    elif kind == "persistentvolumeclaims":
+        for pod in _impact_items(context, "pods", None, errors):
+            if impact.pod_uses_pvc(pod, name, namespace):
+                m = _meta_of(pod)
+                add("Pod", m.get("name", ""), m.get("namespace", ""),
+                    "mounts this PVC")
+    elif kind == "persistentvolumes":
+        for pvc in _impact_items(context, "persistentvolumeclaims", None, errors):
+            if str((pvc.get("spec") or {}).get("volumeName") or "") == name:
+                m = _meta_of(pvc)
+                add("PersistentVolumeClaim", m.get("name", ""),
+                    m.get("namespace", ""), "is bound to this PV")
+    elif kind in ("secrets", "configmaps", "serviceaccounts"):
+        dep_kind = {"secrets": "Secret", "configmaps": "ConfigMap",
+                    "serviceaccounts": "ServiceAccount"}[kind]
+        for pod in _impact_items(context, "pods", None, errors):
+            if dep_kind == "Secret":
+                used = impact.pod_uses_secret(pod, name, namespace)
+                why = "uses this Secret"
+            elif dep_kind == "ConfigMap":
+                used = impact.pod_uses_secret(pod, name, namespace, kind="ConfigMap")
+                why = "uses this ConfigMap"
+            else:
+                used = impact.pod_references_service_account(pod, name, namespace)
+                why = "runs as this ServiceAccount"
+            if used:
+                m = _meta_of(pod)
+                add("Pod", m.get("name", ""), m.get("namespace", ""), why)
+        if dep_kind == "Secret":
+            for sa in _impact_items(context, "serviceaccounts", None, errors):
+                meta = _meta_of(sa)
+                if namespace and str(meta.get("namespace") or "") != namespace:
+                    continue
+                for ref in sa.get("imagePullSecrets") or []:
+                    if isinstance(ref, dict) and ref.get("name") == name:
+                        add("ServiceAccount", meta.get("name", ""),
+                            meta.get("namespace", ""), "pulls images with this Secret")
+    elif kind == "services":
+        for ing in _impact_items(context, "ingresses", None, errors):
+            if impact.ingress_uses_service(ing, name, namespace):
+                m = _meta_of(ing)
+                add("Ingress", m.get("name", ""), m.get("namespace", ""),
+                    "routes traffic to this Service")
+    elif kind in ("deployments", "statefulsets", "daemonsets"):
+        args = ["get", kind, name]
+        if namespace:
+            args += ["-n", namespace]
+        args += ["-o", "json", "--request-timeout=10s"]
+        data, r = _json(args + _ctx_args(context))
+        selector = {}
+        if data is None:
+            first = (r.err or r.out or "could not read the workload").strip()
+            errors.append(first.splitlines()[0] if first else "could not read the workload")
+        else:
+            selector = (((data.get("spec") or {}).get("selector") or {})
+                        .get("matchLabels") or {})
+            for pod in _impact_items(context, "pods", namespace or None, errors):
+                m = _meta_of(pod)
+                if impact._labels_match(selector, m.get("labels") or {}) \
+                        or impact._owner_matches(pod, kind[:-1].title(), name):
+                    add("Pod", m.get("name", ""), m.get("namespace", ""),
+                        "selected by this workload")
+    elif kind in ("customresourcedefinitions", "crds"):
+        data, r = _json(["get", name, "-A", "-o", "json",
+                         "--request-timeout=10s"] + _ctx_args(context))
+        if data is None:
+            first = (r.err or r.out or "could not list custom resources").strip()
+            errors.append(first.splitlines()[0] if first else "could not list custom resources")
+        else:
+            for item in data.get("items") or []:
+                if not isinstance(item, dict):
+                    continue
+                m = _meta_of(item)
+                add(str(item.get("kind") or "Resource"), m.get("name", ""),
+                    m.get("namespace", ""), "custom resource from this CRD")
+    else:
+        notes.append("No dependency rule matches this resource kind.")
+
+    ns_label = f" -n {namespace}" if namespace else ""
+    return impact.summarize(f"{kind}/{name}{ns_label}", deps, errors,
+                            notes)
+
+
+def kind_label(resource):
+    labels = {
+        "pods": "Pod", "deployments": "Deployment", "statefulsets": "StatefulSet",
+        "daemonsets": "DaemonSet", "services": "Service",
+        "configmaps": "ConfigMap", "secrets": "Secret", "jobs": "Job",
+        "cronjobs": "CronJob", "ingresses": "Ingress",
+        "persistentvolumeclaims": "PersistentVolumeClaim",
+    }
+    return labels.get(resource, resource[:-1].title() if resource.endswith("s") else resource)
 
 
 def scale_resource(context, kind, name, replicas, namespace=None):

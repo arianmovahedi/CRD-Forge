@@ -21,6 +21,9 @@ With no command, `crdforge` opens the interactive TUI menu.
 | `crdforge doc --web` | Start the interactive docs website on port 8999 (`web_port`) and open it. |
 | `crdforge lint FILE...` | Lint YAML manifests offline (errors, warnings, notes; `--strict` fails on warnings too). |
 | `crdforge report [--format md\|html] [--out FILE]` | Export a cluster report (resources, health, security, RBAC). |
+| `crdforge doctor [--context NAME]` | Check the local setup, context, cluster access, and permissions. |
+| `crdforge redact FILE [--out FILE]` | Print a manifest with Secret `data` and `stringData` values masked. |
+| `crdforge drift [DIR] [--context NAME]` | Compare saved manifests in a folder with the live cluster. |
 | `crdforge helm render DIR [--release NAME]` | Render a downloaded Helm chart with `helm template` and list manifests. |
 | `crdforge --version` | Print the version. |
 | `crdforge --help` | Show the command list. Each subcommand also has `--help`. |
@@ -78,7 +81,9 @@ The app has these screens:
 2. **Browser** — the field tree for one resource, with a documentation/render
    pane.
 3. **Generate** — shows the final YAML and an editable save path.
-4. **Done** — confirms the written path.
+4. **Done** — confirms the written path and shows command output. After a
+   failed apply it adds a **Why it failed** explanation. After a successful
+   apply, `w` opens the **Wait for ready** screen.
 
 6. **Helm** — chart file list with a preview pane.
 
@@ -101,10 +106,15 @@ The app has these screens:
 | `n` | Open node health, cordon, and drain. |
 | `t` | Open ingress and certificate expiry view. |
 | `v` | Open PVC and storage view. |
-| `r` | Open the RBAC visualizer. |
+| `r` | Open the RBAC visualizer (`i` runs a `kubectl auth can-i` check there). |
 | `y` | Open the NetworkPolicy builder. |
 | `u` | Open plugins. |
 | `m` | Open config profiles. |
+| `c` | Open the local change log of applies. |
+| `j` | Open the stuck finalizer manager. |
+| `Q` | Open the namespace quota view. |
+| `a` | Open saved stacks and bundles. |
+| `g` | Open the folder drift view. |
 | `F1` | Open the scrollable key-binding helper (works everywhere; `?` works when not typing). |
 | `s` | Open the queued-document picker. |
 | `f` | Toggle wide and centered layout. |
@@ -146,6 +156,7 @@ closes search.
 | `x` | Clear the selected value. |
 | `d` | Delete the selected array item. |
 | `y` / `p` | Copy the selected array item or list, then paste it. |
+| `Y` | Copy the manifest in other formats (kubectl, Kustomize, Argo CD, masked YAML). |
 | `u` / `U` | Undo / redo value changes. |
 | `i` | Import a live object from the active context. |
 | `k` | On the Secret kind: open the base64 secret helper. |
@@ -195,6 +206,7 @@ cycle CEL variable snippets.
 | `Enter` | Save the file to the shown path. |
 | `A` | Save, then run `kubectl apply` on the active context. |
 | `D` | Save, then run `kubectl diff` on the active context. |
+| `Y` | Copy the manifest in other formats (or with Secret values masked). |
 | `↑` / `↓`, `PgUp` / `PgDn` | Scroll the preview. |
 | editing keys | Change the save path. |
 | `Esc` | Back to the browser. |
@@ -208,6 +220,28 @@ When a file was opened with `crdforge edit`, the same path is used.
 `↑` / `↓`, `PgUp` / `PgDn` scroll long apply or diff output. `r` returns to
 the browser (or Helm), `g` returns to the Generate screen when it exists, and
 `q` or `Esc` quits.
+
+### Stacks, quotas, drift, and delete impact
+
+| Screen | Key | Action |
+| --- | --- | --- |
+| Manifest library | `s` | Add the selected manifest to a stack. |
+| Tools → Stacks (`a`) | `n` / `s` | Create a stack / add a manifest path. |
+| Tools → Stacks (`a`) | `a` | Dry-run and apply all stack manifests in order. |
+| Tools → Stacks (`a`) | `Enter` | Expand or collapse the paths. |
+| Tools → Stacks (`a`) | `x` twice / `d` twice | Remove the last path / delete the stack. |
+| Cluster → Quotas (`Q`) | `n` | Cycle the namespace filter. |
+| Cluster → Quotas (`Q`) | `r` | Refresh quota usage. |
+| Tools → Folder drift (`g`) | `Enter` / `v` | Show the diff for the selected file. |
+| Tools → Folder drift (`g`) | `r` | Run `kubectl diff` for every manifest again. |
+| Cluster resources | `I` | Run the delete impact check for the selected row. |
+
+Stacks are saved in `.stacks.json` next to `config.toml`. Folder drift scans
+the files in `save_dir` and never changes the cluster.
+
+`crdforge doctor` checks the setup from the shell. `crdforge redact FILE`
+prints masked Secret YAML. `crdforge drift [DIR]` prints the folder drift
+list.
 
 ### CLI Tools builders
 

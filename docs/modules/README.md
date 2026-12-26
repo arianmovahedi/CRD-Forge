@@ -15,7 +15,16 @@ Each file in `crdforge_py/` has a page here.
 | [`helm.py`](helm.md) | Helm chart builder helpers and Go-template renderer. |
 | [`kubectl.py`](kubectl.md) | Shared CLI command wizard engine and kubectl action definitions. |
 | [`clitools.py`](clitools.md) | Tool specs and actions for cilium, vault, cnpg, argo, longhornctl, velero, ctr, crictl, etcdctl, and helm builders. |
-| [`cluster.py`](cluster.md) | Live cluster helpers: contexts, dashboard, logs, resources, actions, events, port-forward, dry-run, apply, diff, helm apply. |
+| [`cluster.py`](cluster.md) | Live cluster helpers: contexts, dashboard, logs, resources, actions, events, port-forward, dry-run, apply, diff, helm apply, auth can-i, finalizers, readiness polling. |
+| [`applyops.py`](applyops.md) | Resource refs, apply failure explanations, and Ready condition parsing. |
+| [`changelog.py`](changelog.md) | Local change log of applies (`.changelog.json` next to `config.toml`). |
+| [`stacks.py`](stacks.md) | Saved stacks and bundles (`.stacks.json`): ordered manifest lists applied together. |
+| [`copyformats.py`](copyformats.md) | Build copy text as kubectl commands, Kustomize, Argo CD, or masked YAML. |
+| [`redact.py`](redact.md) | Mask Secret `data` and `stringData` values for copy and export. |
+| [`drift.py`](drift.md) | Folder drift scan: compare saved manifests with the live cluster. |
+| [`quota.py`](quota.md) | ResourceQuota quantity parsing and usage rows. |
+| [`impact.py`](impact.md) | Delete impact checks and dependency matchers. |
+| [`doctor.py`](doctor.md) | Setup checks for `crdforge doctor`. |
 | [`nodeconfig.py`](nodeconfig.md) | Native exports for node configuration builders. |
 | [`security.py`](security.md) | Manifest security scan and live cluster security report. |
 | [`lint.py`](lint.md) | Offline YAML lint helper (schema, style, deprecated APIs). |
@@ -25,7 +34,7 @@ Each file in `crdforge_py/` has a page here.
 | [`plugins.py`](plugins.md) | Local YAML/JSON/Python plugin action loader. |
 | [`profiles.py`](profiles.md) | Shareable config profiles. |
 | [`report.py`](report.md) | Cluster report export (Markdown/HTML). |
-| [`secret.py`](secret.md) | Secret base64 helper, type keys, and decoded Secret view. |
+| [`secret.py`](secret.md) | Secret types and key help, field Secret hints, base64 helper, and decoded Secret view. |
 | [`manifestlib.py`](manifestlib.md) | Saved manifest listing and delete. |
 | [`validate.py`](validate.md) | Offline manifest schema check. |
 | [`backup.py`](backup.md) | Backup archives and safe restore. |

@@ -17,6 +17,15 @@ missing binary.
   import and the resource view.
 - `apply_manifest(context, path)`, `dry_run_manifest(context, path)`,
   `diff_manifest(context, path)` — apply, server dry-run, and diff.
+- `parse_cani_request(text)`, `can_i(context, request)`,
+  `can_i_allowed(result)` — `kubectl auth can-i` check for the RBAC screen.
+- `list_finalizers(context, kind, namespace=None)`,
+  `remove_finalizers(context, kind, name, namespace, remaining)` — list
+  objects with finalizers and patch the list (empty removes it).
+- `object_ready(context, ref)`, `check_ready(context, refs)`,
+  `wait_ready(context, refs, timeout=60, interval=1.5, ...)` — readiness
+  snapshot and polling for the Wait for ready screen. Readiness rules live in
+  `applyops.ready_state`.
 - `helm_apply(context, release, chart_dir, namespace=None, dry_run=False)` —
   `helm upgrade --install`.
 - `list_namespaces(context=None)`, `list_resources(context, kind,

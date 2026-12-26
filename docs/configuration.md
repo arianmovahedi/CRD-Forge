@@ -49,6 +49,8 @@ and defaults, opens it, then loads it again and reports TOML errors.
 | `plugin_dir` | string | `"plugins"` | Local folder for plugin action files (YAML, JSON, trusted Python). |
 | `profile_dir` | string | `"profiles"` | Local folder for shareable config profiles. |
 | `report_dir` | string | `"reports"` | Folder for exported Markdown/HTML cluster reports. |
+| `changelog_size` | integer, 10–5000 | `200` | Maximum number of entries kept in the local apply change log (`.changelog.json` next to `config.toml`). |
+| `wait_timeout` | integer, 1–3600 | `60` | Seconds to poll for applied resources to become Ready on the Wait screen (`w` on the Done screen). |
 
 ## Default file
 
@@ -131,6 +133,14 @@ profile_dir = "profiles"
 
 # folder for exported cluster reports
 report_dir = "reports"
+
+# number of apply entries kept in the local change log
+# range: 10..5000
+changelog_size = 200
+
+# seconds to wait for resources to become Ready after apply
+# range: 1..3600
+wait_timeout = 60
 ```
 
 ## Behavior notes
@@ -170,6 +180,11 @@ report_dir = "reports"
   Helm screen, or with `d` on the root menu.
 - `history_size` caps the command history file next to `config.toml`
   (`history.json`).
+- `changelog_size` caps the local apply change log stored in `.changelog.json`
+  next to `config.toml`. It records real applies and Helm applies with time,
+  context, resources, result, and output. Server dry-runs are not recorded.
+- `wait_timeout` is the polling limit for the Wait for ready screen. The
+  screen opens with `w` on the Done screen after a successful apply.
 - `image_mirrors` is the ordered mirror list for the image puller. For an
   image such as `registry.k8s.io/coredns/coredns:v1.11.3` and mirror
   `registry.aliyuncs.com/google_containers`, the puller tries

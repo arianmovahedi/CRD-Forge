@@ -15,10 +15,12 @@ import yaml
 
 import importlib
 
-from . import (annotations as ann_mod, backup, cluster, diagram, emit,
+from . import (annotations as ann_mod, applyops, backup, changelog, cluster,
+               copyformats, diagram, drift, emit,
                helm as helmmod, history,
                imagepull, keyhelp, manifestlib, netpol, nodeconfig, plan,
-               plugins, profiles, report, schema, secret, security, validate)
+               plugins, profiles, quota, report, schema, secret, security, stacks,
+               validate)
 from . import config as config_mod
 from . import helm as helmmod
 
@@ -85,6 +87,13 @@ SCREEN_CLUSTERDIFF = "clusterdiff"
 SCREEN_PLUGINS = "plugins"
 SCREEN_PROFILES = "profiles"
 SCREEN_NETPOL = "netpol"
+SCREEN_CHANGELOG = "changelog"
+SCREEN_FINALIZERS = "finalizers"
+SCREEN_WAITREADY = "waitready"
+SCREEN_STACKS = "stacks"
+SCREEN_QUOTA = "quota"
+SCREEN_DRIFT = "drift"
+SCREEN_DELETEIMPACT = "deleteimpact"
 SCREEN_KEYS = "keys"
 
 ROOT_MENU = [("group", "manifests"), ("group", "cluster"),
@@ -97,10 +106,11 @@ MENU_GROUPS = {
     "cluster": ("Cluster", [
         ("cluster",), ("resources",), ("events",), ("logs",),
         ("security",), ("nodes",), ("ingress",), ("storage",), ("rbac",),
-        ("netpol",),
+        ("netpol",), ("finalizers",), ("quota",),
     ]),
     "tools": ("Tools", [
-        ("area", "cli"), ("contexts",), ("history",), ("imagepull",),
+        ("area", "cli"), ("contexts",), ("history",), ("changelog",),
+        ("imagepull",), ("stacks",), ("drift",),
     ]),
     "system": ("System", [
         ("backups",), ("diagram",), ("plugins",), ("profiles",),
@@ -220,6 +230,13 @@ class App:
         self.plugins_state = None
         self.profiles_state = None
         self.netpol_state = None
+        self.changelog_state = None
+        self.finalizers_state = None
+        self.wait_state = None
+        self.stacks_state = None
+        self.quota_state = None
+        self.drift_state = None
+        self.delete_impact_state = None
         self.keyhelp = None
         self.keyhelp_back = SCREEN_MENU
         self.keyhelp_modal = None
@@ -514,11 +531,14 @@ class App:
         self.say(f"pasted {n} item(s) into {path_str(target)}")
 
     def set_value(self, path, v):
+        previous_type = None
+        if self.crd is not None and self.crd.kind == "Secret" and path == ["type"]:
+            previous_type = (self.values or {}).get("type")
         self._push_undo()
         _set_rec_root(self.values, path, v)
         if (self.crd is not None and self.crd.kind == "Secret"
                 and path == ["type"] and isinstance(v, str)):
-            secret.ensure_type_keys(self.values, v)
+            secret.ensure_type_keys(self.values, v, previous=previous_type)
 
     def remove_value(self, path):
         if not path:
@@ -586,6 +606,392 @@ class App:
                 cur = DocCursor(f"{cur.name}[{seg}]", cur.kind.item_description,
                                 cur.kind.item, None, False)
         return cur
+
+    # ---- copy formats, stacks, quota, drift, delete impact
+
+    def open_copy_formats(self, docs=None, text=None, path=None):
+        if docs is None:
+            if text is None:
+                if self.crd is None:
+                    self.say("nothing open to copy — open a kind or generate a manifest")
+                    return
+                text, _warns = emit.render_docs([(self.crd, self.values)], False)
+                path = path or self.source_path
+            try:
+                docs = [d for d in yaml.safe_load_all(text or "") if d is not None]
+            except yaml.YAMLError as exc:
+                self.say(f"could not read the manifest: {exc}")
+                return
+        docs = [d for d in docs if d is not None]
+        if not docs:
+            self.say("nothing to copy yet — fill in at least one field")
+            return
+        values = [label for _fmt, label in copyformats.FORMATS]
+        em = EnumModal(
+            "Copy manifest as",
+            ["Pick a format. crdforge copies the text to the clipboard.",
+             "Use the masked format before you share Secret output."],
+            "↑↓ pick · Enter copy · Esc cancel",
+            values, 0, False, [],
+        )
+        em.copy_format = True
+        em.copy_docs = docs
+        em.copy_path = path
+        self.modal = em
+
+    def _commit_copy_format(self):
+        m = self.modal
+        if m is None or not getattr(m, "copy_format", False):
+            return
+        idx = max(0, min(m.selected, len(copyformats.FORMATS) - 1))
+        fmt, label = copyformats.FORMATS[idx]
+        try:
+            text = copyformats.build(
+                fmt, getattr(m, "copy_docs", []),
+                path=getattr(m, "copy_path", None),
+                context=self.kube_context or None)
+        except ValueError as exc:
+            self.say(str(exc))
+            return
+        from .kubectl import copy_to_clipboard
+        ok, err = copy_to_clipboard(text)
+        if ok:
+            self.modal = None
+            self.say(f"copied: {label}")
+        else:
+            self.say(err or "could not copy to the clipboard")
+
+    def open_stacks(self, keep_sel=False):
+        old_sel = (self.stacks_state or {}).get("sel", 0) if keep_sel else 0
+        expanded = set((self.stacks_state or {}).get("expanded") or set())
+        items = stacks.load()
+        self.stacks_state = {
+            "stacks": items, "sel": min(old_sel, max(0, len(items) - 1)),
+            "expanded": expanded, "confirm": None, "error": None,
+        }
+        self.screen = SCREEN_STACKS
+        self.modal = None
+
+    def _commit_stack_add(self):
+        m = self.modal
+        if m is None:
+            return
+        if hasattr(m, "stack_name"):
+            name = m.stack_name
+            path = (m.input or "").strip()
+        else:
+            name = (m.input or "").strip()
+            path = getattr(m, "stack_path", "")
+        if not name:
+            m.error = "type a stack name"
+            return
+        if not path:
+            m.error = "type the manifest path"
+            return
+        path = os.path.abspath(os.path.expanduser(path))
+        if not os.path.isfile(path):
+            m.error = f"file not found: {path}"
+            return
+        ok, err = stacks.add_path(name, path)
+        if not ok:
+            m.error = err or "could not add to stack"
+            return
+        self.modal = None
+        self.say(f"added {os.path.basename(path)} to stack '{name}'")
+        if self.screen == SCREEN_STACKS:
+            self.open_stacks(keep_sel=True)
+
+    def _commit_stack_new(self):
+        m = self.modal
+        if m is None:
+            return
+        name = (m.input or "").strip()
+        if not name:
+            m.error = "type a stack name"
+            return
+        ok, err = stacks.create(name)
+        if not ok:
+            m.error = err or "could not create stack"
+            return
+        self.modal = None
+        self.open_stacks()
+        idx = next((i for i, s in enumerate(self.stacks_state["stacks"])
+                    if s["name"] == name), 0)
+        self.stacks_state["sel"] = idx
+        self.say(f"created stack '{name}' — press s to add manifests")
+
+    def stacks_key(self, key):
+        st = self.stacks_state or {}
+        items = st.get("stacks") or []
+        n = max(len(items), 1)
+        st["sel"] = min(st.get("sel", 0), n - 1)
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self._menu_back(("stacks",))
+            return
+        if key == "r":
+            old = st.get("sel", 0)
+            self.open_stacks(keep_sel=True)
+            self.stacks_state["sel"] = min(old, max(len(self.stacks_state["stacks"]) - 1, 0))
+            self.say("stacks reloaded")
+            return
+        if key == "n":
+            m = TextModal(
+                title="New stack",
+                desc=["Give this stack a name. Use a short name such as",
+                      "database or web-app."],
+                info="Enter: create · Esc: cancel", input="", cursor=0,
+                edit=EditKind("text"), path=[], error=None,
+                cel=False, snippet=0, multiline=False,
+            )
+            m.stack_prompt = True
+            m.stack_new = True
+            self.modal = m
+            return
+        if key in (UP, DOWN, PAGEUP, PAGEDOWN):
+            st["confirm"] = None
+            step = 10 if key in (PAGEUP, PAGEDOWN) else 1
+            delta = -step if key in (UP, PAGEUP) else step
+            st["sel"] = max(0, min(n - 1, st.get("sel", 0) + delta))
+            return
+        if not items:
+            if key in ("a", "d", "x", "s", ENTER):
+                self.say("no stacks yet — press n to create one, or press s in the library")
+            return
+        stack = items[min(st.get("sel", 0), len(items) - 1)]
+        name = stack["name"]
+        if key in (ENTER, "v"):
+            expanded = st.setdefault("expanded", set())
+            if name in expanded:
+                expanded.discard(name)
+            else:
+                expanded.add(name)
+            return
+        if key == "s":
+            m = TextModal(
+                title=f"Add manifest to stack '{name}'",
+                desc=["Type the path of a saved YAML manifest.",
+                      "Example: save_dir/my-app.yaml",
+                      "Use ~ for your home folder."],
+                info="Enter: add · Esc: cancel", input="", cursor=0,
+                edit=EditKind("text"), path=[], error=None,
+                cel=False, snippet=0, multiline=False,
+            )
+            m.stack_prompt = True
+            m.stack_new = False
+            m.stack_name = name
+            self.modal = m
+            return
+        if key == "a":
+            self.apply_stack(name)
+            return
+        if key == "d":
+            if st.get("confirm") != name:
+                st["confirm"] = name
+                self.say(f"press d again to delete stack '{name}'")
+                return
+            stacks.delete(name)
+            self.open_stacks(keep_sel=True)
+            self.say(f"deleted stack '{name}'")
+            return
+        if key == "x":
+            if not stack.get("paths"):
+                self.say(f"stack '{name}' has no manifests")
+                return
+            if st.get("confirm") != "LAST:" + name:
+                st["confirm"] = "LAST:" + name
+                self.say(f"press x again to remove the last manifest from '{name}'")
+                return
+            stacks.remove_path(name, stack["paths"][-1])
+            self.open_stacks(keep_sel=True)
+            self.say(f"removed the last manifest from stack '{name}'")
+            return
+
+    def apply_stack(self, name):
+        stack = stacks.get(name)
+        if stack is None:
+            self.say(f"stack '{name}' not found")
+            return
+        paths = list(stack.get("paths") or [])
+        missing = stacks.missing(stack)
+        if missing:
+            self._finish_done({
+                "title": f"✗ Stack has missing files — {name}",
+                "path": "",
+                "output": "Missing file(s):\n" + "\n".join(missing),
+                "ok": False, "action": "stack-apply",
+            }, SCREEN_STACKS)
+            return
+        if not paths:
+            self.say(f"stack '{name}' has no manifests — press s to add one")
+            return
+        ctx = self.kube_context or None
+        label = self.context_label()
+        if self.config.get("server_dry_run", True):
+            for path in paths:
+                res = cluster.dry_run_manifest(ctx, path)
+                out = "\n".join(x for x in (res.out.strip(), res.err.strip()) if x)
+                if not res.ok:
+                    out = out or "dry-run failed"
+                    out = applyops.with_explanation(out, "Why the dry-run failed")
+                    self._finish_done({
+                        "title": f"✗ Stack dry-run failed — {name}",
+                        "path": path,
+                        "output": f"Stopped at {path}\n\n{out}",
+                        "ok": False, "action": "stack-apply",
+                    }, SCREEN_STACKS)
+                    return
+        lines = []
+        failed = None
+        for path in paths:
+            res = cluster.apply_manifest(ctx, path)
+            out = "\n".join(x for x in (res.out.strip(), res.err.strip()) if x)
+            if not out:
+                out = "applied" if res.ok else "command failed"
+            changelog.log_entry(label, "apply", path, out, res.ok)
+            lines.append(f"{'✓' if res.ok else '✗'} {path}")
+            if not res.ok:
+                failed = (path, out)
+                break
+        if failed:
+            path, out = failed
+            out = applyops.with_explanation(
+                f"Stopped at {path}\n\n{out}", "Why the stack apply failed")
+            self._finish_done({
+                "title": f"✗ Stack apply failed — {name}",
+                "path": path, "output": "\n".join(lines) + "\n\n" + out,
+                "ok": False, "action": "stack-apply",
+            }, SCREEN_STACKS)
+            return
+        self._finish_done({
+            "title": f"✓ Applied stack — {name} · {label}",
+            "path": "", "output": "Applied in order:\n" + "\n".join(lines),
+            "ok": True, "action": "stack-apply",
+        }, SCREEN_STACKS)
+
+    def open_quota(self):
+        res = cluster.quota_overview(self.kube_context or None)
+        self.quota_state = {
+            "rows": res.get("rows") or [], "error": res.get("error"),
+            "sel": 0,
+        }
+        self.screen = SCREEN_QUOTA
+        self.modal = None
+
+    def quota_key(self, key):
+        st = self.quota_state or {}
+        rows = st.get("rows") or []
+        n = max(len(rows), 1)
+        st["sel"] = min(st.get("sel", 0), n - 1)
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self._menu_back(("quota",))
+            return
+        if key == "r":
+            old = st.get("sel", 0)
+            self.open_quota()
+            self.quota_state["sel"] = min(old, max(len(self.quota_state["rows"]) - 1, 0))
+            self.say("quotas refreshed")
+            return
+        if key == "n" and rows:
+            ns_opts = sorted({r["namespace"] for r in rows if r.get("namespace")})
+            ns = st.get("namespace") or ""
+            opts = [""] + ns_opts
+            idx = opts.index(ns) if ns in opts else 0
+            new_ns = opts[(idx + 1) % len(opts)]
+            st["namespace"] = new_ns
+            st["sel"] = 0
+            self.say("namespace: " + (new_ns or "all namespaces"))
+            return
+        if key in (UP, DOWN, PAGEUP, PAGEDOWN):
+            step = 10 if key in (PAGEUP, PAGEDOWN) else 1
+            delta = -step if key in (UP, PAGEUP) else step
+            st["sel"] = max(0, min(n - 1, st.get("sel", 0) + delta))
+
+    def open_drift(self, keep_sel=False):
+        old = (self.drift_state or {}).get("sel", 0) if keep_sel else 0
+        directory = os.path.expanduser(self.config.get("save_dir", ".") or ".")
+        res = drift.scan(self.kube_context or None, directory)
+        rows = res.get("rows") or []
+        self.drift_state = {
+            "directory": directory, "rows": rows,
+            "counts": res.get("counts") or {},
+            "sel": min(old, max(0, len(rows) - 1)), "scroll": 0,
+        }
+        self.screen = SCREEN_DRIFT
+        self.modal = None
+
+    def drift_key(self, key):
+        st = self.drift_state or {}
+        rows = st.get("rows") or []
+        n = max(len(rows), 1)
+        st["sel"] = min(st.get("sel", 0), n - 1)
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self._menu_back(("drift",))
+            return
+        if key == "r":
+            old = st.get("sel", 0)
+            self.open_drift(keep_sel=True)
+            self.drift_state["sel"] = min(old, max(len(self.drift_state["rows"]) - 1, 0))
+            self.say("folder drift refreshed")
+            return
+        if key in (UP, DOWN, PAGEUP, PAGEDOWN):
+            step = 10 if key in (PAGEUP, PAGEDOWN) else 1
+            delta = -step if key in (UP, PAGEUP) else step
+            st["sel"] = max(0, min(n - 1, st.get("sel", 0) + delta))
+            return
+        if key in (ENTER, "v", "l") and rows:
+            row = rows[st.get("sel", 0)]
+            output = row.get("output") or row.get("detail") or "No differences."
+            self._finish_done({
+                "title": f"Drift — {row['name']} ({row['status']})",
+                "path": row.get("path", ""), "output": output,
+                "ok": row.get("status") == "in-sync",
+                "action": "drift",
+            }, SCREEN_DRIFT)
+            return
+
+    def open_delete_impact(self, kind, name, namespace):
+        res = cluster.delete_impact(self.kube_context or None, kind, name,
+                                    namespace or None)
+        self.delete_impact_state = {
+            "kind": kind, "name": name, "namespace": namespace or "",
+            "result": res, "scroll": 0,
+        }
+        self.screen = SCREEN_DELETEIMPACT
+        self.modal = None
+
+    def deleteimpact_key(self, key):
+        st = self.delete_impact_state or {}
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            if self.resource_state is not None:
+                self.screen = SCREEN_RESOURCES
+            else:
+                self._menu_back("resources")
+            return
+        if key == "r":
+            self.open_delete_impact(st.get("kind"), st.get("name"),
+                                    st.get("namespace"))
+            self.say("impact check refreshed")
+            return
+        if key == UP:
+            st["scroll"] = max(0, st.get("scroll", 0) - 1)
+        elif key == DOWN:
+            st["scroll"] = st.get("scroll", 0) + 1
+        elif key == PAGEUP:
+            st["scroll"] = max(0, st.get("scroll", 0) - 10)
+        elif key == PAGEDOWN:
+            st["scroll"] = st.get("scroll", 0) + 10
 
     # ---- generate screen
 
@@ -722,9 +1128,11 @@ class App:
                 }, back)
             else:
                 self.pending_apply = None
+                out = out or "dry-run failed"
+                out = applyops.with_explanation(out, "Why the dry-run failed")
                 self._finish_done({
                     "title": "✗ Server dry-run failed", "path": path,
-                    "output": out or "dry-run failed", "ok": False,
+                    "output": out, "ok": False,
                     "action": "dryrun",
                 }, back)
             return
@@ -736,8 +1144,11 @@ class App:
         if not out:
             out = "applied" if res.ok else "command failed"
         self.pending_apply = None
+        changelog.log_entry(label, "apply", path, out, res.ok)
+        if not res.ok:
+            out = applyops.with_explanation(out)
         self._finish_done({
-            "title": f"✓ Applied to {label}" if res.ok else "✗ Apply failed",
+            "title": f"✓ Applied to {label}" if res.ok else "✗ Apply failed — see reason below",
             "path": path, "output": out, "ok": res.ok, "action": "apply",
         }, back)
 
@@ -823,6 +1234,30 @@ class App:
                 snippet=0, multiline="\n" in inp,
             )
 
+        if self.crd is not None and self.crd.kind != "Secret":
+            hint = secret.field_hint(path)
+            if hint:
+                desc = list(desc) + emit.wrap(hint, 64)
+        if (self.crd is not None and self.crd.kind == "Secret"
+                and path == ["type"]):
+            stype = (self.values or {}).get("type") or "Opaque"
+            options = secret.type_options()
+            selected = options.index(stype) if stype in options else 0
+            info = secret.type_info(stype)
+            desc = list(desc) + emit.wrap(secret.type_hint(stype), 64)
+            if info.get("extra"):
+                desc += emit.wrap(info["extra"], 64)
+            em = EnumModal(title, desc,
+                           _req_info(cursor.required, "Secret type") +
+                           " · t types a custom type",
+                           options, selected, False, list(path))
+            em.details = [
+                f"{name}: {secret.type_description(name)} "
+                f"(required data keys: {', '.join(secret.type_keys(name)) or 'none'})"
+                for name in options
+            ]
+            return em
+
         kind = cursor.kind
         if kind.ty == "object":
             return "expand"
@@ -871,11 +1306,22 @@ class App:
             items = []
             if isinstance(current, dict):
                 items = [(k, v if isinstance(v, str) else "") for k, v in current.items()]
+            secret_map = None
+            if (self.crd is not None and self.crd.kind == "Secret"
+                    and list(path) in (["data"], ["stringData"])):
+                secret_map = list(path)[0]
+                stype = (self.values or {}).get("type") or "Opaque"
+                desc = list(desc) + emit.wrap(secret.type_hint(stype), 64)
+                for skey in secret.key_suggestions(stype):
+                    desc += emit.wrap(f"{skey}: {secret.key_help(stype, skey)}", 64)
             lm = ListModal(
                 title, desc,
                 _req_info(cursor.required, f"map of {kind.value.type_name()} values"),
                 True, items, 0, list(path), "", 0, ("idle",), EditKind("text"), False,
             )
+            if secret_map is not None:
+                lm.secret_map = secret_map
+                lm.info = lm.info + " · type keys suggested when adding"
             if list(path) in (["metadata", "annotations"], ["metadata", "labels"]) and self.crd is not None:
                 lm.annotation_crd = self.crd
                 lm.annotation_labels = list(path)[1] == "labels"
@@ -1037,7 +1483,10 @@ class App:
             else:
                 self.helm_key(key)
         elif self.screen == SCREEN_GENERATE:
-            self.generate_key(key)
+            if self.modal is not None:
+                self._handle_modal_key(key)
+            else:
+                self.generate_key(key)
         elif self.screen == SCREEN_DONE:
             self.done_key(key)
         elif self.screen == SCREEN_KUBECTL:
@@ -1088,11 +1537,30 @@ class App:
             self.profiles_key(key)
         elif self.screen == SCREEN_NETPOL:
             self.netpol_key(key)
+        elif self.screen == SCREEN_CHANGELOG:
+            self.changelog_key(key)
+        elif self.screen == SCREEN_FINALIZERS:
+            self.finalizers_key(key)
+        elif self.screen == SCREEN_WAITREADY:
+            self.waitready_key(key)
+        elif self.screen == SCREEN_STACKS:
+            if self.modal is not None:
+                self._handle_modal_key(key)
+            else:
+                self.stacks_key(key)
+        elif self.screen == SCREEN_QUOTA:
+            self.quota_key(key)
+        elif self.screen == SCREEN_DRIFT:
+            self.drift_key(key)
+        elif self.screen == SCREEN_DELETEIMPACT:
+            self.deleteimpact_key(key)
         if self.modal is not None and isinstance(self.modal, TextModal) and self.helm_mode:
             self._update_autocomplete(self.modal)
         if self.modal is not None and isinstance(self.modal, ListModal):
             if getattr(self.modal, "annotation_crd", None) is not None:
                 self._update_annotation_suggestions(self.modal)
+            if getattr(self.modal, "secret_map", None) is not None:
+                self._update_secret_suggestions(self.modal)
 
     def _expand(self, text):
         return helmmod.expand_helm(text, self.helm_values, self.helm_release,
@@ -1170,6 +1638,17 @@ class App:
 
     def _handle_modal_key(self, key):
         m = self.modal
+        if m is not None and getattr(m, "copy_format", False):
+            n = max(len(m.values), 1)
+            if key == ESC:
+                self.modal = None
+            elif key == UP:
+                m.selected = (m.selected + n - 1) % n
+            elif key == DOWN:
+                m.selected = (m.selected + 1) % n
+            elif key == ENTER:
+                self._commit_copy_format()
+            return
         old_input = m.input if (m is not None and isinstance(m, TextModal)) else None
         inserting = (isinstance(key, str) and len(key) == 1) or key == TAB
         if (m is not None and isinstance(m, TextModal) and key == CTRL_SPACE
@@ -1277,6 +1756,44 @@ class App:
                 return
             if key == ENTER:
                 self._commit_import_prompt()
+                return
+            from .editors import text_key
+            nxt, _ = text_key(self, m, key)
+            self.modal = nxt
+            return
+        if m is not None and getattr(m, "stack_prompt", False):
+            if key == ESC:
+                self.modal = None
+                return
+            if key == ENTER:
+                if getattr(m, "stack_new", False):
+                    self._commit_stack_new()
+                else:
+                    self._commit_stack_add()
+                return
+            from .editors import text_key
+            nxt, _ = text_key(self, m, key)
+            self.modal = nxt
+            return
+        if m is not None and getattr(m, "cani_prompt", False):
+            if key == ESC:
+                self.modal = None
+                return
+            if key == ENTER:
+                self._commit_cani_prompt()
+                return
+            from .editors import text_key
+            nxt, _ = text_key(self, m, key)
+            self.modal = nxt
+            return
+        if m is not None and getattr(m, "finalizer_kind_prompt", False):
+            if key == ESC:
+                self.modal = None
+                if self.finalizers_state is not None and not self.finalizers_state.get("kind"):
+                    self._menu_back(("finalizers",))
+                return
+            if key == ENTER:
+                self._commit_finalizer_kind()
                 return
             from .editors import text_key
             nxt, _ = text_key(self, m, key)
@@ -1412,6 +1929,16 @@ class App:
             self.open_plugins()
         elif typ == "profiles":
             self.open_profiles()
+        elif typ == "changelog":
+            self.open_changelog()
+        elif typ == "finalizers":
+            self.open_finalizers()
+        elif typ == "quota":
+            self.open_quota()
+        elif typ == "stacks":
+            self.open_stacks()
+        elif typ == "drift":
+            self.open_drift()
 
     def _menu_back(self, typ):
         self.screen = SCREEN_MENU
@@ -1488,6 +2015,16 @@ class App:
             self.open_plugins()
         elif key == "m":
             self.open_profiles()
+        elif key == "c":
+            self.open_changelog()
+        elif key == "j":
+            self.open_finalizers()
+        elif key == "Q":
+            self.open_quota()
+        elif key == "a":
+            self.open_stacks()
+        elif key == "g":
+            self.open_drift()
         elif key == ENTER:
             entries = self.menu_entries()
             if self.menu_sel < len(entries):
@@ -1598,6 +2135,16 @@ class App:
                 entries.append(("plugins",))
             if q in "profiles profile share team config presets":
                 entries.append(("profiles",))
+            if q in "change log changelog applies history local":
+                entries.append(("changelog",))
+            if q in "finalizer finalizers stuck terminating delete stuck":
+                entries.append(("finalizers",))
+            if q in "quota quotas resourcequota limit limits usage namespace":
+                entries.append(("quota",))
+            if q in "stacks stack bundle bundles group saved order apply":
+                entries.append(("stacks",))
+            if q in "drift folder compare live saved manifests changed diff":
+                entries.append(("drift",))
             for gname, (glabel, _items) in MENU_GROUPS.items():
                 if q in f"{gname} {glabel} group section":
                     entries.append(("group", gname))
@@ -1662,6 +2209,9 @@ class App:
             return
         elif key == "M":
             self.open_diagram(SCREEN_BROWSER)
+            return
+        elif key == "Y":
+            self.open_copy_formats()
             return
         elif key == "g":
             if self.helm_mode:
@@ -2048,6 +2598,12 @@ class App:
         if key == "M":
             self.open_diagram(SCREEN_GENERATE)
             return
+        if key == "Y":
+            gen = self.gen
+            if gen is not None:
+                self.open_copy_formats(text=gen.preview,
+                                       path=gen.path_input)
+            return
         gen = self.gen
         if not gen:
             return
@@ -2085,11 +2641,22 @@ class App:
         if key == "A" and action == "helm-dryrun":
             self.apply_helm(confirm=True)
             return
+        if key == "w" and action == "apply" and result.get("ok"):
+            self.open_wait_ready(result.get("path"), back=SCREEN_DONE)
+            return
         if key == "r":
             self.pending_apply = None
             back = getattr(self, "done_back", SCREEN_BROWSER)
             if back == SCREEN_LIBRARY:
                 self.open_library()
+            elif back == SCREEN_RBAC:
+                self.screen = SCREEN_RBAC
+            elif back == SCREEN_FINALIZERS:
+                self.screen = SCREEN_FINALIZERS
+            elif back == SCREEN_STACKS:
+                self.open_stacks()
+            elif back == SCREEN_DRIFT:
+                self.open_drift()
             elif back == SCREEN_RESOURCES:
                 self._reload_resources()
             elif back == SCREEN_HELM:
@@ -2435,11 +3002,14 @@ class App:
 
     def open_secret_helper(self):
         stype = (self.values or {}).get("type") or "Opaque"
-        req = secret.type_keys(stype)
+        info = secret.type_info(stype)
         desc = ["One entry per line: key=value or key=@/path/to/file",
-                "Values go into .data as base64. Existing keys stay."]
-        if req:
-            desc.append(f"Type {stype} requires: {', '.join(req)}")
+                "Values go into .data as base64. Existing keys stay.",
+                secret.type_hint(stype)]
+        for key in secret.key_suggestions(stype):
+            desc.append(f"{key}: {secret.key_help(stype, key)}")
+        if info.get("extra"):
+            desc.append(info["extra"])
         m = TextModal(
             title="Secret helper (base64)",
             desc=desc,
@@ -2499,9 +3069,12 @@ class App:
             title = f"✓ Helm release {rel} applied to {label}"
             output = res.out.strip() or f"release {rel} installed or upgraded in {namespace}"
         else:
-            title = "✗ Helm apply failed"
+            title = "✗ Helm apply failed — see reason below"
             output = "\n".join(x for x in (res.out.strip(), res.err.strip()) if x)
             output = output or "helm command failed"
+            output = applyops.with_explanation(output, "Why the Helm apply failed")
+        changelog.log_entry(label, "helm-apply", self.helm_dir, output, res.ok,
+                            release=rel, namespace=namespace)
         self._finish_done({
             "title": title, "path": self.helm_dir, "output": output,
             "ok": res.ok, "action": "helm apply",
@@ -2578,6 +3151,20 @@ class App:
             return
         if key == "C":
             self.open_cluster_diff(row["path"])
+            return
+        if key == "s":
+            m = TextModal(
+                title=f"Add {row['name']} to a stack",
+                desc=["Type an existing stack name, or a new name to create one.",
+                      "Stacks apply their manifests in the order you add them."],
+                info="Enter: add · Esc: cancel", input="", cursor=0,
+                edit=EditKind("text"), path=[], error=None,
+                cel=False, snippet=0, multiline=False,
+            )
+            m.stack_prompt = True
+            m.stack_new = False
+            m.stack_path = row["path"]
+            self.modal = m
             return
         if key == "A":
             try:
@@ -2762,12 +3349,31 @@ class App:
             self._reload_resources()
             self.say(f"restarted {done}/{len(targets)} selected {kind}")
             return
+        if key == "I":
+            self.open_delete_impact(kind, row.get("name", ""),
+                                    row.get("namespace") or "")
+            return
         if key == "d":
             ident = row.get("name", "")
             if st.get("confirm") != ident:
                 st["confirm"] = ident
                 where = f"{row.get('namespace')}/{ident}" if row.get("namespace") else ident
-                self.say(f"press d again to delete {kind}/{where}")
+                imp = cluster.delete_impact(ctx, kind, ident, ns)
+                st["impact"] = imp
+                count = imp.get("count", 0)
+                if count:
+                    names = ", ".join(
+                        f"{d.get('kind')}/{d.get('name')}"
+                        for d in (imp.get("dependents") or [])[:3])
+                    more = f" (+{count - 3} more)" if count > 3 else ""
+                    self.say(f"press d again to delete {kind}/{where} — "
+                             f"impact: {count} dependent(s): {names}{more}")
+                elif imp.get("errors"):
+                    self.say(f"press d again to delete {kind}/{where} — "
+                             f"impact check incomplete: {imp['errors'][0][:80]}")
+                else:
+                    self.say(f"press d again to delete {kind}/{where} — "
+                             f"impact check found no dependents")
                 return
             res = cluster.delete_resource(ctx, kind, ident, ns)
             if res.ok:
@@ -3859,6 +4465,9 @@ class App:
 
     def rbac_key(self, key):
         st = self.rbac_state or {}
+        if self.modal is not None:
+            self._handle_modal_key(key)
+            return
         if key in (ESC, "q"):
             self._menu_back(("rbac",))
             return
@@ -3868,6 +4477,293 @@ class App:
         if key == "r":
             self.open_rbac()
             self.say("RBAC data refreshed")
+            return
+        if key == "i":
+            m = TextModal(
+                title="RBAC can-i check",
+                desc=["Check if the current user may do an action.",
+                      "Format: verb resource [name] [-n namespace] [--as user]",
+                      "Examples: get pods · create deployments.apps web -n prod",
+                      "delete secrets -n default · patch pods/log --subresource=log"],
+                info=f"context: {self.context_label()} · Enter: check · Esc: cancel",
+                input="", cursor=0, edit=EditKind("text"), path=[],
+                error=None, cel=False, snippet=0, multiline=False,
+            )
+            m.cani_prompt = True
+            self.modal = m
+            return
+        if key == UP:
+            st["scroll"] = max(0, st.get("scroll", 0) - 1)
+        elif key == DOWN:
+            st["scroll"] = st.get("scroll", 0) + 1
+        elif key == PAGEUP:
+            st["scroll"] = max(0, st.get("scroll", 0) - 10)
+        elif key == PAGEDOWN:
+            st["scroll"] = st.get("scroll", 0) + 10
+
+    def _commit_cani_prompt(self):
+        m = self.modal
+        if m is None:
+            return
+        text = (m.input or "").strip()
+        try:
+            req = cluster.parse_cani_request(text)
+        except ValueError as exc:
+            m.error = str(exc)
+            return
+        res = cluster.can_i(self.kube_context or None, req)
+        allowed = cluster.can_i_allowed(res)
+        raw = "\n".join(x for x in ((res.out or "").strip(), (res.err or "").strip()) if x)
+        parts = [f"request: {text}"]
+        if raw:
+            parts.append(raw)
+        if allowed is True:
+            title = f"✓ Allowed: {req['verb']} {req['resource']}"
+            parts.append("The current user may do this action.")
+        elif allowed is False:
+            title = f"✗ Not allowed: {req['verb']} {req['resource']}"
+            parts.append("The current user lacks permission. Check RoleBindings and ClusterRoleBindings, or ask a cluster admin.")
+        else:
+            title = "Can-i check result"
+            if not raw:
+                parts.append("kubectl returned no output. Check that kubectl works and the context is reachable.")
+        self.modal = None
+        self._finish_done({
+            "title": title, "path": "", "output": "\n".join(parts),
+            "ok": allowed is not False, "action": "cani",
+        }, SCREEN_RBAC)
+
+    # ---- local change log, finalizer manager, wait for ready
+
+    def open_changelog(self):
+        try:
+            entries = changelog.load()
+        except Exception as exc:  # pragma: no cover - defensive
+            entries = []
+        self.changelog_state = {"entries": entries, "sel": 0,
+                                "expanded": set(), "confirm": None,
+                                "error": None}
+        self.screen = SCREEN_CHANGELOG
+        self.modal = None
+
+    def changelog_key(self, key):
+        st = self.changelog_state or {}
+        entries = st.get("entries") or []
+        n = max(len(entries), 1)
+        st["sel"] = min(st.get("sel", 0), n - 1)
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self._menu_back(("changelog",))
+            return
+        if key == "r":
+            old = st.get("sel", 0)
+            self.open_changelog()
+            self.changelog_state["sel"] = min(old, max(len(self.changelog_state["entries"]) - 1, 0))
+            self.say("change log reloaded")
+            return
+        if key == UP:
+            st["sel"] = (st.get("sel", 0) + n - 1) % n
+            st["confirm"] = None
+            return
+        if key == DOWN:
+            st["sel"] = (st.get("sel", 0) + 1) % n
+            st["confirm"] = None
+            return
+        if key == PAGEUP:
+            st["sel"] = max(0, st.get("sel", 0) - 10)
+            st["confirm"] = None
+            return
+        if key == PAGEDOWN:
+            st["sel"] = min(n - 1, st.get("sel", 0) + 10)
+            st["confirm"] = None
+            return
+        if not entries:
+            return
+        if key in (ENTER, "v"):
+            if st["sel"] in st["expanded"]:
+                st["expanded"].discard(st["sel"])
+            else:
+                st["expanded"].add(st["sel"])
+            return
+        if key == "d":
+            idx = st["sel"]
+            if st.get("confirm") != ("del", idx):
+                st["confirm"] = ("del", idx)
+                self.say("press d again to delete this change log entry")
+                return
+            st["confirm"] = None
+            changelog.remove(idx)
+            old = min(idx, max(len(changelog.load()) - 1, 0))
+            self.open_changelog()
+            self.changelog_state["sel"] = old
+            self.say("deleted change log entry")
+            return
+        if key == "x":
+            if st.get("confirm") != ("clear",):
+                st["confirm"] = ("clear",)
+                self.say("press x again to clear the whole change log")
+                return
+            st["confirm"] = None
+            changelog.clear()
+            self.open_changelog()
+            self.say("change log cleared")
+
+    def open_finalizers(self, kind=None, keep_sel=False):
+        if self.contexts_info is None:
+            self.refresh_contexts()
+        old = (self.finalizers_state or {}).get("sel", 0) if keep_sel else 0
+        if not kind:
+            if self.screen != SCREEN_FINALIZERS or self.finalizers_state is None:
+                self.finalizers_state = {"kind": "", "rows": [], "sel": 0,
+                                         "confirm": None, "error": None,
+                                         "result": None}
+            m = TextModal(
+                title="Finalizers — resource kind",
+                desc=["Type a resource kind to list objects that have finalizers.",
+                      "Examples: volumes.longhorn.io · pvc · secrets · deployments",
+                      "Press k on the list to change the kind."],
+                info=f"context: {self.context_label()} · Enter: list · Esc: cancel",
+                input="", cursor=0, edit=EditKind("text"), path=[],
+                error=None, cel=False, snippet=0, multiline=False,
+            )
+            m.finalizer_kind_prompt = True
+            self.screen = SCREEN_FINALIZERS
+            self.modal = m
+            return
+        res = cluster.list_finalizers(self.kube_context or None, kind)
+        rows = res.get("rows") or []
+        self.finalizers_state = {
+            "kind": kind, "rows": rows,
+            "sel": min(old, max(len(rows) - 1, 0)),
+            "confirm": None, "error": res.get("error"),
+            "result": (self.finalizers_state or {}).get("result") if keep_sel else None,
+        }
+        self.screen = SCREEN_FINALIZERS
+        self.modal = None
+
+    def _commit_finalizer_kind(self):
+        m = self.modal
+        if m is None:
+            return
+        kind = (m.input or "").strip()
+        if not kind:
+            m.error = "enter a resource kind, e.g. pvc or volumes.longhorn.io"
+            return
+        self.open_finalizers(kind)
+
+    def finalizers_key(self, key):
+        st = self.finalizers_state or {}
+        if self.modal is not None:
+            self._handle_modal_key(key)
+            return
+        rows = st.get("rows") or []
+        n = max(len(rows), 1)
+        st["sel"] = min(st.get("sel", 0), n - 1)
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self._menu_back(("finalizers",))
+            return
+        if key == "k":
+            self.open_finalizers()
+            return
+        if key == "r":
+            kind = st.get("kind")
+            if kind:
+                self.open_finalizers(kind, keep_sel=True)
+                self.say("finalizer list refreshed")
+            else:
+                self.open_finalizers()
+            return
+        if key == UP:
+            st["sel"] = (st.get("sel", 0) + n - 1) % n
+            st["confirm"] = None
+            return
+        if key == DOWN:
+            st["sel"] = (st.get("sel", 0) + 1) % n
+            st["confirm"] = None
+            return
+        if not rows:
+            return
+        row = rows[st["sel"]]
+        ident = f"{row.get('namespace')}/{row.get('name')}"
+        if key == "d":
+            if st.get("confirm") != ident:
+                st["confirm"] = ident
+                count = len(row.get("finalizers") or [])
+                self.say(f"press d again to remove {count} finalizer(s) from {ident}")
+                return
+            st["confirm"] = None
+            kind = st.get("kind") or row.get("kind") or ""
+            res = cluster.remove_finalizers(self.kube_context or None, kind,
+                                            row.get("name") or "",
+                                            row.get("namespace") or "", [])
+            if res.ok:
+                st["result"] = f"removed finalizers from {ident}"
+                self.say(st["result"])
+                self.open_finalizers(kind, keep_sel=True)
+            else:
+                st["result"] = (res.err or res.out or "patch failed").strip()[:200]
+                self.say(f"finalizer removal failed: {st['result'][:120]}")
+
+    def open_wait_ready(self, path=None, back=SCREEN_DONE, refs=None, auto=False):
+        refs = refs if refs is not None else applyops.parse_resources_file(path or "")
+        if not refs:
+            self.say("no named resources in the manifest to wait for")
+            return
+        if self.contexts_info is None:
+            self.refresh_contexts()
+        try:
+            timeout = int(self.config.get("wait_timeout", 60) or 60)
+        except (TypeError, ValueError):
+            timeout = 60
+        ctx = self.kube_context or None
+        if auto:
+            result = cluster.wait_ready(ctx, refs, timeout=timeout)
+        else:
+            result = cluster.check_ready(ctx, refs)
+            result.setdefault("timed_out", False)
+            result.setdefault("checks", 1)
+            result.setdefault("elapsed", 0.0)
+        status = ("ready" if result.get("ok") else
+                  ("timeout" if result.get("timed_out") else "not ready"))
+        self.wait_state = {
+            "path": path or "", "refs": refs, "result": result,
+            "status": status, "back": back, "timeout": timeout, "scroll": 0,
+        }
+        self.screen = SCREEN_WAITREADY
+        self.modal = None
+
+    def waitready_key(self, key):
+        st = self.wait_state or {}
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self.screen = st.get("back") or SCREEN_DONE
+            self.wait_state = None
+            return
+        refs = st.get("refs") or []
+        ctx = self.kube_context or None
+        if key == "r" and refs:
+            res = cluster.check_ready(ctx, refs)
+            res.setdefault("timed_out", False)
+            res.setdefault("checks", 1)
+            res.setdefault("elapsed", 0.0)
+            st["result"] = res
+            st["status"] = "ready" if res.get("ok") else "not ready"
+            self.say("readiness refreshed")
+            return
+        if key == "w" and refs:
+            timeout = int(st.get("timeout") or 60)
+            res = cluster.wait_ready(ctx, refs, timeout=timeout)
+            st["result"] = res
+            st["status"] = ("ready" if res.get("ok") else
+                            ("timeout" if res.get("timed_out") else "not ready"))
+            self.say("all resources are Ready" if res.get("ok") else "wait ended — not all resources are Ready")
             return
         if key == UP:
             st["scroll"] = max(0, st.get("scroll", 0) - 1)
@@ -4878,6 +5774,26 @@ class App:
         if getattr(m, "_sug_sig", None) != sig:
             m.sug_sel = 0
             m._sug_sig = sig
+
+    def _update_secret_suggestions(self, m):
+        if m is None or getattr(m, "secret_map", None) is None:
+            return
+        stage = m.stage if m.stage else ("idle",)
+        stype = (self.values or {}).get("type") or "Opaque"
+        if stage[0] == "add_key":
+            token = m.input or ""
+            existing = {k for k, _ in m.items}
+            cands = [key for key in secret.key_suggestions(stype)
+                     if key not in existing and token.lower() in key.lower()]
+            m.suggestions = cands[:30]
+            sig = (stage, m.input)
+            if getattr(m, "_sug_sig", None) != sig:
+                m.sug_sel = 0
+                m._sug_sig = sig
+            m.sug_sel = min(getattr(m, "sug_sel", 0),
+                            max(0, len(m.suggestions) - 1))
+        else:
+            m.suggestions = []
 
     def _helm_annotation_context(self, m, before):
         """Detect an annotations:/labels: block in Helm values or templates."""

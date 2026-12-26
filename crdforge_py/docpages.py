@@ -244,7 +244,11 @@ RAW_PAGES += [
         - `/` searches on the menu and in the browser.
         - `F1` opens the key-binding helper anywhere. `?` opens it when not typing.
         - Cluster shortcuts: `k` security check, `n` node health and drain,
-          `t` ingress and certificates, `v` PVCs and storage, `r` RBAC.
+          `t` ingress and certificates, `v` PVCs and storage, `r` RBAC,
+          `Q` namespace quotas.
+        - Recovery shortcuts: `c` local change log of applies, `j` finalizer
+          manager for stuck objects.
+        - Tools shortcuts: `a` saved stacks, `g` folder drift view.
         - Offline lint: `crdforge lint FILE...` checks YAML style and schema.
         - Image puller: `L` credentials, `N` SSH nodes, `t` pull status,
           `S` run over SSH; Helm screen `V` shows values diff and rollback.
@@ -1148,11 +1152,21 @@ RAW_PAGES += [
 
         | Key | Action |
         | --- | --- |
-        | `r` | Back to the browser |
+        | `A` | Apply now (after a passed server dry-run) |
+        | `w` | Wait for the applied resources to become Ready |
+        | `r` | Back to the previous screen |
         | `q` / `Esc` | Quit |
+
+        When an apply or dry-run fails, the Done screen adds a **Why it
+        failed** block with the likely cause and a next step. Causes include an
+        admission webhook rejection, RBAC denial, quota or LimitRange blocks,
+        immutable fields, unknown fields, a missing CRD, or a lost cluster
+        connection.
 
         ## Notes
 
+        - A successful apply is recorded in the local change log (`c` on the
+          root menu).
         - Files are written as UTF-8 with a trailing newline.
         - Multi-document output joins documents with `---`.
         - If the folder does not exist, the write fails and the error shows
@@ -3118,6 +3132,8 @@ RAW_PAGES += [
         | `plugin_dir` | `"plugins"` | Local folder for plugin action files |
         | `profile_dir` | `"profiles"` | Local folder for config profiles |
         | `report_dir` | `"reports"` | Folder for exported cluster reports |
+        | `changelog_size` | `200` | Number of entries kept in the local apply change log |
+        | `wait_timeout` | `60` | Seconds to wait for resources to become Ready |
 
         ## Validation rules
 
@@ -3544,9 +3560,18 @@ RAW_PAGES += [
         | `schema.py` | Registry, sections, CRD parse to `Directive` trees |
         | `emit.py` | YAML writer, formatting, validation |
         | `editors.py` | Text, enum, and list/map modal editors |
-        | `cluster.py` | Live cluster helpers: contexts, dashboard, logs, resources, actions, events, port-forward, dry-run, import, apply, diff, helm apply |
+        | `cluster.py` | Live cluster helpers: contexts, dashboard, logs, resources, actions, events, port-forward, dry-run, import, apply, diff, helm apply, auth can-i, finalizers, readiness polling, quotas, delete impact |
+        | `applyops.py` | Resource refs, apply failure explanations, and Ready condition parsing |
+        | `changelog.py` | Local change log of applies (`.changelog.json` next to `config.toml`) |
+        | `stacks.py` | Saved stacks (`.stacks.json`): ordered manifest lists applied together |
+        | `copyformats.py` | Copy manifest as YAML, masked YAML, kubectl commands, Kustomize, or Argo CD |
+        | `redact.py` | Mask Secret `data` and `stringData` values for copy and export |
+        | `drift.py` | Folder drift scan: compare saved manifests with the live cluster |
+        | `quota.py` | ResourceQuota quantity parsing and usage rows |
+        | `impact.py` | Delete impact checks and dependency matchers |
+        | `doctor.py` | Setup checks for `crdforge doctor` |
         | `nodeconfig.py` | Native TOML/JSON/unit/sysctl exports with import metadata |
-        | `secret.py` | Secret base64 helper, type keys, and decoded Secret view |
+        | `secret.py` | Secret types and key help, field Secret hints, base64 helper, and decoded Secret view |
         | `validate.py` | Offline manifest schema check against bundled CRD schemas |
         | `manifestlib.py` | Saved manifest listing and delete for the library screen |
         | `backup.py` | Backup archives and safe restore |
@@ -4511,7 +4536,12 @@ RAW_PAGES += [
         - `v` / **Cluster → Storage** lists PVCs, PVs, StorageClasses, and
           volume state.
         - `r` / **Cluster → RBAC** shows Roles, ClusterRoles, bindings, and
-          risky rules such as wildcard verbs.
+          risky rules such as wildcard verbs. Press `i` for a `kubectl auth
+          can-i` check. Type `verb resource [name] [-n namespace]`, for
+          example `create deployments.apps web -n prod`, then press `Enter`.
+          The result says Allowed or Not allowed with the raw kubectl output.
+          Add `--as user` or `--as-group group` to test another identity and
+          `--subresource=name` for subresources.
         - `k` / **Cluster → Security** runs the security scan and exports
           reports.
 
@@ -4690,6 +4720,487 @@ RAW_PAGES += [
         Change them with `crdforge config edit`, or edit
         `~/.config/crdforge/config.toml`. The configuration overview page
         lists every key.
+        """,
+        None,
+        None,
+    ),
+]
+
+# ===========================================================================
+# Secret guidance and cluster operations
+# ===========================================================================
+
+RAW_PAGES += [
+    (
+        "secret-types", "TUI screens", "Secret types and required keys",
+        "Know which Secret type a CRD field needs and which data keys it wants.",
+        """
+        ## Why the Secret type matters
+
+        A Kubernetes Secret has a `type` field. The type tells Kubernetes and
+        the consumer which keys `data` or `stringData` must hold. For example,
+        an Ingress TLS field wants `kubernetes.io/tls` with `tls.crt` and
+        `tls.key`. An image pull Secret wants `kubernetes.io/dockerconfigjson`
+        with `.dockerconfigjson`.
+
+        ## In the Secret browser
+
+        Open the native `Secret` kind from the browser. The top bar shows the
+        current type and the keys it needs, for example
+        `secret type: kubernetes.io/tls (needs: tls.crt, tls.key)`.
+
+        Press `Enter` on the `type` field to open the type picker. It lists
+        the known types:
+
+        | Type | Required data keys |
+        | --- | --- |
+        | `Opaque` | none (any keys) |
+        | `kubernetes.io/tls` | `tls.crt`, `tls.key` (optional `ca.crt`) |
+        | `kubernetes.io/basic-auth` | `username`, `password` |
+        | `kubernetes.io/ssh-auth` | `ssh-privatekey` |
+        | `kubernetes.io/dockerconfigjson` | `.dockerconfigjson` |
+        | `kubernetes.io/dockercfg` | `.dockercfg` |
+        | `kubernetes.io/service-account-token` | `token`, `ca.crt`, `namespace` |
+        | `bootstrap.kubernetes.io/token` | `token-id`, `token-secret` |
+
+        The picker shows the description and required keys of the selected
+        type. Press `t` to type a custom type.
+
+        When you change the type, crdforge updates the keys:
+
+        - New required keys are added to `.data` and `.stringData` as empty
+          values.
+        - Empty keys from the old type are removed.
+        - Non-empty values you entered are kept, so you can switch back and
+          lose nothing.
+
+        ## In data and stringData
+
+        Open `.data` or `.stringData` and press `a` to add a key. The modal
+        describes the current type and each key. Start typing, or press `Tab`
+        while the suggestion list shows the type keys (required keys first,
+        then optional keys). Existing keys are not suggested again. Custom
+        keys are always allowed: type any key you need.
+
+        To add several base64 values at once, press `k` for the Secret helper.
+        Press `V` for the Secret view with masked values, reveal (`v`), and
+        copy (`c`).
+
+        ## Hints on CRD fields
+
+        In the editor of other kinds, a field that references a Secret shows a
+        hint with the Secret type to create. Examples:
+
+        - `spec.tls[].secretName` on an Ingress: `kubernetes.io/tls`.
+        - `imagePullSecrets`: `kubernetes.io/dockerconfigjson`.
+        - A generic `secretName` or `credentialSecret`: `Opaque`.
+
+        Create the Secret first with that type, then fill in the referenced
+        fields. This also works when the Secret is created by another tool.
+        """,
+        None,
+        None,
+    ),
+    (
+        "apply-failures", "TUI screens", "Explain apply failures",
+        "Turn kubectl and Helm errors into a plain cause and next step.",
+        """
+        When the server dry-run or the real apply fails, the Done screen keeps
+        the raw output and adds a **Why it failed** block.
+
+        The block names the likely cause and gives one next step. Known
+        causes:
+
+        - **Admission webhook rejected the change** — shows the webhook name
+          and its message. Check the policy and the webhook logs.
+        - **Access denied by RBAC** — the current user lacks permission. Use
+          the RBAC screen and press `i` for a `kubectl auth can-i` check.
+        - **Namespace quota exceeded** — a ResourceQuota blocks the request.
+        - **LimitRange blocked the resource size** — CPU or memory is outside
+          the namespace limits.
+        - **An immutable field cannot change** — remove the field, or delete
+          and recreate the object.
+        - **The cluster does not accept this field** — the installed CRD may be
+          older than the bundled schema.
+        - **The CRD for this kind is not installed** — the apiVersion is not
+          served in this cluster.
+        - **The namespace does not exist** — create it or pick an existing one.
+        - **The API server rejected a field value** — read the invalid field
+          path and fix the value.
+        - **The cluster is not reachable or the login expired** — check the
+          context and credentials.
+        - **Helm causes** — a pending Helm operation, or a resource that
+          already exists outside the release.
+
+        If no known pattern matches, the block says the command failed and
+        suggests checking the cluster events for the resource.
+
+        The explanation is text only. It does not change the error or the
+        exit state. Failed applies are still sent to the local change log with
+        `ok: false`.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-changelog", "TUI screens", "Local change log",
+        "See every apply with its time, context, resources, and result.",
+        """
+        Press `c` on the root menu, or open **Tools → Change log**. Each real
+        apply from crdforge adds an entry: the time, the kubeconfig context,
+        the action (`apply` or `helm-apply`), the resources, the result, and a
+        short summary. Helm entries use `helm:<release> -n <namespace>`.
+
+        Server dry-runs are not recorded. Only a real apply that ran
+        `kubectl apply` or a real `helm upgrade --install` is written.
+
+        The log is local. It is stored as `.changelog.json` next to
+        `config.toml`, newest first. The number of entries is set by
+        `changelog_size` (default 200). It does not read the cluster audit
+        log.
+
+        Keys:
+
+        - `↑` / `↓` pick an entry.
+        - `Enter` or `v` expand the entry to show the stored output.
+        - `d` twice deletes the selected entry.
+        - `x` twice clears the whole log.
+        - `r` reloads the file.
+        - `Esc` returns to the menu.
+
+        Use it to answer "what did I change and when?" on this machine. For
+        team-wide history, use the cluster audit log or Git.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-finalizers", "TUI screens", "Stuck finalizer manager",
+        "Find objects with finalizers and remove them on purpose.",
+        """
+        Finalizers block deletion until a controller removes them. A broken
+        controller leaves objects in `Terminating` for a long time. The
+        Finalizer manager helps you find and release them.
+
+        Press `j` on the root menu, or open **Cluster → Finalizers**. Enter a
+        resource kind or resource.group name. Examples:
+
+        - `volumes.longhorn.io`
+        - `pvc`
+        - `secrets`
+        - `deployments`
+
+        crdforge runs `kubectl get <kind> -A -o json` and lists only objects
+        with `metadata.finalizers`. Objects with a `deletionTimestamp` (stuck
+        in `Terminating`) are listed first and marked `TERMINATING`.
+
+        Keys:
+
+        - `↑` / `↓` pick an object.
+        - `d` twice removes all finalizers from the selected object with a
+          merge patch that sets `metadata.finalizers` to `null`.
+        - `k` changes the resource kind.
+        - `r` refreshes the list.
+        - `Esc` goes back.
+
+        **Warning:** removing a finalizer skips cleanup. Do it only when you
+        know the controller is gone or the object must be released. Check the
+        controller logs first. Use `d` only on objects you mean to release.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-waitready", "TUI screens", "Wait for ready after apply",
+        "Check the Ready condition of applied objects and wait with a timeout.",
+        """
+        After a successful `kubectl apply`, the Done screen shows
+        `w: wait for ready`. Press `w` to open the Wait for ready screen.
+
+        crdforge reads the manifest, finds each named resource, and runs
+        `kubectl get` for it. It then reads `status.conditions`:
+
+        - `Ready=True` (or `Available=True`) means ready.
+        - `Ready=False` (or `Pending`, `ContainerCreating`) means pending;
+          the reason and message are shown.
+        - `deletionTimestamp` set means deleting; this counts as not ready.
+        - A Pod with phase `Running` or `Succeeded` counts as ready.
+        - An object with no conditions and no status counts as ready once it
+          exists.
+
+        Keys:
+
+        - `r` checks the Ready state once.
+        - `w` polls until every resource is Ready or `wait_timeout` seconds
+          pass (default 60). Polling uses `kubectl get`, so it needs a
+          reachable context.
+        - `↑` / `↓` scroll the condition list.
+        - `Esc` returns to the Done screen.
+
+        The screen shows each resource, its state, the reason, and its
+        conditions. If the timeout ends first, it says how many seconds
+        passed and marks the resources that are not Ready. Raise or lower
+        `wait_timeout` in `config.toml` as needed.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-rbac-can-i", "TUI screens", "RBAC can-i check",
+        "Ask the API server whether the current user may do an action.",
+        """
+        Open **Cluster → RBAC** (shortcut `r`) and press `i`. A small prompt
+        opens. Type a request in this form:
+
+        ```text
+        verb resource [name] [-n namespace] [--subresource=name]
+                      [--as user] [--as-group group]
+        ```
+
+        Examples:
+
+        - `get pods`
+        - `create deployments.apps web -n prod`
+        - `delete secrets -n default`
+        - `patch pods/log app-0 -n prod --subresource=log`
+        - `get configmaps --as system:serviceaccount:prod:worker`
+
+        Press `Enter`. crdforge runs `kubectl auth can-i` with the selected
+        context and shows the result on the Done screen:
+
+        - **✓ Allowed** — the output starts with `yes`.
+        - **✗ Not allowed** — the output starts with `no`. Check the
+          RoleBindings and ClusterRoleBindings, or ask a cluster admin.
+
+        Press `r` on the result to return to the RBAC screen. The check does
+        not change anything in the cluster. The raw kubectl output is kept on
+        the result screen.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-stacks", "TUI screens", "Saved stacks and bundles",
+        "Save related manifests as one stack and apply them in order.",
+        """
+        A stack is a saved, ordered list of manifest files. Use it for a group
+        that must be applied together, such as a Namespace, a Secret, and the
+        custom resource that uses them.
+
+        ## Add manifests
+
+        1. Open **Manifests → Manifest library**.
+        2. Pick a saved manifest and press `s`.
+        3. Type a stack name. Use an existing name to add to it, or a new name
+           to create the stack.
+
+        You can also open **Tools → Stacks** (shortcut `a`), press `n` to
+        create an empty stack, then press `s` on a stack and type a manifest
+        path.
+
+        ## Apply, edit, remove
+
+        - `Enter` or `v` expands the stack and shows its paths in order.
+        - `a` applies the stack's manifests in saved order. When
+          `server_dry_run` is true, crdforge dry-runs every file first. It
+          stops on the first failure and adds the **Why it failed** block.
+        - Each real apply is written to the local change log.
+        - `x` twice removes the last manifest from the stack.
+        - `d` twice deletes the whole stack.
+        - `r` reloads the list.
+
+        Stacks are stored as `.stacks.json` next to `config.toml`. Paths are
+        absolute. Missing files are marked `[missing]` and block the apply.
+        """,
+        None,
+        None,
+    ),
+    (
+        "feature-copy-redact", "TUI screens", "Copy formats and Secret masking",
+        "Copy a manifest as kubectl commands, Kustomize, Argo CD, or masked YAML.",
+        """
+        Press `Y` in the browser or on the Generate screen. A picker opens with
+        these formats:
+
+        - **YAML (clean manifest)** — the current manifest as YAML.
+        - **YAML with Secret values masked** — Secret `data` and `stringData`
+          values become `******`. Key names and the Secret `type` stay.
+        - **kubectl commands** — a `kubectl apply -f -` heredoc with the
+          manifest on standard input. It adds `--context` when you picked a
+          context.
+        - **Kustomize kustomization.yaml** — a small kustomization that points
+          to the manifest file. It adds `namespace` when all documents share
+          one namespace.
+        - **Argo CD Application** — an Application that points at the manifest
+          folder. Replace the `repoURL` placeholder with your Git URL.
+
+        Pick a format with `↑` / `↓` and press `Enter`. crdforge copies the
+        text to the clipboard and closes the picker.
+
+        The masked YAML format is for sharing. It keeps key names so readers
+        still see which keys the Secret needs, but it removes the values.
+
+        For files, use `crdforge redact FILE` to print masked YAML, or add
+        `--out FILE` to write it.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-deleteimpact", "TUI screens", "Delete impact check",
+        "See which objects depend on a resource before you delete it.",
+        """
+        On the Cluster resources screen, pick a row and press `I`. The Delete
+        impact screen lists objects that depend on the selected resource. The
+        checks include:
+
+        - **Namespace** — common objects in that namespace.
+        - **Node** — pods that run on the node.
+        - **StorageClass** — PVCs that use it.
+        - **PVC** — pods that mount it.
+        - **PV** — PVCs bound to it.
+        - **Secret / ConfigMap** — pods that read it, and ServiceAccounts that
+          pull images with the Secret.
+        - **ServiceAccount** — pods that run as it.
+        - **Service** — Ingresses that route to it.
+        - **Deployment / StatefulSet / DaemonSet** — pods selected by it.
+        - **CRD** — custom resources of that kind.
+
+        Keys: `↑` / `↓` scroll, `r` runs the check again, `Esc` returns to the
+        resource list.
+
+        The normal delete still uses `d` twice. On the first `d`, crdforge
+        runs the impact check and shows a short summary in the footer. If
+        objects depend on the resource, the message says how many and names
+        the first few. Press `I` to read the full list before the second `d`.
+
+        This check is a guide. It uses common reference rules. Controllers and
+        custom operators can have other links.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-quota", "TUI screens", "Namespace quota view",
+        "Show ResourceQuota usage and hard limits per namespace.",
+        """
+        Press `Q` on the root menu, or open **Cluster → Quotas**. crdforge
+        reads `ResourceQuota` objects with one `kubectl get resourcequotas -A`
+        call and shows `status.used` against `status.hard` for each resource.
+
+        Each quota shows a level:
+
+        - **ok** — below 80% of the hard limit.
+        - **warn** — 80% to 99%.
+        - **full** — 100% or more.
+        - **unknown** — the values could not be compared.
+
+        Each resource row shows the used value, the hard limit, the percent,
+        and a small bar. CPU millicores, memory and storage units (`Ki`, `Mi`,
+        `Gi`, and others), and plain counts are parsed and compared.
+
+        Keys: `↑` / `↓` pick a quota, `n` cycles the namespace filter, `r`
+        refreshes the data, and `Esc` goes back.
+
+        To fix a full quota, free unused objects in the namespace or ask a
+        cluster admin to raise the ResourceQuota.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-drift", "TUI screens", "Folder drift view",
+        "Compare all saved manifests in a folder with the live cluster.",
+        """
+        Press `g` on the root menu, or open **Tools → Folder drift**. crdforge
+        reads every saved manifest in `save_dir` and runs `kubectl diff` for
+        each file.
+
+        The header shows counts:
+
+        - **in sync** — no differences.
+        - **changed** — the live object differs from the file.
+        - **missing** — the object does not exist in the cluster.
+        - **error** — the diff command failed.
+
+        Keys: `↑` / `↓` pick a file, `Enter` or `v` opens the diff on the Done
+        screen, `r` scans the folder again, and `Esc` goes back.
+
+        The scan is read-only. It does not apply or change anything. From the
+        CLI, use `crdforge drift [DIR]` for the same status list.
+        """,
+        None,
+        None,
+    ),
+    (
+        "cmd-doctor", "CLI commands", "crdforge doctor",
+        "Check the local setup before you use cluster features.",
+        """
+        ```sh
+        crdforge doctor
+        crdforge doctor --context prod
+        ```
+
+        `crdforge doctor` checks:
+
+        - The Python version (3.9 or newer).
+        - The config file parses, and the config folder is writable.
+        - `kubectl` and `helm` are on `PATH`.
+        - A kubeconfig context is selected.
+        - The cluster answers `kubectl get --raw=/version`.
+        - `kubectl auth can-i list pods` for the selected context.
+        - `save_dir` exists and is writable (a missing folder is a warning).
+
+        Each line starts with `[OK]`, `[WARN]`, or `[FAIL]`. Warnings do not
+        fail the command. Any `[FAIL]` sets exit code 1.
+
+        Use it first when a cluster screen reports an error. It separates a
+        missing tool or bad config from a cluster or permission problem.
+        """,
+        None,
+        None,
+    ),
+    (
+        "cmd-redact", "CLI commands", "crdforge redact",
+        "Print a manifest with Secret values masked.",
+        """
+        ```sh
+        crdforge redact secret.yaml
+        crdforge redact secret.yaml --out masked.yaml
+        ```
+
+        `crdforge redact FILE` reads one manifest file, masks `data` and
+        `stringData` values in every `Secret` document, and prints the YAML.
+        Key names and the Secret `type` stay visible. Other kinds are printed
+        unchanged.
+
+        With `--out FILE`, the masked YAML goes to that file instead of the
+        terminal. Use it before you share a manifest, open an issue, or attach
+        output to a report.
+
+        The same masking is in the browser and Generate screen: press `Y` and
+        pick **YAML with Secret values masked**.
+        """,
+        None,
+        None,
+    ),
+    (
+        "cmd-drift", "CLI commands", "crdforge drift",
+        "Compare saved manifests in a folder with the live cluster.",
+        """
+        ```sh
+        crdforge drift
+        crdforge drift ./manifests
+        crdforge drift --context prod
+        ```
+
+        `crdforge drift [DIR]` scans every `.yaml`, `.yml`, and `.json`
+        manifest in `DIR` (default: `save_dir`) and runs `kubectl diff` for each
+        file. It prints one line per file with `in-sync`, `changed`, `missing`,
+        or `error`, then a short count summary.
+
+        The command is read-only. It does not apply or change anything. Use
+        **Tools → Folder drift** (shortcut `g`) for the interactive view.
         """,
         None,
         None,

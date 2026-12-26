@@ -119,11 +119,27 @@ files. Live objects can be imported with kind, name, and optional namespace;
 the import strips read-only metadata and `status`, then opens the object in
 the schema tree.
 
-## Secrets helper
+## Secrets helper and Secret types
 
-The Secret kind stays in the schema browser. Press `k` on the Secret kind to
-open the secret helper. Enter `key=value` lines or `key=@/path/to/file` lines.
-The helper base64-encodes the values into `.data` and keeps existing keys.
+The Secret kind stays in the schema browser. The browser header shows the
+current Secret type and the data keys it needs. Press `Enter` on `type` to
+open a type picker (`Opaque`, `kubernetes.io/tls`, `kubernetes.io/basic-auth`,
+`kubernetes.io/ssh-auth`, `kubernetes.io/dockerconfigjson`,
+`kubernetes.io/dockercfg`, `kubernetes.io/service-account-token`,
+`bootstrap.kubernetes.io/token`, or a custom type with `t`). Each option
+shows its description and required keys.
+
+When the type changes, crdforge adds the new required keys to `.data` and
+`.stringData`, removes empty keys of the old type, and keeps non-empty values.
+The `.data` and `.stringData` map editors describe the current type and its
+keys; adding a key suggests the type keys (with their value help) and always
+allows custom keys. Fields on other CRDs that reference a Secret (for example
+Ingress `spec.tls[].secretName` or `imagePullSecrets`) show the Secret type to
+create.
+
+Press `k` on the Secret kind to open the secret helper. Enter `key=value`
+lines or `key=@/path/to/file` lines. The helper base64-encodes the values into
+`.data` and keeps existing keys. Press `V` to open the Secret view.
 
 ## Helper screens, safety checks, backups, and diagrams
 
@@ -146,9 +162,59 @@ The helper base64-encodes the values into `.data` and keeps existing keys.
   unknown fields are warnings.
 - **Secret decode view and type keys** — choosing a Secret type adds its
   required keys to `.data` and `.stringData` (for example `.dockerconfigjson`
-  for `kubernetes.io/dockerconfigjson`). Press `V` in the Secret browser to
-  open the decode view: values are masked, `v` reveals, and `c` copies the
-  decoded value.
+  for `kubernetes.io/dockerconfigjson`), removes empty old keys, and keeps
+  non-empty values. Press `V` in the Secret browser to open the decode view:
+  values are masked, `v` reveals, and `c` copies the decoded value.
+- **Explain apply failures** — after a failed server dry-run or apply, the
+  Done screen adds a **Why it failed** block. It names the likely cause and a
+  next step (admission webhook, RBAC, quota, LimitRange, immutable or unknown
+  field, missing CRD, missing namespace, connection, or Helm lock/ownership).
+- **Wait for ready after apply** — press `w` on the Done screen after a
+  successful apply. The Wait screen shows the Ready condition of each applied
+  object; `r` checks once, `w` polls until ready or `wait_timeout` seconds
+  (default 60) pass.
+- **Local change log** — `c` on the root menu (or **Tools → Change log**)
+  lists each real apply and Helm apply with time, context, resources, result,
+  and output. Entries are stored in `.changelog.json` next to `config.toml`;
+  `Enter` expands, `d` twice deletes one entry, and `x` twice clears the log.
+  Server dry-runs are not recorded.
+- **RBAC can-i check** — on the RBAC screen press `i` and enter
+  `verb resource [name] [-n namespace] [--subresource=name] [--as user]
+  [--as-group group]`. crdforge runs `kubectl auth can-i` and shows Allowed
+  or Not allowed with the raw output.
+- **Stuck finalizer manager** — `j` on the root menu (or **Cluster →
+  Finalizers**) asks for a resource kind such as `volumes.longhorn.io` or
+  `pvc`, lists objects with finalizers (terminating objects first), and `d`
+  twice removes all finalizers from the selected object. Use it only when the
+  controller is gone; it skips cleanup.
+- **Saved stacks and bundles** — in the manifest library press `s` to add the
+  selected manifest to a stack, or open **Tools → Stacks** (shortcut `a`).
+  Stacks keep an ordered list of manifest paths in `.stacks.json` next to
+  `config.toml`. Press `a` on a stack to dry-run and apply every manifest in
+  order. Each real apply goes to the local change log. `s` adds a path, `x`
+  twice removes the last path, and `d` twice deletes the stack.
+- **Copy in other formats and redact secrets** — press `Y` in the browser or
+  on Generate. Pick clean YAML, YAML with Secret `data` and `stringData`
+  values masked as `******`, `kubectl apply -f -` commands, a
+  `kustomization.yaml`, or an Argo CD Application. crdforge copies the text to
+  the clipboard. The CLI has `crdforge redact FILE [--out FILE]`.
+- **Delete impact check** — on the Cluster resources list press `I` to see
+  what depends on the selected object: pods on a node, PVCs using a
+  StorageClass, pods mounting a PVC, pods reading a Secret or ConfigMap,
+  Ingresses routing to a Service, custom resources of a CRD, and more. The
+  first `d` also shows a short impact summary before the second `d` deletes.
+- **Namespace quota view** — `Q` on the root menu (or **Cluster → Quotas**)
+  reads ResourceQuota objects and shows used values against hard limits with a
+  percent and bar. Levels are ok, warn (80%+), full (100%+), and unknown. `n`
+  filters by namespace and `r` refreshes.
+- **Folder drift view** — `g` on the root menu (or **Tools → Folder drift**)
+  runs `kubectl diff` for every saved manifest in `save_dir` and lists each as
+  in sync, changed, missing, or error. `Enter` shows the diff. The scan is
+  read-only.
+- **Doctor command** — `crdforge doctor [--context NAME]` checks the Python
+  version, config file and folder, `kubectl` and `helm` on PATH, the selected
+  context, cluster reachability, `list pods` permission, and `save_dir`. It
+  prints `[OK]`, `[WARN]`, or `[FAIL]` with a fix hint and exits 1 on a fail.
 - **Backups** — `b` opens the Backups screen. It archives saved manifests,
   node config files, the Helm chart, diagrams, and the current open manifest.
   Restore with `x` into a new timestamped folder.

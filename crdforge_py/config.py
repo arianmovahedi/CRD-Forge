@@ -38,6 +38,8 @@ DEFAULTS = {
     "plugin_dir": "plugins",
     "profile_dir": "profiles",
     "report_dir": "reports",
+    "changelog_size": 200,
+    "wait_timeout": 60,
 }
 
 # key -> (type, min, max, description)
@@ -88,6 +90,10 @@ DOCS = {
                     "local folder for shareable config profiles"),
     "report_dir": ("str", None, None,
                    "folder for exported cluster reports"),
+    "changelog_size": ("int", 10, 5000,
+                      "number of apply entries kept in the local change log"),
+    "wait_timeout": ("int", 1, 3600,
+                     "seconds to wait for resources to become Ready after apply"),
 }
 
 _current = dict(DEFAULTS)

@@ -9,9 +9,9 @@ import textwrap
 import time
 
 from . import diagram as diagrammod
-from . import emit, schema
+from . import emit, schema, secret
 from . import term as curses
-from . import imagepull, keyhelp
+from . import imagepull, keyhelp, quota
 from .app import (HIDDEN, HELP, HOVER, MENU_GROUPS, RENDER, SCREEN_BACKUPS,
                   SCREEN_BROWSER, SCREEN_CLUSTER, SCREEN_CONTEXTS, SCREEN_DIAGRAM,
                   SCREEN_DONE, SCREEN_EVENTS, SCREEN_GENERATE, SCREEN_HELM,
@@ -20,7 +20,10 @@ from .app import (HIDDEN, HELP, HOVER, MENU_GROUPS, RENDER, SCREEN_BACKUPS,
                   SCREEN_SECRET, SCREEN_SECURITY, SCREEN_NODES, SCREEN_INGRESS,
                   SCREEN_STORAGE, SCREEN_RBAC, SCREEN_HELMDIFF,
                   SCREEN_APPLYPLAN, SCREEN_VERSIONS, SCREEN_CLUSTERDIFF,
-                  SCREEN_PLUGINS, SCREEN_PROFILES, SCREEN_NETPOL, path_str)
+                  SCREEN_PLUGINS, SCREEN_PROFILES, SCREEN_NETPOL,
+                  SCREEN_CHANGELOG, SCREEN_FINALIZERS, SCREEN_WAITREADY,
+                  SCREEN_STACKS, SCREEN_QUOTA, SCREEN_DRIFT, SCREEN_DELETEIMPACT,
+                  path_str)
 from .editors import EnumModal, ListModal, TextModal, stage_label
 from .keys import (BACKSPACE, DELETE, DOWN, END, ENTER, ESC, HOME, LEFT,
                    PAGEDOWN, PAGEUP, RIGHT, TAB, UP)
@@ -382,6 +385,7 @@ def draw(stdscr, app):
         draw_docs_picker(stdscr, app)
     elif app.screen == SCREEN_GENERATE:
         draw_generate(stdscr, app)
+        draw_modal(stdscr, app)
     elif app.screen == SCREEN_DONE:
         draw_done(stdscr, app)
     elif app.screen == SCREEN_KUBECTL:
@@ -440,6 +444,22 @@ def draw(stdscr, app):
     elif app.screen == SCREEN_NETPOL:
         draw_netpol(stdscr, app)
         draw_modal(stdscr, app)
+    elif app.screen == SCREEN_CHANGELOG:
+        draw_changelog(stdscr, app)
+    elif app.screen == SCREEN_FINALIZERS:
+        draw_finalizers(stdscr, app)
+        draw_modal(stdscr, app)
+    elif app.screen == SCREEN_WAITREADY:
+        draw_waitready(stdscr, app)
+    elif app.screen == SCREEN_STACKS:
+        draw_stacks(stdscr, app)
+        draw_modal(stdscr, app)
+    elif app.screen == SCREEN_QUOTA:
+        draw_quota(stdscr, app)
+    elif app.screen == SCREEN_DRIFT:
+        draw_drift(stdscr, app)
+    elif app.screen == SCREEN_DELETEIMPACT:
+        draw_deleteimpact(stdscr, app)
 
 
 # ---- docs picker ----------------------------------------------------------
@@ -555,6 +575,9 @@ def draw_menu(stdscr, app):
                         "ingress": "Ingress/certs", "storage": "Storage",
                         "rbac": "RBAC", "netpol": "NetworkPolicy",
                         "plugins": "Plugins", "profiles": "Profiles",
+                        "quota": "Quotas", "stacks": "Stacks",
+                        "drift": "Folder drift",
+                        "changelog": "Change log", "finalizers": "Finalizers",
                     }.get(it[0], str(it[0])))
             blocks.append([
                 [(glabel, A("light_cyan", bold=True)),
@@ -747,6 +770,30 @@ def draw_menu(stdscr, app):
                 [("  save and load config profiles from profile_dir (m)", A("dark_gray"))],
                 [("", 0)],
             ])
+        elif e[0] == "quota":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Namespace quota view", A("light_cyan", bold=True))],
+                [("  ResourceQuota usage and limits per namespace (Q)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "stacks":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Saved stacks and bundles", A("light_cyan", bold=True))],
+                [("  apply related manifests together in saved order (a)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "drift":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Folder drift view", A("light_cyan", bold=True))],
+                [("  compare saved manifests with the live cluster (g)", A("dark_gray"))],
+                [("", 0)],
+            ])
         elif e[0] == "helm":
             if row_ix == app.menu_sel:
                 sel_block = len(blocks)
@@ -848,6 +895,11 @@ def draw_browser(stdscr, app):
             spans.append((f" · {len(app.staged) + 1} docs", A("light_yellow")))
         if getattr(app, "helm_mode", False):
             spans.append((" · HELM", A("light_cyan", bold=True)))
+        if app.crd is not None and app.crd.kind == "Secret":
+            stype = (app.values or {}).get("type") or "Opaque"
+            req = ", ".join(secret.type_keys(stype)) or "none"
+            spans.append((f" · secret type: {stype} (needs: {req})",
+                          A("light_yellow")))
         draw_spans(stdscr, 0, 0, spans, max_x=aw)
 
     if app.doc_mode == HELP:
@@ -1017,6 +1069,8 @@ def draw_done(stdscr, app):
     hint = "r: back · g: generate · F1 keys · q: quit"
     if res.get("action") in ("dryrun", "helm-dryrun"):
         hint = "A: apply now · " + hint
+    if res.get("action") == "apply" and res.get("ok"):
+        hint = "w: wait for ready · " + hint
     if out_lines:
         hint = "↑↓: scroll · " + hint
     draw_text(stdscr, y + h - 2, x + 2, hint, A("dark_gray"), max_x=x + w - 2)
@@ -1397,7 +1451,8 @@ def draw_library(stdscr, app):
     if st.get("confirm"):
         hint = f" press d again to delete {os.path.basename(st['confirm'])} · any other key cancels "
     else:
-        hint = ("↑↓ · Enter open · D diff · C compare · v versions · A apply · d del · F1 · Esc")
+        hint = ("↑↓ · Enter open · D diff · C compare · v versions · A apply · "
+                "s stack · d del · F1 · Esc")
     _draw_message_or_hint(stdscr, app, x, footer_y, w, hint)
 
 
@@ -1441,7 +1496,7 @@ def draw_resources(stdscr, app):
             hint = f" press d again to delete {st['confirm']} · any other key cancels "
     else:
         hint = ("↑↓ · Space mark · X del marked · T restart marked · L label · Enter logs · "
-                "d del · R restart · s scale · p forward · k kind · n ns · F1 · Esc")
+                "d del · I impact · R restart · s scale · p forward · k kind · n ns · F1 · Esc")
     _draw_message_or_hint(stdscr, app, x, footer_y, w, hint)
 
 
@@ -1526,6 +1581,9 @@ def draw_secret(stdscr, app):
              A("cyan", bold=True))
     top = y + 2
     footer_y = y + h - 2
+    desc = info.get("description") or secret.type_description(stype)
+    draw_text(stdscr, top, x + 2, desc, A("dark_gray"), max_x=x + w - 2)
+    top += 1
     req = info.get("required") or []
     if req:
         draw_text(stdscr, top, x + 2, "required keys for this type: " + ", ".join(req),
@@ -2239,6 +2297,250 @@ def draw_netpol(stdscr, app):
                           "↑↓ field · Enter edit · c copy YAML · w save YAML · r reset · F1 · Esc")
 
 
+def draw_changelog(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.changelog_state or {}
+    entries = st.get("entries") or []
+    x, y, w, h = shell(app.wide, aw, ah, 104, 94)
+    draw_box(stdscr, x, y, w, h,
+             f" Local change log — {len(entries)} apply entr{'y' if len(entries) == 1 else 'ies'} ",
+             "cyan", A("cyan", bold=True))
+    lines = []
+    if st.get("error"):
+        lines.append((f"! {st['error']}", A("red")))
+    if not entries:
+        lines.append(("(no applies yet — the log records each apply with time, context, and result)", A("dark_gray")))
+    sel = max(0, min(st.get("sel", 0), max(len(entries) - 1, 0)))
+    expanded = st.get("expanded") or set()
+    for i, e in enumerate(entries):
+        mark = "▶" if i == sel else " "
+        status = "OK" if e.get("ok") else "FAILED"
+        head = (f"{mark} {e.get('ts', '')}  [{status}]  {e.get('action', '')}  "
+                f"ctx: {e.get('context') or 'current'}  {e.get('summary', '')}")
+        attr = A("red") if not e.get("ok") else (A("light_green") if i == sel else 0)
+        lines.append((head, attr))
+        if e.get("resources"):
+            lines.append(("      resources: " + ", ".join(e["resources"]), A("light_cyan")))
+        if e.get("path"):
+            lines.append(("      path: " + str(e["path"]), A("dark_gray")))
+        if i in expanded:
+            for ln in str(e.get("output") or "").splitlines():
+                lines.append(("      " + ln, 0))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, 0, None)
+    hint = "↑↓ pick · Enter/v expand · d remove · x clear log (press twice) · r reload · F1 · Esc back"
+    if st.get("confirm"):
+        hint = "press the same key again to confirm · any other key cancels"
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w, hint)
+
+
+def draw_finalizers(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.finalizers_state or {}
+    rows = st.get("rows") or []
+    kind = st.get("kind") or ""
+    x, y, w, h = shell(app.wide, aw, ah, 104, 94)
+    title = (f" Finalizer manager — {kind} — {len(rows)} object(s) " if kind
+             else " Finalizer manager — choose a resource kind ")
+    draw_box(stdscr, x, y, w, h, title, "cyan", A("cyan", bold=True))
+    lines = []
+    if st.get("error"):
+        lines.append((f"! {st['error']}", A("red")))
+    if st.get("result"):
+        lines.append((f"✓ {st['result']}", A("light_green")))
+    if kind and not rows:
+        lines.append(("(no objects with finalizers for this kind)", A("dark_gray")))
+    if not kind:
+        lines.append(("press k or Enter to choose a resource kind", A("dark_gray")))
+    sel = max(0, min(st.get("sel", 0), max(len(rows) - 1, 0)))
+    for i, r in enumerate(rows):
+        mark = "▶" if i == sel else " "
+        where = f"{r.get('namespace')}/{r.get('name')}" if r.get("namespace") else r.get("name")
+        state = "TERMINATING" if r.get("deleting") else "has finalizers"
+        col = "red" if r.get("deleting") else "yellow"
+        lines.append((f"{mark} {r.get('kind')}/{where}  [{state}]  finalizers: "
+                      + ", ".join(r.get("finalizers") or []),
+                      A("light_green") if i == sel else A(col)))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, 0, None)
+    hint = "↑↓ pick · d remove all finalizers (press twice) · k change kind · r refresh · F1 · Esc back"
+    if st.get("confirm"):
+        hint = f"press d again to remove all finalizers from {st['confirm']} · any other key cancels"
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w, hint)
+
+
+def draw_waitready(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.wait_state or {}
+    result = st.get("result") or {}
+    results = result.get("results") or []
+    status = st.get("status") or "not ready"
+    x, y, w, h = shell(app.wide, aw, ah, 104, 94)
+    draw_box(stdscr, x, y, w, h,
+             f" Wait for ready — {status} · checks: {result.get('checks', 1)} · "
+             f"elapsed: {result.get('elapsed', 0.0)}s · timeout: {st.get('timeout', 60)}s ",
+             "cyan", A("cyan", bold=True))
+    lines = []
+    if result.get("timed_out"):
+        lines.append((f"! timeout reached after {result.get('elapsed', 0.0)}s — some resources are not Ready", A("red")))
+    for r in results:
+        state = r.get("state") or "pending"
+        mark = {"ready": "✓", "pending": "…", "deleting": "!",
+                "missing": "✗", "error": "✗"}.get(state, "?")
+        col = {"ready": "light_green", "pending": "yellow", "deleting": "red",
+               "missing": "red", "error": "red"}.get(state, 0)
+        text = f"{mark} {r.get('label')}  {state}  {r.get('reason') or ''}"
+        if r.get("message"):
+            text += f" — {r['message'][:120]}"
+        lines.append((text, A(col)))
+        for c in r.get("conditions") or []:
+            ctext = f"    {c.get('type')}: {c.get('status')}"
+            if c.get("reason"):
+                ctext += f" ({c['reason']})"
+            if c.get("message"):
+                ctext += f" — {c['message'][:100]}"
+            lines.append((ctext, A("dark_gray")))
+    if not results:
+        lines.append(("(no resources to check)", A("dark_gray")))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, st.get("scroll", 0), None)
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
+                          "r refresh · w wait until ready or timeout · ↑↓ scroll · F1 keys · Esc back")
+
+
+def draw_stacks(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.stacks_state or {}
+    items = st.get("stacks") or []
+    x, y, w, h = shell(app.wide, aw, ah, 104, 94)
+    draw_box(stdscr, x, y, w, h,
+             f" Saved stacks — {len(items)} stack{'s' if len(items) != 1 else ''} ",
+             "cyan", A("cyan", bold=True))
+    lines = []
+    if st.get("error"):
+        lines.append((f"! {st['error']}", A("red")))
+    if not items:
+        lines.append(("(no stacks yet — press n to create one, press s to add a manifest path)", A("dark_gray")))
+        lines.append(("In the manifest library, press s to add the selected file to a stack.", A("dark_gray")))
+    sel = max(0, min(st.get("sel", 0), max(len(items) - 1, 0)))
+    expanded = st.get("expanded") or set()
+    for i, stack in enumerate(items):
+        mark = "▶" if i == sel else " "
+        name = stack.get("name") or ""
+        paths = stack.get("paths") or []
+        head = f"{mark} {name}  ({len(paths)} manifest{'s' if len(paths) != 1 else ''})"
+        lines.append((head, A("light_green") if i == sel else 0))
+        if name in expanded:
+            if not paths:
+                lines.append(("    (empty — press s to add a manifest path)", A("dark_gray")))
+            for n, path in enumerate(paths, 1):
+                missing = "  [missing]" if not os.path.isfile(path) else ""
+                lines.append((f"    {n}. {path}{missing}",
+                              A("red") if missing else A("dark_gray")))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, 0, None)
+    hint = ("↑↓ pick · Enter/v expand · a apply in order · s add path · n new · "
+            "x remove last · d delete · r reload · F1 · Esc back")
+    if st.get("confirm"):
+        hint = "press the same key again to confirm · any other key cancels"
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w, hint)
+
+
+def draw_quota(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.quota_state or {}
+    rows = st.get("rows") or []
+    ns = st.get("namespace") or ""
+    visible = [r for r in rows if not ns or r.get("namespace") == ns]
+    ctx = app.context_label()
+    x, y, w, h = shell(app.wide, aw, ah, 104, 94)
+    draw_box(stdscr, x, y, w, h,
+             f" Namespace quotas — {ns or 'all namespaces'} · {len(visible)} quota(s) · {ctx} ",
+             "cyan", A("cyan", bold=True))
+    lines = []
+    if st.get("error"):
+        lines.append((f"! {st['error']}", A("red")))
+    if not visible and not st.get("error"):
+        lines.append(("(no ResourceQuota objects found in this context)", A("dark_gray")))
+    sel = max(0, min(st.get("sel", 0), max(len(visible) - 1, 0)))
+    for i, row in enumerate(visible):
+        mark = "▶" if i == sel else " "
+        worst = row.get("worst")
+        pct_txt = "?%" if worst is None else f"{worst}%"
+        col = {"full": "red", "warn": "yellow", "ok": "light_green"}.get(
+            row.get("level"), "dark_gray")
+        head = f"{mark} {row.get('namespace') or '-'}/{row.get('name') or '-'}  [{row.get('level') or 'unknown'} {pct_txt}]"
+        lines.append((head, A(col, bold=(i == sel)) if i != sel else A(col, bold=True, rev=True)))
+        for ent in row.get("entries") or []:
+            pct = ent.get("percent")
+            bar_n = 0 if pct is None else max(0, min(20, int(round(pct / 5.0))))
+            bar = "#" * bar_n + "-" * (20 - bar_n)
+            pct_s = "?" if pct is None else f"{pct}%"
+            ecol = {"full": "red", "warn": "yellow", "ok": "light_green"}.get(
+                ent.get("level"), "dark_gray")
+            lines.append((f"    {ent.get('resource', ''):<28} {ent.get('used', ''):>10} / "
+                          f"{ent.get('hard', ''):<10} {pct_s:>5}  [{bar}]", A(ecol)))
+        lines.append(("", 0))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, 0, None)
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
+                          "↑↓ pick · n filter namespace · r refresh · F1 keys · Esc back")
+
+
+def draw_drift(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.drift_state or {}
+    rows = st.get("rows") or []
+    counts = st.get("counts") or {}
+    ctx = app.context_label()
+    x, y, w, h = shell(app.wide, aw, ah, 104, 94)
+    summary = (f"{counts.get('in-sync', 0)} in sync · {counts.get('changed', 0)} changed · "
+               f"{counts.get('missing', 0)} missing · {counts.get('error', 0)} error")
+    draw_box(stdscr, x, y, w, h,
+             f" Folder drift — {st.get('directory', '.')} · {summary} · {ctx} ",
+             "cyan", A("cyan", bold=True))
+    lines = []
+    if not rows:
+        lines.append(("(no saved manifests in this folder)", A("dark_gray")))
+    sel = max(0, min(st.get("sel", 0), max(len(rows) - 1, 0)))
+    for i, row in enumerate(rows):
+        mark = "▶" if i == sel else " "
+        status = row.get("status") or "error"
+        col = {"in-sync": "light_green", "changed": "yellow",
+               "missing": "red", "error": "red"}.get(status, 0)
+        label = f"{mark} {status:<8} {row.get('name', ''):<38} {row.get('detail', '')}"
+        lines.append((label, A(col, rev=(i == sel))))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, 0, None)
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
+                          "↑↓ pick · Enter/v view diff · r rescan · F1 keys · Esc back")
+
+
+def draw_deleteimpact(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.delete_impact_state or {}
+    res = st.get("result") or {}
+    ctx = app.context_label()
+    x, y, w, h = shell(app.wide, aw, ah, 104, 94)
+    draw_box(stdscr, x, y, w, h,
+             f" Delete impact — {res.get('target') or ''} · {ctx} ",
+             "yellow", A("yellow", bold=True))
+    lines = []
+    count = res.get("count", 0)
+    if count:
+        lines.append((f"! {count} object(s) depend on this resource:", A("yellow", bold=True)))
+    else:
+        lines.append(("No dependents found by the checks for this kind.", A("light_green")))
+    for dep in res.get("dependents") or []:
+        where = f"{dep.get('namespace')}/{dep.get('name')}" if dep.get("namespace") else dep.get("name")
+        lines.append((f"  {dep.get('kind')}/{where} — {dep.get('reason')}", A("yellow")))
+    if res.get("truncated"):
+        lines.append(("  (list cut at 100 objects)", A("dark_gray")))
+    for note in res.get("notes") or []:
+        lines.append((f"note: {note}", A("dark_gray")))
+    for err in res.get("errors") or []:
+        lines.append((f"! impact check error: {err}", A("red")))
+    lines.append(("", 0))
+    lines.append(("This check is a guide. Review the objects before you delete.", A("dark_gray")))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, st.get("scroll", 0), None)
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
+                          "↑↓ scroll · r recheck · F1 keys · Esc back")
+
+
 def draw_keyhelp(stdscr, app):
     ah, aw = stdscr.getmaxyx()
     st = app.keyhelp or {}
@@ -2853,7 +3155,9 @@ def draw_modal(stdscr, app):
 
     elif isinstance(m, EnumModal):
         desc_h = len(m.desc)
-        h = min(desc_h + len(m.values) + 7, max(3, ah - 2))
+        details = getattr(m, "details", None) or []
+        extra = 3 if details else 0
+        h = min(desc_h + len(m.values) + 7 + extra, max(3, ah - 2))
         w = min(70, max(3, aw - 2))
         x, y, w, h = centered_abs(w, h, aw, ah)
         draw_box(stdscr, x, y, w, h, f" {m.title} ", "cyan", A(bold=True))
@@ -2863,12 +3167,18 @@ def draw_modal(stdscr, app):
             if 0 <= i < h - 2:
                 draw_text(stdscr, iy + i, ix, ln, 0, max_x=max_x)
         list_y = iy + desc_h
-        avail = max(0, (y + h - 2) - list_y)
+        avail = max(0, (y + h - 2) - list_y - extra)
         for i, v in enumerate(m.values):
             if i >= avail:
                 break
             attr = A(rev=True) if i == m.selected else 0
             draw_text(stdscr, list_y + i, ix, v, attr, max_x=max_x)
+        if details and m.values:
+            sel = max(0, min(m.selected, len(details) - 1))
+            detail = details[sel]
+            wrapped = _wrap_line(detail, max(1, w - 4))[:2]
+            for j, ln in enumerate(wrapped):
+                draw_text(stdscr, y + h - 4 + j, ix, ln, A("light_cyan"), max_x=max_x)
         draw_text(stdscr, y + h - 2, ix, "↑↓ move · Enter: choose · t: template / custom · Esc: cancel",
                   A("dark_gray"), max_x=max_x)
 

@@ -192,5 +192,59 @@ def report(fmt, out, context):
     click.echo(f"wrote {out}")
 
 
+@cli.command()
+@click.option("--context", default=None, help="kubeconfig context to check")
+def doctor(context):
+    """Check the local setup: binaries, config, context, and cluster access."""
+    from . import doctor as doctormod
+    result = doctormod.run_checks(context)
+    click.echo(doctormod.format_report(result))
+    if not result.get("ok"):
+        raise SystemExit(1)
+
+
+@cli.command()
+@click.argument("file", type=click.Path(path_type=str))
+@click.option("--out", default=None, type=click.Path(path_type=str),
+              help="Write the masked YAML to this file instead of stdout")
+def redact(file, out):
+    """Print a manifest with Secret data and stringData values masked."""
+    import os
+    from . import redact as redactmod
+    try:
+        text = redactmod.redact_file(file)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    if out:
+        parent = os.path.dirname(os.path.abspath(out))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(out, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        click.echo(f"wrote {out}")
+    else:
+        click.echo(text, nl=False)
+
+
+@cli.command()
+@click.argument("directory", required=False, type=click.Path(path_type=str))
+@click.option("--context", default=None, help="kubeconfig context")
+def drift(directory, context):
+    """Compare saved manifests in a folder with the live cluster."""
+    from . import drift as driftmod
+    directory = directory or config_mod.load_safe().get("save_dir", ".")
+    res = driftmod.scan(context, directory)
+    rows = res.get("rows") or []
+    if not rows:
+        click.echo(f"no manifests found in {directory}")
+        return
+    for row in rows:
+        click.echo(f"{row['status']:<8} {row['name']}: {row['detail']}")
+    counts = res.get("counts") or {}
+    click.echo("")
+    click.echo(f"{counts.get('in-sync', 0)} in sync, {counts.get('changed', 0)} changed, "
+               f"{counts.get('missing', 0)} missing, {counts.get('error', 0)} error(s)")
+
+
 def main():
     cli()
