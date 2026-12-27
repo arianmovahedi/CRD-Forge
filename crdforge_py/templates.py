@@ -4,7 +4,10 @@ from __future__ import annotations
 import re
 import time
 
-from . import auth, config as config_mod
+from sqlalchemy import select
+
+from . import db
+from .models import Template
 
 _VAR = re.compile(r"\{\{\s*\.?Values\.([A-Za-z0-9_.-]+)\s*\}\}"
                   r"|\{\{\s*\.?([A-Za-z0-9_.-]+)\s*\}\}"
@@ -18,13 +21,13 @@ def _key(value):
     return text
 
 
-def _row(row):
-    if row is None:
+def _row(tpl):
+    if tpl is None:
         return None
     return {
-        "name": row["name"], "description": row["description"], "body": row["body"],
-        "group": row["group_name"], "created_by": row["created_by"],
-        "created_at": row["created_at"], "updated_at": row["updated_at"],
+        "name": tpl.name, "description": tpl.description, "body": tpl.body,
+        "group": tpl.group_name, "created_by": tpl.created_by,
+        "created_at": tpl.created_at, "updated_at": tpl.updated_at,
     }
 
 
@@ -35,33 +38,31 @@ def save_template(name, body, description="", group="", username="",
     if not text.strip():
         raise ValueError("template body is empty")
     now = time.time()
-    with auth._connect(path, config) as conn:
-        old = conn.execute("SELECT name FROM templates WHERE name = ?", (key,)).fetchone()
-        if old is not None and not update:
+    with db.session_scope(path=path, config=config) as session:
+        tpl = session.get(Template, key)
+        if tpl is not None and not update:
             raise ValueError(f"template already exists: {key}")
-        conn.execute(
-            "INSERT INTO templates(name, description, body, group_name, created_by, "
-            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(name) DO UPDATE SET description = excluded.description, "
-            "body = excluded.body, group_name = excluded.group_name, "
-            "updated_at = excluded.updated_at",
-            (key, str(description or ""), text, str(group or "").strip().lower().replace(" ", "_"),
-             str(username or ""), now, now))
-        conn.commit()
+        if tpl is None:
+            tpl = Template(name=key, created_at=now)
+            session.add(tpl)
+        tpl.description = str(description or "")
+        tpl.body = text
+        tpl.group_name = str(group or "").strip().lower().replace(" ", "_")
+        tpl.created_by = str(username or "")
+        tpl.updated_at = now
     return get_template(key, path=path, config=config)
 
 
 def get_template(name, path=None, config=None):
-    with auth._connect(path, config) as conn:
-        row = conn.execute("SELECT * FROM templates WHERE name = ?",
-                           (_key(name),)).fetchone()
-    return _row(row)
+    with db.session_scope(path=path, config=config) as session:
+        tpl = session.get(Template, _key(name))
+        return _row(tpl)
 
 
 def list_templates(group=None, path=None, config=None):
-    with auth._connect(path, config) as conn:
-        rows = conn.execute("SELECT * FROM templates ORDER BY name").fetchall()
-    out = [_row(r) for r in rows]
+    with db.session_scope(path=path, config=config) as session:
+        rows = session.scalars(select(Template).order_by(Template.name)).all()
+        out = [_row(r) for r in rows]
     if group is not None:
         key = str(group or "").strip().lower().replace(" ", "_")
         out = [t for t in out if not t["group"] or t["group"] == key]
@@ -69,10 +70,12 @@ def list_templates(group=None, path=None, config=None):
 
 
 def delete_template(name, path=None, config=None):
-    with auth._connect(path, config) as conn:
-        cur = conn.execute("DELETE FROM templates WHERE name = ?", (_key(name),))
-        conn.commit()
-    return cur.rowcount > 0
+    with db.session_scope(path=path, config=config) as session:
+        tpl = session.get(Template, _key(name))
+        if tpl is None:
+            return False
+        session.delete(tpl)
+        return True
 
 
 def _lookup(values, key):

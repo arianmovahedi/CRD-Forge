@@ -11,10 +11,12 @@ import webbrowser
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
-                               RedirectResponse)
+                               PlainTextResponse, RedirectResponse)
 from pydantic import BaseModel
 
-from . import approvals, audit, auth, docdata, emit, helm, notes, roles, schema, templates as templates_mod, workspaces
+from . import (api_tokens, approvals, audit, auth, docdata, emit, helm,
+               metrics, notes, roles, schema, search as search_mod, sso,
+               templates as templates_mod, workspaces)
 from . import config as config_mod
 
 _WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -65,6 +67,16 @@ app = FastAPI(title="crdforge docs", docs_url=None, redoc_url=None)
 SESSION_COOKIE = "crdforge_session"
 
 
+@app.middleware("http")
+async def _count_request(request: Request, call_next):
+    response = await call_next(request)
+    try:
+        metrics.inc_http("web", request.method, response.status_code)
+    except Exception:
+        pass
+    return response
+
+
 def auth_required(config=None):
     env = os.environ.get("CRDFORGE_AUTH_REQUIRED")
     if env is not None and env != "":
@@ -84,9 +96,27 @@ def _token(request):
     return token
 
 
+def _api_token_raw(request):
+    if request is None:
+        return ""
+    headers = getattr(request, "headers", {}) or {}
+    raw = str(headers.get("x-api-key") or headers.get("X-API-Key") or "").strip()
+    if raw:
+        return raw
+    header = str(headers.get("authorization") or "").strip()
+    if header.lower().startswith("bearer "):
+        token = header[7:].strip()
+        if token.startswith("crdforge-api-"):
+            return token
+    return ""
+
+
 def current_user(request):
     if request is None:
         return None
+    raw = _api_token_raw(request)
+    if raw:
+        return api_tokens.token_user(raw)
     token = _token(request)
     if not token:
         return None
@@ -94,20 +124,36 @@ def current_user(request):
 
 
 def _require_user(request, admin=False):
-    user = current_user(request)
+    raw = _api_token_raw(request)
+    user = api_tokens.token_user(raw) if raw else current_user(request)
+    if raw and user is None:
+        raise HTTPException(status_code=401, detail="invalid API token")
     if user is None and auth_required():
         raise HTTPException(status_code=401, detail="login required")
     if admin:
         if user is None or user.get("role") not in ("all", "cluster_admin"):
             raise HTTPException(status_code=403, detail="admin role required")
+        if not api_tokens.has_scope(user, "admin"):
+            raise HTTPException(status_code=403, detail="API token needs admin scope")
     return user
 
 
-def _require_request_access(request):
-    """Return the current user or raise 401 when login is required."""
+def _require_request_access(request, scope=None):
+    """Return the current user or raise 401/403 for login or token scope."""
+    raw = _api_token_raw(request)
+    if raw:
+        user = api_tokens.token_user(raw, scope=scope)
+        if user is None:
+            info = api_tokens.verify_token(raw)
+            if info is None:
+                raise HTTPException(status_code=401, detail="invalid or expired API token")
+            raise HTTPException(status_code=403, detail=f"API token needs scope: {scope}")
+        return user
     user = current_user(request)
     if user is None and auth_required():
         raise HTTPException(status_code=401, detail="login required")
+    if scope and not api_tokens.has_scope(user, scope):
+        raise HTTPException(status_code=403, detail=f"API token needs scope: {scope}")
     return user
 
 
@@ -142,6 +188,89 @@ def index(request: Request = None):
 def login_page():
     return FileResponse(os.path.join(_WEB_DIR, "login.html"),
                         media_type="text/html; charset=utf-8")
+
+
+@app.get("/api/sso")
+def api_sso():
+    return JSONResponse(sso.sso_status())
+
+
+@app.get("/healthz")
+def healthz():
+    payload = metrics.health("web")
+    return JSONResponse(payload, status_code=200 if payload.get("ok") else 503)
+
+
+@app.get("/metrics")
+def prom_metrics():
+    return PlainTextResponse(metrics.render("web"),
+                             media_type="text/plain; version=0.0.4; charset=utf-8")
+
+
+def _sso_login_response(identity, provider):
+    try:
+        user, _groups = sso.provision_user(identity, provider=provider)
+        token = auth.create_session(user["username"])
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    response = RedirectResponse("/", status_code=302)
+    response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax")
+    return response
+
+
+@app.get("/auth/oidc/login")
+def oidc_login(request: Request = None):
+    if not sso.oidc_enabled():
+        return JSONResponse({"error": "OIDC is not enabled"}, status_code=404)
+    try:
+        url, _state = sso.oidc_authorize_url(base_url=str(request.base_url) if request else "")
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return RedirectResponse(url, status_code=302)
+
+
+@app.get("/auth/oidc/callback")
+def oidc_callback(code: str = "", state: str = "", request: Request = None):
+    if not sso.oidc_enabled():
+        return JSONResponse({"error": "OIDC is not enabled"}, status_code=404)
+    if not code or not state:
+        return JSONResponse({"error": "missing OIDC code or state"}, status_code=400)
+    try:
+        identity = sso.oidc_callback(
+            code, state, base_url=str(request.base_url) if request else "")
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return _sso_login_response(identity, "oidc")
+
+
+@app.get("/auth/saml/login")
+def saml_login(request: Request = None):
+    if not sso.saml_enabled():
+        return JSONResponse({"error": "SAML is not enabled"}, status_code=404)
+    try:
+        url, _state = sso.saml_authorize_url(base_url=str(request.base_url) if request else "")
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return RedirectResponse(url, status_code=302)
+
+
+@app.post("/auth/saml/acs")
+async def saml_acs(request: Request):
+    if not sso.saml_enabled():
+        return JSONResponse({"error": "SAML is not enabled"}, status_code=404)
+    try:
+        form = await request.form()
+    except Exception:
+        form = {}
+    saml_response = str(form.get("SAMLResponse") or "")
+    relay_state = str(form.get("RelayState") or "")
+    if not saml_response:
+        return JSONResponse({"error": "missing SAMLResponse"}, status_code=400)
+    try:
+        identity = sso.saml_callback(saml_response, relay_state)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return _sso_login_response(identity, "saml")
 
 
 @app.get("/config")
@@ -469,14 +598,14 @@ class DecisionBody(BaseModel):
 
 @app.get("/api/notes")
 def api_notes(path: str = "", request: Request = None):
-    user = _require_request_access(request)
+    user = _require_request_access(request, scope="read")
     rows = notes.list_notes(path=path or None, author=(user or {}).get("username") if not path else None)
     return JSONResponse({"notes": rows})
 
 
 @app.post("/api/notes")
 def api_add_note(body: NoteBody, request: Request = None):
-    user = _require_request_access(request)
+    user = _require_request_access(request, scope="write")
     author = body.author or (user or {}).get("username") or "web"
     try:
         row = notes.add_note(body.path, body.note, author=author)
@@ -494,7 +623,7 @@ def api_delete_note(note_id: str, request: Request = None):
 
 @app.get("/api/templates")
 def api_templates(group: str = "", request: Request = None):
-    _require_request_access(request)
+    _require_request_access(request, scope="read")
     rows = [{k: v for k, v in t.items() if k != "body"}
             for t in templates_mod.list_templates(group=group or None)]
     return JSONResponse({"templates": rows})
@@ -502,7 +631,7 @@ def api_templates(group: str = "", request: Request = None):
 
 @app.post("/api/templates")
 def api_save_template(body: TemplateBody, request: Request = None):
-    user = _require_request_access(request)
+    user = _require_request_access(request, scope="write")
     try:
         tpl = templates_mod.save_template(body.name, body.body, description=body.description,
                                           group=body.group,
@@ -531,7 +660,7 @@ def api_delete_template(name: str, request: Request = None):
 
 @app.get("/api/approvals")
 def api_approvals(status: str = "", request: Request = None):
-    user = _require_request_access(request)
+    user = _require_request_access(request, scope="read")
     rows = approvals.list_requests(status=status or None,
                                    requester=(user or {}).get("username") if not status else None)
     return JSONResponse({"requests": rows})
@@ -539,7 +668,7 @@ def api_approvals(status: str = "", request: Request = None):
 
 @app.post("/api/approvals")
 def api_submit_approval(body: ApprovalBody, request: Request = None):
-    user = _require_request_access(request)
+    user = _require_request_access(request, scope="write")
     try:
         req = approvals.submit(path=body.path, manifest=body.manifest, message=body.message,
                                group=body.group, requester=body.requester or (user or {}).get("username") or "web",
@@ -551,7 +680,7 @@ def api_submit_approval(body: ApprovalBody, request: Request = None):
 
 @app.post("/api/approvals/{req_id}/approve")
 def api_approve(req_id: str, body: DecisionBody = None, request: Request = None):
-    user = _require_user(request)
+    user = _require_request_access(request, scope="approve")
     who = (body.reviewer if body else "") or (user or {}).get("username") or "web"
     try:
         req = approvals.decide(req_id, True, reviewer=who,
@@ -563,7 +692,7 @@ def api_approve(req_id: str, body: DecisionBody = None, request: Request = None)
 
 @app.post("/api/approvals/{req_id}/reject")
 def api_reject(req_id: str, body: DecisionBody = None, request: Request = None):
-    user = _require_user(request)
+    user = _require_request_access(request, scope="approve")
     who = (body.reviewer if body else "") or (user or {}).get("username") or "web"
     try:
         req = approvals.decide(req_id, False, reviewer=who,
@@ -575,9 +704,18 @@ def api_reject(req_id: str, body: DecisionBody = None, request: Request = None):
 
 @app.get("/api/audit")
 def api_audit(limit: int = 100, request: Request = None):
-    user = _require_request_access(request)
+    user = _require_request_access(request, scope="read")
     rows = audit.list_entries(limit=limit, actor=(user or {}).get("username") if user else None)
     return JSONResponse({"entries": rows})
+
+
+@app.get("/api/search")
+def api_search(q: str = "", types: str = "", group: str = "", limit: int = 50,
+               request: Request = None):
+    _require_request_access(request, scope="read")
+    rows = search_mod.search(q, types=types or None, group=group or None,
+                             limit=limit)
+    return JSONResponse({"query": q, "count": len(rows), "results": rows})
 
 
 class PathBody(BaseModel):

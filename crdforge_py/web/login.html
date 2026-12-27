@@ -24,9 +24,27 @@
   <input id="password" name="password" type="password" autocomplete="current-password" required>
   <button type="submit">Log in</button>
   <div class="err" id="err"></div>
+  <div id="sso" style="margin-top:14px"></div>
   <p style="font-size:11px;color:#8999a8;margin-top:14px">Add users from the container: <code>/crdforge user add NAME --password PASS --role ROLE</code></p>
 </form>
 <script>
+fetch("/api/sso").then(r => r.json()).then(s => {
+  const box = document.getElementById("sso");
+  if (s.oidc) {
+    const a = document.createElement("a");
+    a.href = "/auth/oidc/login";
+    a.textContent = "Log in with OIDC";
+    a.style.cssText = "display:block;color:#2f81f7;margin:6px 0;font-size:12px";
+    box.appendChild(a);
+  }
+  if (s.saml) {
+    const a = document.createElement("a");
+    a.href = "/auth/saml/login";
+    a.textContent = "Log in with SAML";
+    a.style.cssText = "display:block;color:#2f81f7;margin:6px 0;font-size:12px";
+    box.appendChild(a);
+  }
+}).catch(() => {});
 document.getElementById("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const err = document.getElementById("err");

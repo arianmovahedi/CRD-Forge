@@ -1242,5 +1242,322 @@ def admin_panel_alias(host, port, no_token):
     admin_panel.run(host=host, port=port, print_token=not no_token)
 
 
+@user.command("disable")
+@click.argument("username")
+def user_disable(username):
+    """Disable a user and end their web sessions."""
+    from . import auth
+    if not auth.set_disabled(username, True):
+        raise click.ClickException(f"user not found: {username}")
+    click.echo(f"disabled user {username}")
+
+
+@user.command("enable")
+@click.argument("username")
+def user_enable(username):
+    """Enable a disabled user."""
+    from . import auth
+    if not auth.set_disabled(username, False):
+        raise click.ClickException(f"user not found: {username}")
+    click.echo(f"enabled user {username}")
+
+
+@user.command("set-workspace")
+@click.argument("username")
+@click.argument("path", type=click.Path(path_type=str))
+def user_set_workspace(username, path):
+    """Move a user home folder to a new path and save it."""
+    from . import auth
+    try:
+        target = auth.reassign_workspace(username, path)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"workspace for {username} is now {target}")
+
+
+@group.command("set-workspace")
+@click.argument("group_name")
+@click.argument("path", type=click.Path(path_type=str))
+def group_set_workspace(group_name, path):
+    """Move a group workspace folder to a new path and save it."""
+    from . import workspaces
+    try:
+        target = workspaces.reassign_workspace(group_name, path)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"workspace for group {group_name} is now {target}")
+
+
+@group.command("move-users")
+@click.argument("from_group")
+@click.argument("to_group")
+@click.option("--users", "usernames", default="",
+              help="Comma-separated usernames (default: all members of FROM)")
+def group_move_users(from_group, to_group, usernames):
+    """Move users from one group to another."""
+    from . import workspaces
+    names = [u.strip() for u in str(usernames or "").split(",") if u.strip()]
+    try:
+        results = workspaces.move_users(from_group, to_group, names or None)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    moved = [r["username"] for r in results if r.get("ok")]
+    failed = [f"{r['username']} ({r.get('error', 'failed')})" for r in results if not r.get("ok")]
+    click.echo(f"moved {len(moved)} user(s) from {from_group} to {to_group}"
+               + ((": " + ", ".join(moved)) if moved else ""))
+    if failed:
+        raise click.ClickException("not moved: " + ", ".join(failed))
+
+
+# ---- API tokens for CI jobs ------------------------------------------------
+
+@cli.group()
+def token():
+    """Create and revoke scoped API tokens for CI jobs."""
+    pass
+
+
+@token.command("create")
+@click.argument("name")
+@click.option("--user", "username", required=True, help="Owner username")
+@click.option("--scopes", default="read", show_default=True,
+              help="Comma-separated scopes: read, write, apply, approve, admin")
+@click.option("--expires-days", type=int, default=90, show_default=True,
+              help="Days before the token expires (1..3650)")
+def token_create(name, username, scopes, expires_days):
+    """Create an API token. The raw token is printed once."""
+    from . import api_tokens
+    try:
+        row = api_tokens.create_token(name, username, scopes=scopes,
+                                      expires_days=expires_days)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"id: {row['id']}")
+    click.echo(f"scopes: {','.join(row['scopes'])}")
+    click.echo(f"expires_at: {row['expires_at']}")
+    click.echo(f"token: {row['token']}")
+
+
+@token.command("list")
+@click.option("--user", "username", default=None, help="Filter by user")
+@click.option("--all", "include_revoked", is_flag=True, default=False,
+              help="Include revoked tokens")
+def token_list(username, include_revoked):
+    """List API tokens (without token values)."""
+    from . import api_tokens
+    rows = api_tokens.list_tokens(username=username, include_revoked=include_revoked)
+    if not rows:
+        click.echo("no API tokens")
+        return
+    for row in rows:
+        state = "active" if row["active"] else ("revoked" if row["revoked"] else "expired")
+        click.echo(f"{row['id']:<18} {row['name']:<20} {row['username']:<14} "
+                   f"scopes={','.join(row['scopes']):<24} {state}")
+
+
+@token.command("show")
+@click.argument("token_id")
+def token_show(token_id):
+    """Show one API token."""
+    from . import api_tokens
+    row = api_tokens.get_token(token_id)
+    if row is None:
+        raise click.ClickException(f"token not found: {token_id}")
+    for key in ("id", "name", "username", "scopes", "created_at", "expires_at",
+                "last_used_at", "revoked", "expired", "active"):
+        value = row.get(key)
+        if isinstance(value, list):
+            value = ",".join(value)
+        click.echo(f"{key}: {value}")
+
+
+@token.command("revoke")
+@click.argument("token_id")
+def token_revoke(token_id):
+    """Revoke an API token."""
+    from . import api_tokens
+    if not api_tokens.revoke_token(token_id):
+        raise click.ClickException(f"token not found or already revoked: {token_id}")
+    click.echo(f"revoked {token_id}")
+
+
+# ---- per-team quotas -------------------------------------------------------
+
+@cli.group()
+def quota():
+    """Set and check per-team CPU, memory, storage, and namespace quotas."""
+    pass
+
+
+@quota.command("set")
+@click.argument("group_name")
+@click.option("--cpu", default="", help="CPU limit, for example 8")
+@click.option("--memory", default="", help="Memory limit, for example 32Gi")
+@click.option("--storage", default="", help="Storage limit, for example 1Ti")
+@click.option("--namespaces", type=int, default=0, show_default=True,
+              help="Maximum number of namespaces (0 = no limit)")
+def quota_set(group_name, cpu, memory, storage, namespaces):
+    """Set the quota for one team group."""
+    from . import teamquota
+    try:
+        row = teamquota.set_quota(group_name, cpu=cpu, memory=memory,
+                                  storage=storage, namespaces=namespaces)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo("quota {group}: cpu={cpu} memory={memory} storage={storage} namespaces={namespaces}".format(**row))
+
+
+@quota.command("list")
+def quota_list():
+    """List team quotas."""
+    from . import teamquota
+    rows = teamquota.list_quotas()
+    if not rows:
+        click.echo("no team quotas")
+        return
+    for row in rows:
+        click.echo(f"{row['group']:<18} cpu={row['cpu'] or '-':<8} memory={row['memory'] or '-':<10} "
+                   f"storage={row['storage'] or '-':<10} namespaces={row['namespaces']}")
+
+
+@quota.command("show")
+@click.argument("group_name")
+def quota_show(group_name):
+    """Show one team quota."""
+    from . import teamquota
+    row = teamquota.get_quota(group_name)
+    if row is None:
+        raise click.ClickException(f"quota not found: {group_name}")
+    for key in ("group", "cpu", "memory", "storage", "namespaces", "updated_at"):
+        click.echo(f"{key}: {row.get(key, '')}")
+
+
+@quota.command("remove")
+@click.argument("group_name")
+def quota_remove(group_name):
+    """Delete a team quota."""
+    from . import teamquota
+    if not teamquota.delete_quota(group_name):
+        raise click.ClickException(f"quota not found: {group_name}")
+    click.echo(f"removed quota for {group_name}")
+
+
+@quota.command("check")
+@click.argument("group_name")
+@click.option("--dir", "directory", default=None, type=click.Path(path_type=str),
+              help="Folder of manifests (default: the group workspace)")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON")
+def quota_check(group_name, directory, as_json):
+    """Check team manifest usage against the team quota."""
+    from . import teamquota
+    import json as jsonmod
+    try:
+        result = teamquota.check_quota(group_name, paths=[directory] if directory else None)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    if as_json:
+        click.echo(jsonmod.dumps(result, indent=2))
+    else:
+        click.echo(teamquota.format_check(result))
+    if not result.get("ok"):
+        raise SystemExit(1)
+
+
+# ---- global search ---------------------------------------------------------
+
+@cli.command("search")
+@click.argument("query")
+@click.option("--type", "types", default="",
+              help="Comma-separated types: manifest, template, note, audit")
+@click.option("--group", "group_name", default="", help="Limit manifests and templates to one group")
+@click.option("--limit", default=50, show_default=True, help="Maximum results")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON")
+def search_cmd(query, types, group_name, limit, as_json):
+    """Search templates, manifests, notes, and audit entries."""
+    from . import search as searchmod
+    import json as jsonmod
+    rows = searchmod.search(query, types=types or None, group=group_name or None,
+                            limit=limit)
+    if as_json:
+        click.echo(jsonmod.dumps(rows, indent=2))
+    else:
+        click.echo(searchmod.format_results(rows))
+
+
+# ---- applied manifest versions --------------------------------------------
+
+@cli.group("version")
+def version_group():
+    """List applied manifest versions and diff who changed what."""
+    pass
+
+
+@version_group.command("list")
+@click.argument("manifest_path", required=False, type=click.Path(path_type=str))
+@click.option("--limit", default=20, show_default=True, help="Maximum versions")
+def version_list(manifest_path, limit):
+    """List applied versions, newest first."""
+    from . import versions
+    rows = versions.list_versions(manifest_path=manifest_path, limit=limit)
+    if not rows:
+        click.echo("no applied versions")
+        return
+    for row in rows:
+        click.echo(f"{row['id']:<18} {row['actor']:<14} {row['context']:<14} {row['path']}")
+
+
+@version_group.command("show")
+@click.argument("version_id")
+def version_show(version_id):
+    """Print the manifest text for one applied version."""
+    from . import versions
+    row = versions.get_version(version_id)
+    if row is None:
+        raise click.ClickException(f"version not found: {version_id}")
+    click.echo(f"# {row['id']} actor={row['actor']} context={row['context']} path={row['path']}")
+    click.echo(row["manifest"], nl=False)
+
+
+@version_group.command("diff")
+@click.argument("old_id")
+@click.argument("new_id")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON")
+def version_diff(old_id, new_id, as_json):
+    """Show who changed what between two applied versions."""
+    from . import versions
+    import json as jsonmod
+    try:
+        result = versions.diff_versions(old_id, new_id)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    if as_json:
+        click.echo(jsonmod.dumps({"old": result["old"]["id"], "new": result["new"]["id"],
+                                  "changed_lines": result["changed_lines"],
+                                  "diff": result["diff"]}, indent=2))
+    else:
+        click.echo(result["text"])
+
+
+@cli.command("sso")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON")
+def sso_cmd(as_json):
+    """Show OIDC and SAML login status and callback URLs."""
+    from . import sso
+    import json as jsonmod
+    cfg = config_mod.load_safe()
+    status = sso.sso_status(cfg)
+    status["oidc_redirect_uri"] = sso.redirect_uri("oidc", cfg) if status.get("oidc") else ""
+    status["saml_acs_url"] = sso.redirect_uri("saml", cfg) if status.get("saml") else ""
+    if as_json:
+        click.echo(jsonmod.dumps(status, indent=2))
+    else:
+        click.echo("oidc: " + ("enabled" if status.get("oidc") else "disabled"))
+        click.echo("saml: " + ("enabled" if status.get("saml") else "disabled"))
+        if status.get("oidc_redirect_uri"):
+            click.echo("oidc callback: " + status["oidc_redirect_uri"])
+        if status.get("saml_acs_url"):
+            click.echo("saml ACS: " + status["saml_acs_url"])
+
+
 def main():
     cli()

@@ -1,4 +1,4 @@
-"""Database connection layer: SQLite by default, PostgreSQL when configured.
+"""Database layer: SQLAlchemy ORM with SQLite by default and PostgreSQL support.
 
 Set ``database_url`` in config.toml or ``CRDFORGE_DATABASE_URL`` to use
 PostgreSQL, for example ``postgresql://crdforge:secret@postgres:5432/crdforge``.
@@ -6,65 +6,20 @@ PostgreSQL, for example ``postgresql://crdforge:secret@postgres:5432/crdforge``.
 from __future__ import annotations
 
 import os
-import sqlite3
-import time
+import threading
 import uuid
+from contextlib import contextmanager
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import NullPool
 
 from . import config as config_mod
+from .models import Base
 
-
-class ClosingSQLiteConnection(sqlite3.Connection):
-    def __exit__(self, exc_type, exc, tb):
-        try:
-            return super().__exit__(exc_type, exc, tb)
-        finally:
-            self.close()
-
-
-class PgConnection:
-    """Small wrapper that accepts SQLite-style ``?`` placeholders."""
-
-    backend = "postgres"
-
-    def __init__(self, conn):
-        self.conn = conn
-
-    def execute(self, sql, params=()):
-        sql = str(sql).replace("?", "%s")
-        cur = self.conn.cursor()
-        cur.execute(sql, params)
-        return cur
-
-    def executescript(self, script):
-        for part in str(script).split(";"):
-            stmt = part.strip()
-            if stmt:
-                self.execute(stmt)
-        self.conn.commit()
-
-    def commit(self):
-        self.conn.commit()
-
-    def rollback(self):
-        self.conn.rollback()
-
-    def close(self):
-        try:
-            self.conn.close()
-        except Exception:
-            pass
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc, tb):
-        try:
-            if exc_type:
-                self.conn.rollback()
-            else:
-                self.conn.commit()
-        finally:
-            self.close()
+_ENGINES = {}
+_FACTORIES = {}
+_LOCK = threading.Lock()
 
 
 def sqlite_path(config=None):
@@ -79,7 +34,8 @@ def sqlite_path(config=None):
                         "users.db")
 
 
-def database_url(config=None):
+def raw_database_url(config=None):
+    """Return the configured URL or the default SQLite file URL."""
     env = os.environ.get("CRDFORGE_DATABASE_URL")
     if env:
         return env.strip()
@@ -90,38 +46,73 @@ def database_url(config=None):
     return "sqlite:///" + sqlite_path(cfg)
 
 
+def database_url(config=None):
+    """Return a SQLAlchemy database URL."""
+    url = raw_database_url(config)
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
+
+
 def backend(config=None):
-    url = database_url(config)
-    return "postgres" if url.startswith(("postgres://", "postgresql://")) else "sqlite"
+    url = raw_database_url(config)
+    return "postgres" if url.startswith(("postgres://", "postgresql://", "postgresql+")) else "sqlite"
 
 
-def connect(config=None, path=None, url=None):
-    """Return a connection with portable SQLite-like placeholder support."""
-    cfg = config if isinstance(config, dict) else config_mod.load_safe()
-    target_url = (url or "").strip() or database_url(cfg)
-    if target_url.startswith(("postgres://", "postgresql://")):
-        try:
-            import psycopg
-            from psycopg.rows import dict_row
-        except ImportError as exc:
-            raise RuntimeError(
-                "PostgreSQL needs the psycopg package: pip install 'psycopg[binary]'") from exc
-        pg_url = target_url.replace("postgres://", "postgresql://", 1)
-        return PgConnection(psycopg.connect(pg_url, row_factory=dict_row))
-
+def _target_url(config=None, path=None):
     if path:
-        target = os.path.abspath(os.path.expanduser(str(path)))
-    elif target_url.startswith("sqlite:///"):
-        target = os.path.abspath(os.path.expanduser(target_url[len("sqlite:///"):]))
-    else:
-        target = sqlite_path(cfg)
-    parent = os.path.dirname(target)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    conn = sqlite3.connect(target, timeout=10, factory=ClosingSQLiteConnection)
-    conn.row_factory = sqlite3.Row
-    conn.backend = "sqlite"
-    return conn
+        target = str(path).strip()
+        if target.startswith(("sqlite:", "postgres://", "postgresql")):
+            url = target
+            if url.startswith("postgres://"):
+                return "postgresql+psycopg://" + url[len("postgres://"):]
+            if url.startswith("postgresql://"):
+                return "postgresql+psycopg://" + url[len("postgresql://"):]
+            return url
+        return "sqlite:///" + os.path.abspath(os.path.expanduser(target))
+    return database_url(config)
+
+
+def get_engine(config=None, path=None):
+    """Create and cache one SQLAlchemy engine per database URL."""
+    url = _target_url(config, path)
+    with _LOCK:
+        engine = _ENGINES.get(url)
+        if engine is not None:
+            return engine
+        kwargs = {"pool_pre_ping": True}
+        if url.startswith("sqlite:"):
+            kwargs["poolclass"] = NullPool
+            kwargs["connect_args"] = {"check_same_thread": False, "timeout": 10}
+        engine = create_engine(url, **kwargs)
+        Base.metadata.create_all(engine)
+        _ENGINES[url] = engine
+        _FACTORIES[url] = sessionmaker(bind=engine, expire_on_commit=False)
+        return engine
+
+
+def session_factory(config=None, path=None):
+    get_engine(config=config, path=path)
+    url = _target_url(config, path)
+    with _LOCK:
+        return _FACTORIES[url]
+
+
+@contextmanager
+def session_scope(config=None, path=None):
+    """Yield a SQLAlchemy Session and commit or roll back on exit."""
+    factory = session_factory(config=config, path=path)
+    session = factory()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
 
 
 def new_id(prefix="id"):

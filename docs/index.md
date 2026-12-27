@@ -12,7 +12,7 @@ self-contained: the package, docs, and Docker files all live at the root.
 | [Features](features.md) | Every feature and how it works in the UI and docs site |
 | [Architecture](architecture.md) | Layers, state, data flow, screen flow, docs server |
 | [Configuration](configuration.md) | `config.toml` location, keys, defaults, validation |
-| [Docker](docker.md) | Container with the TUI browser terminal and the docs website |
+| [Docker](docker.md) | Container with the TUI browser terminal, docs website, and admin panel (SQLite single-container run on port 8090) |
 | [Development](development.md) | Source layout, how to change things, schema refresh, packaging |
 | [Testing](testing.md) | Tracked unit and e2e tests, run commands, coverage, adding tests |
 

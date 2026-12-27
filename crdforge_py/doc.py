@@ -204,9 +204,11 @@ render_CAT_COLORS = {
     "Browser keys": "light_cyan",
     "Editors": "magenta",
     "Kubectl builder": "light_red",
+    "CLI Tools": "light_magenta",
     "Helm builder": "light_yellow",
     "Configuration": "green",
     "Modify crdforge": "cyan",
+    "Containers and deployment": "light_green",
 }
 
 

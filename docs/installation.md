@@ -89,13 +89,19 @@ Build and run the container from the repository root:
 
 ```sh
 docker build -t crdforge .
-docker run --rm -p 7681:7681 -p 8999:8999 crdforge
+docker run --rm -p 7681:7681 -p 8999:8999 -p 8090:8090 crdforge
 ```
 
 - `http://localhost:7681/` — a browser terminal running `crdforge`.
 - `http://localhost:8999/` — the interactive docs website.
+- `http://localhost:8090/` — the admin panel. It uses SQLite in the same
+  container. Read the root token with `docker logs <container>` or
+  `docker exec <container> /crdforge admin token`.
 
-See [docker.md](docker.md) for ports, environment variables, and volumes.
+For a single-container SQLite test with a named volume, use
+`./docker-run.sh --build`. The admin panel is available on port `8090` in
+this path too. See [docker.md](docker.md) for ports, environment variables,
+and volumes.
 
 ## Repository layout
 

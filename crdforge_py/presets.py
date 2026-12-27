@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import time
 
-from . import audit, auth, roles
+from sqlalchemy import select
+
+from . import audit, db, roles
+from .models import RolePreset
 
 
 def _csv(value):
@@ -23,14 +26,14 @@ def _key(value):
     return text
 
 
-def _row(row):
-    if row is None:
+def _row(preset):
+    if preset is None:
         return None
-    return {"name": row["name"], "label": row["label"],
-            "description": row["description"],
-            "sections": _csv(row["sections"]), "tools": _csv(row["tools"]),
-            "groups": _csv(row["groups"]), "created_at": row["created_at"],
-            "updated_at": row["updated_at"]}
+    return {"name": preset.name, "label": preset.label,
+            "description": preset.description,
+            "sections": _csv(preset.sections), "tools": _csv(preset.tools),
+            "groups": _csv(preset.groups), "created_at": preset.created_at,
+            "updated_at": preset.updated_at}
 
 
 def _role_info(preset):
@@ -62,22 +65,19 @@ def save_preset(name, label="", description="", sections=None, tools=None,
                 groups=None, path=None, config=None, update=False, actor="cli"):
     key = _key(name)
     now = time.time()
-    with auth._connect(path, config) as conn:
-        old = conn.execute("SELECT name FROM role_presets WHERE name = ?",
-                           (key,)).fetchone()
-        if old is not None and not update:
+    with db.session_scope(path=path, config=config) as session:
+        preset = session.get(RolePreset, key)
+        if preset is not None and not update:
             raise ValueError(f"role preset already exists: {key}")
-        conn.execute(
-            "INSERT INTO role_presets(name, label, description, sections, tools, groups, "
-            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(name) DO UPDATE SET label = excluded.label, "
-            "description = excluded.description, sections = excluded.sections, "
-            "tools = excluded.tools, groups = excluded.groups, "
-            "updated_at = excluded.updated_at",
-            (key, str(label or key.replace("_", " ").title()), str(description or ""),
-             ",".join(_csv(sections)), ",".join(_csv(tools)), ",".join(_csv(groups)),
-             now, now))
-        conn.commit()
+        if preset is None:
+            preset = RolePreset(name=key, created_at=now)
+            session.add(preset)
+        preset.label = str(label or key.replace("_", " ").title())
+        preset.description = str(description or "")
+        preset.sections = ",".join(_csv(sections))
+        preset.tools = ",".join(_csv(tools))
+        preset.groups = ",".join(_csv(groups))
+        preset.updated_at = now
     preset = get_preset(key, path=path, config=config)
     register_preset(preset)
     audit.log("preset.save", key, preset["label"], actor=actor, config=config)
@@ -87,34 +87,34 @@ def save_preset(name, label="", description="", sections=None, tools=None,
 def get_preset(name, path=None, config=None):
     key = str(name or "").strip().lower().replace("-", "_").replace(" ", "_")
     try:
-        with auth._connect(path, config) as conn:
-            row = conn.execute("SELECT * FROM role_presets WHERE name = ?",
-                               (key,)).fetchone()
+        with db.session_scope(path=path, config=config) as session:
+            return _row(session.get(RolePreset, key))
     except Exception:
         return None
-    return _row(row)
 
 
 def list_presets(path=None, config=None):
-    with auth._connect(path, config) as conn:
-        rows = conn.execute("SELECT * FROM role_presets ORDER BY name").fetchall()
-    return [_row(r) for r in rows]
+    with db.session_scope(path=path, config=config) as session:
+        rows = session.scalars(select(RolePreset).order_by(RolePreset.name)).all()
+        return [_row(r) for r in rows]
 
 
 def delete_preset(name, path=None, config=None, actor="cli"):
     key = _key(name)
-    with auth._connect(path, config) as conn:
-        cur = conn.execute("DELETE FROM role_presets WHERE name = ?", (key,))
-        conn.commit()
-    if cur.rowcount:
-        roles.ROLES.pop(key, None)
-        if key in roles.ROLE_ORDER:
-            roles.ROLE_ORDER.remove(key)
-        audit.log("preset.delete", key, "", actor=actor, config=config)
-    return cur.rowcount > 0
+    with db.session_scope(path=path, config=config) as session:
+        preset = session.get(RolePreset, key)
+        if preset is None:
+            return False
+        session.delete(preset)
+    roles.ROLES.pop(key, None)
+    if key in roles.ROLE_ORDER:
+        roles.ROLE_ORDER.remove(key)
+    audit.log("preset.delete", key, "", actor=actor, config=config)
+    return True
 
 
 def load_into_roles(path=None, config=None):
-    for preset in list_presets(path=path, config=config):
+    presets = list_presets(path=path, config=config)
+    for preset in presets:
         register_preset(preset)
-    return list_presets(path=path, config=config)
+    return presets

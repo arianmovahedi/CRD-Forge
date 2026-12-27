@@ -12,8 +12,9 @@ from unittest import mock
 
 from click.testing import CliRunner
 
-from crdforge_py import (app as appmod, auth, cli, config, render, roles,
+from crdforge_py import (app as appmod, auth, cli, config, db, render, roles,
                          schema, services, web)
+from crdforge_py.models import User
 from crdforge_py import cli as climod
 from tests.base import BaseCase
 from tests.test_render_term import StubScreen
@@ -236,9 +237,8 @@ class AuthUserTests(BaseCase):
         self.assertTrue(row["home"].startswith(os.path.join(self.tmp, "users")))
         other = auth.add_user("bob", "secret2", role="developer")
         self.assertNotEqual(row["home"], other["home"])
-        with auth._connect() as con:
-            stored = con.execute("SELECT password_hash FROM users WHERE username = ?",
-                                 ("alice",)).fetchone()[0]
+        with db.session_scope() as session:
+            stored = session.get(User, "alice").password_hash
         self.assertEqual(stored, hashlib.sha512(b"secret").hexdigest())
         self.assertEqual(len(stored), 128)
         self.assertNotIn("secret", stored)

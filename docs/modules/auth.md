@@ -1,6 +1,7 @@
 # `auth.py`
 
-SQLite storage for web login users, roles, sessions, and per-user configs.
+SQLAlchemy ORM storage for web login users, roles, sessions, and per-user
+configs. Table models are in `models.py`; sessions come from `db.py`.
 
 ## Tables
 

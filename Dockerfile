@@ -13,6 +13,7 @@ ARG VELERO_VERSION=1.15.0
 ARG VAULT_VERSION=1.18.2
 ARG RCLONE_VERSION=1.68.2
 ARG CRANE_VERSION=0.20.2
+ARG MC_VERSION=RELEASE.2025-08-13T08-35-41Z
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -46,6 +47,8 @@ RUN set -eux; \
     ttyd --version
 
 # Kubernetes, GitOps, and object storage CLIs for the builder and services.
+# Retry each download. Download URLs point to GitHub release assets where
+# possible, because some project vanity URLs block or time out in containers.
 RUN set -eux; \
     ARCH="$(uname -m)"; \
     case "$ARCH" in \
@@ -53,36 +56,37 @@ RUN set -eux; \
         aarch64|arm64) DEB_ARCH="arm64"; GO_ARCH="arm64" ;; \
         *) echo "unsupported architecture: $ARCH" >&2; exit 1 ;; \
     esac; \
-    curl -fsSL -o /usr/local/bin/kubectl \
+    CURL="curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 30"; \
+    $CURL -o /usr/local/bin/kubectl \
         "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/${DEB_ARCH}/kubectl"; \
-    curl -fsSL -o /usr/local/bin/kubeadm \
+    $CURL -o /usr/local/bin/kubeadm \
         "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/${DEB_ARCH}/kubeadm"; \
     chmod +x /usr/local/bin/kubectl /usr/local/bin/kubeadm; \
-    curl -fsSL "https://get.helm.sh/helm-v${HELM_VERSION}-linux-${DEB_ARCH}.tar.gz" -o /tmp/helm.tgz; \
+    $CURL "https://get.helm.sh/helm-v${HELM_VERSION}-linux-${DEB_ARCH}.tar.gz" -o /tmp/helm.tgz; \
     tar -xzf /tmp/helm.tgz -C /tmp; \
     mv "/tmp/linux-${DEB_ARCH}/helm" /usr/local/bin/helm; \
     rm -rf /tmp/helm.tgz /tmp/linux-*; \
-    curl -fsSL -o /usr/local/bin/kind \
-        "https://kind.sigs.k8s.io/dl/v${KIND_VERSION}/kind-linux-${DEB_ARCH}"; \
-    curl -fsSL -o /usr/local/bin/yq \
+    $CURL -o /usr/local/bin/kind \
+        "https://github.com/kubernetes-sigs/kind/releases/download/v${KIND_VERSION}/kind-linux-${DEB_ARCH}"; \
+    $CURL -o /usr/local/bin/yq \
         "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_${DEB_ARCH}"; \
-    curl -fsSL -o /usr/local/bin/argocd \
+    $CURL -o /usr/local/bin/argocd \
         "https://github.com/argoproj/argo-cd/releases/download/v${ARGOCD_VERSION}/argocd-linux-${DEB_ARCH}"; \
-    curl -fsSL "https://github.com/cilium/cilium-cli/releases/download/v${CILIUM_VERSION}/cilium-linux-${DEB_ARCH}.tar.gz" -o /tmp/cilium.tgz; \
+    $CURL "https://github.com/cilium/cilium-cli/releases/download/v${CILIUM_VERSION}/cilium-linux-${DEB_ARCH}.tar.gz" -o /tmp/cilium.tgz; \
     tar -xzf /tmp/cilium.tgz -C /tmp; \
     mv /tmp/cilium /usr/local/bin/cilium; \
-    curl -fsSL "https://github.com/vmware-tanzu/velero/releases/download/v${VELERO_VERSION}/velero-v${VELERO_VERSION}-linux-${DEB_ARCH}.tar.gz" -o /tmp/velero.tgz; \
+    $CURL "https://github.com/vmware-tanzu/velero/releases/download/v${VELERO_VERSION}/velero-v${VELERO_VERSION}-linux-${DEB_ARCH}.tar.gz" -o /tmp/velero.tgz; \
     tar -xzf /tmp/velero.tgz -C /tmp; \
     mv "/tmp/velero-v${VELERO_VERSION}-linux-${DEB_ARCH}/velero" /usr/local/bin/velero; \
-    curl -fsSL "https://releases.hashicorp.com/vault/${VAULT_VERSION}/vault_${VAULT_VERSION}_linux_${DEB_ARCH}.zip" -o /tmp/vault.zip; \
+    $CURL "https://releases.hashicorp.com/vault/${VAULT_VERSION}/vault_${VAULT_VERSION}_linux_${DEB_ARCH}.zip" -o /tmp/vault.zip; \
     unzip -q /tmp/vault.zip -d /tmp/vault; \
     mv /tmp/vault/vault /usr/local/bin/vault; \
-    curl -fsSL "https://downloads.rclone.org/v${RCLONE_VERSION}/rclone-v${RCLONE_VERSION}-linux-${DEB_ARCH}.zip" -o /tmp/rclone.zip; \
+    $CURL "https://downloads.rclone.org/v${RCLONE_VERSION}/rclone-v${RCLONE_VERSION}-linux-${DEB_ARCH}.zip" -o /tmp/rclone.zip; \
     unzip -q /tmp/rclone.zip -d /tmp/rclone; \
     mv "/tmp/rclone/rclone-v${RCLONE_VERSION}-linux-${DEB_ARCH}/rclone" /usr/local/bin/rclone; \
-    curl -fsSL -o /usr/local/bin/mc \
-        "https://dl.min.io/client/mc/release/linux-${DEB_ARCH}/mc"; \
-    curl -fsSL "https://github.com/google/go-containerregistry/releases/download/v${CRANE_VERSION}/go-containerregistry_Linux_${GO_ARCH}.tar.gz" -o /tmp/crane.tgz; \
+    $CURL -o /usr/local/bin/mc \
+        "https://github.com/minio/mc/releases/download/${MC_VERSION}/mc.linux-${DEB_ARCH}.${MC_VERSION}"; \
+    $CURL "https://github.com/google/go-containerregistry/releases/download/v${CRANE_VERSION}/go-containerregistry_Linux_${GO_ARCH}.tar.gz" -o /tmp/crane.tgz; \
     tar -xzf /tmp/crane.tgz -C /tmp; \
     mv /tmp/crane /usr/local/bin/crane; \
     chmod +x /usr/local/bin/kind /usr/local/bin/yq /usr/local/bin/argocd \
@@ -93,7 +97,7 @@ RUN set -eux; \
     kubectl version --client; helm version; kind --version; jq --version; yq --version
 
 # AWS CLI for S3-compatible object storage.
-RUN pip3 install --no-cache-dir awscli "psycopg[binary]>=3.1"
+RUN pip3 install --no-cache-dir awscli "psycopg[binary]>=3.1" "cryptography>=41"
 
 WORKDIR /app
 

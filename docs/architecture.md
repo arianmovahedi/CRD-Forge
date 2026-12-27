@@ -17,6 +17,10 @@ The Python port keeps the structure of the Rust TUI. It has five layers:
 
 `cli.py` connects the user's command to these layers.
 
+Persistent data uses the SQLAlchemy ORM. `models.py` defines the tables and
+`db.py` creates the engine and sessions for SQLite or PostgreSQL. Modules
+query the database through ORM sessions; there are no raw SQL queries.
+
 ## Data flow
 
 ```text

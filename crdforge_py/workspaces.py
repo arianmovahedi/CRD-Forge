@@ -5,7 +5,10 @@ import os
 import stat
 import time
 
+from sqlalchemy import delete, func, select
+
 from . import auth, config as config_mod, db
+from .models import ChangeRequest, Group, GroupMember, Template
 
 
 def _key(value, label="name"):
@@ -43,22 +46,30 @@ def workspace_path(name, config=None, path=None):
     return os.path.join(workspaces_home(config), _key(name, "group"))
 
 
-def _row_group(row):
-    if row is None:
+def _row_group(group, members=None):
+    if group is None:
         return None
     from . import roles
-    name = row["name"]
-    sections = _csv(row["sections"])
-    tools = _csv(row["tools"])
+    name = group.name
+    sections = _csv(group.sections)
+    tools = _csv(group.tools)
     return {
         "name": name,
-        "description": row["description"],
+        "description": group.description,
         "sections": sections,
         "tools": tools,
-        "workspace": row["workspace"],
-        "created_at": row["created_at"],
-        "updated_at": row["updated_at"],
+        "workspace": group.workspace,
+        "members": list(members or []),
+        "created_at": group.created_at,
+        "updated_at": group.updated_at,
     }
+
+
+def _members_for(session, group_name):
+    return list(session.scalars(
+        select(GroupMember.username)
+        .where(GroupMember.group_name == group_name)
+        .order_by(GroupMember.username)).all())
 
 
 def add_group(name, description="", sections=None, tools=None, workspace="",
@@ -66,19 +77,18 @@ def add_group(name, description="", sections=None, tools=None, workspace="",
     key = _key(name, "group")
     target = workspace_path(key, config, workspace or None)
     now = time.time()
-    with auth._connect(path, config) as conn:
-        old = conn.execute("SELECT name FROM groups WHERE name = ?", (key,)).fetchone()
-        if old is not None and not update:
+    with db.session_scope(path=path, config=config) as session:
+        group = session.get(Group, key)
+        if group is not None and not update:
             raise ValueError(f"group already exists: {key}")
-        conn.execute(
-            "INSERT INTO groups(name, description, sections, tools, workspace, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET "
-            "description = excluded.description, sections = excluded.sections, "
-            "tools = excluded.tools, workspace = excluded.workspace, "
-            "updated_at = excluded.updated_at",
-            (key, str(description or ""), ",".join(_csv(sections)),
-             ",".join(_csv(tools)), target, now, now))
-        conn.commit()
+        if group is None:
+            group = Group(name=key, created_at=now)
+            session.add(group)
+        group.description = str(description or "")
+        group.sections = ",".join(_csv(sections))
+        group.tools = ",".join(_csv(tools))
+        group.workspace = target
+        group.updated_at = now
     os.makedirs(target, exist_ok=True)
     try:
         os.chmod(target, 0o770)
@@ -89,33 +99,24 @@ def add_group(name, description="", sections=None, tools=None, workspace="",
 
 def get_group(name, path=None, config=None):
     key = _key(name, "group")
-    with auth._connect(path, config) as conn:
-        row = conn.execute("SELECT * FROM groups WHERE name = ?", (key,)).fetchone()
-        if row is None:
+    with db.session_scope(path=path, config=config) as session:
+        group = session.get(Group, key)
+        if group is None:
             return None
-        info = _row_group(row)
-        info["members"] = [r["username"] for r in conn.execute(
-            "SELECT username FROM group_members WHERE group_name = ? ORDER BY username",
-            (key,)).fetchall()]
-    return info
+        return _row_group(group, _members_for(session, key))
 
 
 def list_groups(path=None, config=None, username=None):
-    with auth._connect(path, config) as conn:
+    with db.session_scope(path=path, config=config) as session:
         if username:
-            rows = conn.execute(
-                "SELECT g.* FROM groups g JOIN group_members m ON m.group_name = g.name "
-                "WHERE m.username = ? ORDER BY g.name", (username,)).fetchall()
+            rows = session.scalars(
+                select(Group)
+                .join(GroupMember, GroupMember.group_name == Group.name)
+                .where(GroupMember.username == username)
+                .order_by(Group.name)).all()
         else:
-            rows = conn.execute("SELECT * FROM groups ORDER BY name").fetchall()
-        out = []
-        for row in rows:
-            info = _row_group(row)
-            info["members"] = [r["username"] for r in conn.execute(
-                "SELECT username FROM group_members WHERE group_name = ? ORDER BY username",
-                (row["name"],)).fetchall()]
-            out.append(info)
-    return out
+            rows = session.scalars(select(Group).order_by(Group.name)).all()
+        return [_row_group(row, _members_for(session, row.name)) for row in rows]
 
 
 def delete_group(name, path=None, config=None, delete_files=False):
@@ -123,10 +124,11 @@ def delete_group(name, path=None, config=None, delete_files=False):
     info = get_group(key, path=path, config=config)
     if info is None:
         return False
-    with auth._connect(path, config) as conn:
-        conn.execute("DELETE FROM group_members WHERE group_name = ?", (key,))
-        conn.execute("DELETE FROM groups WHERE name = ?", (key,))
-        conn.commit()
+    with db.session_scope(path=path, config=config) as session:
+        session.execute(delete(GroupMember).where(GroupMember.group_name == key))
+        group = session.get(Group, key)
+        if group is not None:
+            session.delete(group)
     if delete_files and info["workspace"] and os.path.isdir(info["workspace"]):
         import shutil
         shutil.rmtree(info["workspace"], ignore_errors=True)
@@ -140,30 +142,32 @@ def add_member(group, username, path=None, config=None):
         raise ValueError(f"group not found: {key}")
     if auth.get_user(username, path=path, config=config) is None:
         raise ValueError(f"user not found: {username}")
-    with auth._connect(path, config) as conn:
-        conn.execute(
-            "INSERT INTO group_members(group_name, username, created_at) VALUES (?, ?, ?) "
-            "ON CONFLICT(group_name, username) DO NOTHING", (key, username, time.time()))
-        conn.commit()
+    with db.session_scope(path=path, config=config) as session:
+        member = session.get(GroupMember, (key, username))
+        if member is None:
+            session.add(GroupMember(group_name=key, username=username,
+                                    created_at=time.time()))
     return True
 
 
 def remove_member(group, username, path=None, config=None):
     key = _key(group, "group")
-    with auth._connect(path, config) as conn:
-        cur = conn.execute(
-            "DELETE FROM group_members WHERE group_name = ? AND username = ?",
-            (key, str(username or "").strip()))
-        conn.commit()
-    return cur.rowcount > 0
+    with db.session_scope(path=path, config=config) as session:
+        result = session.execute(
+            delete(GroupMember)
+            .where(GroupMember.group_name == key)
+            .where(GroupMember.username == str(username or "").strip()))
+        return (result.rowcount or 0) > 0
 
 
 def user_groups(username, path=None, config=None):
-    with auth._connect(path, config) as conn:
-        rows = conn.execute(
-            "SELECT g.* FROM groups g JOIN group_members m ON m.group_name = g.name "
-            "WHERE m.username = ? ORDER BY g.name", (str(username or "").strip(),)).fetchall()
-        return [_row_group(r) for r in rows]
+    with db.session_scope(path=path, config=config) as session:
+        rows = session.scalars(
+            select(Group)
+            .join(GroupMember, GroupMember.group_name == Group.name)
+            .where(GroupMember.username == str(username or "").strip())
+            .order_by(Group.name)).all()
+        return [_row_group(row, _members_for(session, row.name)) for row in rows]
 
 
 def group_section_allowed(group, section):
@@ -198,6 +202,83 @@ def user_tools(username, role=None, path=None, config=None):
     return base
 
 
+def reassign_workspace(group, new_path, path=None, config=None):
+    """Move a group workspace folder to a new path and save it on the group."""
+    import shutil
+    key = _key(group, "group")
+    info = get_group(key, path=path, config=config)
+    if info is None:
+        raise ValueError(f"group not found: {key}")
+    target = os.path.abspath(os.path.expanduser(str(new_path or "").strip()))
+    if not str(new_path or "").strip():
+        raise ValueError("workspace path is empty")
+    old = str(info.get("workspace") or "").strip()
+    old_abs = os.path.abspath(os.path.expanduser(old)) if old else ""
+    if old_abs and old_abs != target and os.path.isdir(old_abs):
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        if not os.path.exists(target):
+            shutil.move(old_abs, target)
+        else:
+            os.makedirs(target, exist_ok=True)
+            for name in os.listdir(old_abs):
+                src = os.path.join(old_abs, name)
+                dst = os.path.join(target, name)
+                if not os.path.exists(dst):
+                    shutil.move(src, dst)
+            try:
+                os.rmdir(old_abs)
+            except OSError:
+                pass
+    os.makedirs(target, exist_ok=True)
+    try:
+        os.chmod(target, 0o770)
+    except OSError:
+        pass
+    with db.session_scope(path=path, config=config) as session:
+        row = session.get(Group, key)
+        row.workspace = target
+        row.updated_at = time.time()
+    try:
+        from . import audit
+        audit.log("group.workspace", key, target, actor="cli", config=config)
+    except Exception:
+        pass
+    return target
+
+
+def move_users(from_group, to_group, usernames=None, path=None, config=None):
+    """Move selected users (or all members) from one group to another."""
+    src = get_group(from_group, path=path, config=config)
+    if src is None:
+        raise ValueError(f"group not found: {from_group}")
+    dst = get_group(to_group, path=path, config=config)
+    if dst is None:
+        raise ValueError(f"group not found: {to_group}")
+    if src["name"] == dst["name"]:
+        raise ValueError("source and target group are the same")
+    names = [str(u or "").strip() for u in usernames] if usernames else list(src["members"])
+    names = [u for u in names if u]
+    results = []
+    for username in names:
+        if username not in src["members"]:
+            results.append({"username": username, "ok": False,
+                            "error": f"not a member of {src['name']}"})
+            continue
+        try:
+            add_member(dst["name"], username, path=path, config=config)
+            remove_member(src["name"], username, path=path, config=config)
+            results.append({"username": username, "ok": True, "error": ""})
+        except ValueError as exc:
+            results.append({"username": username, "ok": False, "error": str(exc)})
+    try:
+        from . import audit
+        audit.log("group.move_users", f"{src['name']}->{dst['name']}",
+                  ",".join(u for u in names), actor="cli", config=config)
+    except Exception:
+        pass
+    return results
+
+
 def save_group_file(group, filename, content, path=None, config=None):
     info = get_group(group, path=path, config=config)
     if info is None:
@@ -229,24 +310,26 @@ def list_group_files(group, path=None, config=None):
 def group_item_counts(path=None, config=None):
     """Return item counts for each group: members, templates, approvals, files."""
     out = []
-    for info in list_groups(path=path, config=config):
-        with auth._connect(path, config) as conn:
-            templates = conn.execute(
-                "SELECT COUNT(*) AS n FROM templates WHERE group_name = ?",
-                (info["name"],)).fetchone()["n"]
-            approvals = conn.execute(
-                "SELECT COUNT(*) AS n FROM change_requests WHERE group_name = ?",
-                (info["name"],)).fetchone()["n"]
-        files = list_group_files(info["name"], path=path, config=config)
-        out.append({
-            "name": info["name"],
-            "description": info["description"],
-            "members": len(info["members"]),
-            "templates": templates,
-            "approvals": approvals,
-            "files": len(files),
-            "sections": info["sections"],
-            "tools": info["tools"],
-            "workspace": info["workspace"],
-        })
+    with db.session_scope(path=path, config=config) as session:
+        groups = session.scalars(select(Group).order_by(Group.name)).all()
+        for group in groups:
+            info = _row_group(group, _members_for(session, group.name))
+            templates = session.scalar(
+                select(func.count()).select_from(Template)
+                .where(Template.group_name == info["name"]))
+            approvals = session.scalar(
+                select(func.count()).select_from(ChangeRequest)
+                .where(ChangeRequest.group_name == info["name"]))
+            files = list_group_files(info["name"], path=path, config=config)
+            out.append({
+                "name": info["name"],
+                "description": info["description"],
+                "members": len(info["members"]),
+                "templates": int(templates or 0),
+                "approvals": int(approvals or 0),
+                "files": len(files),
+                "sections": info["sections"],
+                "tools": info["tools"],
+                "workspace": info["workspace"],
+            })
     return out

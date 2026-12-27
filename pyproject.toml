@@ -13,11 +13,14 @@ dependencies = [
     "PyYAML>=6",
     "fastapi>=0.110",
     "uvicorn>=0.27",
+    "SQLAlchemy>=2.0",
 ]
 
 [project.optional-dependencies]
 dev = []
 postgres = ["psycopg[binary]>=3.1"]
+oidc = ["cryptography>=41"]
+saml = ["cryptography>=41", "signxml>=3", "lxml>=4"]
 
 [project.scripts]
 crdforge = "crdforge_py.cli:main"

@@ -6,7 +6,10 @@ import os
 import secrets
 import time
 
-from . import auth, config as config_mod
+from sqlalchemy import delete, select
+
+from . import auth, config as config_mod, db
+from .models import AdminSession, Setting
 
 
 def _hash(token):
@@ -46,20 +49,21 @@ def _write_file(path, token):
 
 
 def _stored_hash(config=None):
-    with auth._connect(config=config) as conn:
-        row = conn.execute("SELECT value FROM settings WHERE key = ?",
-                           ("admin_root_key_hash",)).fetchone()
-    return str(row["value"] or "") if row else ""
+    with db.session_scope(config=config) as session:
+        row = session.get(Setting, "admin_root_key_hash")
+        return str(row.value or "") if row is not None else ""
 
 
 def _save_hash(token, config=None):
-    with auth._connect(config=config) as conn:
-        conn.execute(
-            "INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, "
-            "updated_at = excluded.updated_at",
-            ("admin_root_key_hash", _hash(token), time.time()))
-        conn.commit()
+    with db.session_scope(config=config) as session:
+        row = session.get(Setting, "admin_root_key_hash")
+        now = time.time()
+        if row is None:
+            session.add(Setting(key="admin_root_key_hash", value=_hash(token),
+                                updated_at=now))
+        else:
+            row.value = _hash(token)
+            row.updated_at = now
 
 
 def ensure_token(config=None, regenerate=False):
@@ -90,9 +94,8 @@ def rotate_token(new_token=None, config=None):
         token = "crdforge-root-" + secrets.token_urlsafe(24)
     _write_file(token_file(config), token)
     _save_hash(token, config)
-    with auth._connect(config=config) as conn:
-        conn.execute("DELETE FROM admin_sessions")
-        conn.commit()
+    with db.session_scope(config=config) as session:
+        session.execute(delete(AdminSession))
     return token
 
 
@@ -109,28 +112,28 @@ def verify_token(token, config=None):
 def create_session(ttl=86400, config=None):
     token = secrets.token_urlsafe(32)
     now = time.time()
-    with auth._connect(config=config) as conn:
-        conn.execute(
-            "INSERT INTO admin_sessions(token, created_at, expires_at) VALUES (?, ?, ?)",
-            (token, now, now + float(ttl)))
-        conn.commit()
+    with db.session_scope(config=config) as session:
+        session.add(AdminSession(token=token, created_at=now,
+                                 expires_at=now + float(ttl)))
     return token
 
 
 def session_valid(token, config=None):
     if not token:
         return False
-    with auth._connect(config=config) as conn:
-        row = conn.execute(
-            "SELECT token FROM admin_sessions WHERE token = ? AND expires_at > ?",
-            (str(token), time.time())).fetchone()
-    return row is not None
+    with db.session_scope(config=config) as session:
+        query = (
+            select(AdminSession)
+            .where(AdminSession.token == str(token))
+            .where(AdminSession.expires_at > time.time())
+        )
+        return session.scalars(query).first() is not None
 
 
 def delete_session(token, config=None):
     if not token:
         return False
-    with auth._connect(config=config) as conn:
-        cur = conn.execute("DELETE FROM admin_sessions WHERE token = ?", (str(token),))
-        conn.commit()
-    return cur.rowcount > 0
+    with db.session_scope(config=config) as session:
+        result = session.execute(
+            delete(AdminSession).where(AdminSession.token == str(token)))
+        return (result.rowcount or 0) > 0

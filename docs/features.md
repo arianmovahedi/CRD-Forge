@@ -591,7 +591,9 @@ SQLite is the default for local use and single-container tests. Set
 `database_url` or `CRDFORGE_DATABASE_URL` to a PostgreSQL URL for a shared
 database. `docker-compose.yml` includes a PostgreSQL service. The Helm chart
 has `database.type = postgres` with an included PostgreSQL Deployment, or an
-external `database.url` for a managed database.
+external `database.url` for a managed database. All tables use SQLAlchemy
+ORM models in `models.py`. Modules use ORM sessions from `db.py`; the codebase
+has no raw SQL queries.
 
 ## Monitoring admin panel
 
@@ -603,4 +605,73 @@ uses a root token printed on container or pod startup. Show it again with
 Admins can create and delete users, set passwords, and assign roles and
 groups from the panel. The single-container test path uses SQLite and binds
 the admin panel with `./docker-run.sh` or a plain `docker run` command.
+
+## OIDC and SAML single sign-on
+
+Users can sign in with the company identity provider on `/login`. Set
+`oidc_enabled = true` with `oidc_issuer`, `oidc_client_id`,
+`oidc_client_secret`, and `sso_public_url` for OIDC. The callback URL is
+`/auth/oidc/callback` and `crdforge sso` prints it. For SAML, set
+`saml_enabled = true` with `saml_sso_url`, `saml_sp_entity_id`, and
+`saml_cert_file`; the response posts to `/auth/saml/acs`. SSO login finds or
+creates a local user, maps SSO groups to existing local groups, and logs
+`sso.<provider>.login` in the audit log. Use `sso_allowed_domains`,
+`sso_default_role`, and `oidc_auto_create` or `saml_auto_create` to control
+access. OIDC signature checks use `cryptography`. SAML signature checks use
+the optional `signxml` package.
+
+## Separation of duties
+
+The separation of duties rule blocks a requester from approving or rejecting
+their own change. The check runs in the CLI, the web API, and the admin panel. Set
+`separation_of_duties = false` to turn it off.
+
+## Applied manifest versions
+
+The TUI records applied versions with manifest text after every successful
+apply, including the actor, path, and target context. `crdforge version list`
+shows applied versions.
+`crdforge version diff OLD NEW` shows who changed what as a unified diff.
+`crdforge version show ID` prints the saved manifest. The admin panel has
+`/api/versions` and `/api/versions/diff`.
+
+## API tokens for CI jobs
+
+`crdforge token create NAME --user USER --scopes read,apply --expires-days 90`
+creates a long-lived API token and prints it once. Tokens use the scopes
+`read`, `write`, `apply`, `approve`, and `admin`, and always have an expiry
+date. Send a token as `Authorization: Bearer crdforge-api-...` or
+`X-API-Key`. Tokens are stored as SHA-512 hashes. `token list`, `token show`,
+and `token revoke` manage tokens. The admin panel can create and revoke tokens.
+
+## Metrics and health endpoint
+
+The web app and the admin panel both serve `/healthz` for a database check and
+`/metrics` in Prometheus text format. Metrics include user, group, template,
+approval, audit, token, version, and quota counts plus request counts.
+
+## Team quotas
+
+`crdforge quota set GROUP --cpu 8 --memory 32Gi --storage 1Ti --namespaces 10`
+sets a team quota. `crdforge quota check GROUP` reads YAML manifests in the
+group workspace and compares CPU, memory, storage, and namespace count with
+the quota. It uses the same quantity parser as the Namespace quota view.
+`quota list`, `quota show`, and `quota remove` manage quotas. The admin panel
+has `/api/quotas` endpoints.
+
+## Global search
+
+`crdforge search QUERY` finds text in templates, manifests, notes, and audit
+entries. Use `--type` to pick types, `--group` to limit team data, and `--json`
+for machine output. The web app and admin panel expose `/api/search`.
+
+## Admin Bulk actions and CLI parity
+
+Bulk actions in the admin panel: disable or enable users, add or remove
+groups, replace group membership, move users between groups, and reassign
+user workspaces. Each action has a CLI command: `crdforge user disable`,
+`user enable`, `group move-users`, `group set-workspace`, and
+`user set-workspace`. Group create, update, delete, member changes, approval
+approve and reject, API tokens, quotas, and version diffs are available in
+both the CLI and the admin panel APIs.
 

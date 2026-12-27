@@ -1557,6 +1557,12 @@ class App:
             audit.log("apply", path, "ok" if res.ok else (res.err or "failed"), actor="tui")
         except Exception:
             pass
+        if res.ok:
+            try:
+                from . import versions
+                versions.record_file(path, actor="tui", context=str(label or ""))
+            except Exception:
+                pass
         out = "\n".join(x for x in (res.out.strip(), res.err.strip()) if x)
         if not out:
             out = "applied" if res.ok else "command failed"

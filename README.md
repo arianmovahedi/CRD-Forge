@@ -84,13 +84,16 @@ repo root: `crdforge_py/`, `pyproject.toml`, `docs/`, and the Docker files.
 - Ready deployment Helm chart in `charts/crdforge` with Deployment, Service, PVC, ConfigMap, Secret, Ingress, Gateway API, PostgreSQL option, and separate admin panel Service/Ingress/Gateway host.
 - Team workspaces and groups: add users to groups, group CRD sections, group tools, shared workspace folders, and `crdforge group` commands.
 - Template library, policy checks, approval workflow, audit log, manifest notes, multi-cluster dashboard, Helm OCI chart registry push/pull, Jira and Confluence export, and custom team role presets.
-- SQLite or PostgreSQL storage. A single-container SQLite test run is available with `./docker-run.sh` or plain `docker run` with ports 7681, 8999, and 8090.
+- SQLite or PostgreSQL storage through SQLAlchemy ORM models (`models.py` and `db.py`). A single-container SQLite test run is available with `./docker-run.sh` or plain `docker run` with ports 7681, 8999, and 8090.
 - Monitoring admin panel on port 8090 with its own hostname and root token. View users and item counts, groups, and more. Create or delete users from the panel. Show the token with `crdforge admin token` and rotate it with `crdforge admin token --rotate`.
+- OIDC and SAML single sign-on on the web login page, separation of duties for approvals, and applied manifest version diffs that show who changed what.
+- Scoped long-lived API tokens for CI jobs with an expiry date, Prometheus metrics and a `/healthz` health endpoint for the web app and admin panel, per-team quotas, and global search over templates, manifests, notes, and audit.
+- Admin bulk actions for user disable/enable, group moves, and workspace reassignment. Every admin action has a CLI command and an admin panel endpoint.
 
 ## Install
 
 Requires Python 3.9+ on a Unix-like terminal (Linux or macOS). Runtime
-dependencies: `click`, `PyYAML`, `fastapi`, and `uvicorn`.
+dependencies: `click`, `PyYAML`, `fastapi`, `uvicorn`, and `SQLAlchemy`.
 
 ```sh
 pip3 install --break-system-packages .
@@ -140,9 +143,12 @@ Then open:
 | --- | --- |
 | `http://localhost:7681/` | A terminal in the browser running `crdforge` |
 | `http://localhost:8999/` | The interactive documentation website |
+| `http://localhost:8090/` | The admin panel. Read the root token with `docker logs <container>` or `docker exec <container> /crdforge admin token` |
 
-Change the ports with `CRDFORGE_TUI_PORT` and `CRDFORGE_WEB_PORT`. Mount a host
-folder to `/work` to keep generated manifests and charts. See
+This single-container path uses SQLite and binds the admin panel on port
+`8090`. Change the ports with `CRDFORGE_TUI_PORT`, `CRDFORGE_WEB_PORT`, and
+`CRDFORGE_ADMIN_PORT`. Mount a host folder to `/work` to keep generated
+manifests and charts. See
 [`docs/docker.md`](docs/docker.md).
 
 ## Configuration

@@ -484,3 +484,27 @@ docker run -d --name crdforge -p 7681:7681 -p 8999:8999 -p 8090:8090 \
   -v crdforge-test-data:/work crdforge
 ```
 
+Open the admin panel at `http://localhost:8090/`. Read the root token with
+`docker exec crdforge /crdforge admin token`, or copy it from the container
+startup log. On the login page, enter the token, then create users, run bulk
+actions, manage tokens and quotas, and review approvals.
+
+Team, token, quota, search, version, and SSO commands:
+
+```sh
+crdforge user disable alice
+crdforge user enable alice
+crdforge user set-workspace alice /work/new-home/alice
+crdforge group move-users old-team new-team --users alice,bob
+crdforge group set-workspace team-a /work/new-team-ws
+crdforge token create ci-pipeline --user ci --scopes read,apply --expires-days 90
+crdforge token list
+crdforge token revoke tok-...
+crdforge quota set payments --cpu 8 --memory 32Gi --storage 1Ti --namespaces 10
+crdforge quota check payments
+crdforge search "ConfigMap" --type manifest,template,note,audit
+crdforge version list
+crdforge version diff ver-... ver-...
+crdforge sso
+```
+

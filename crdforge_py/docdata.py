@@ -187,12 +187,18 @@ def render_markdown(md, width=78):
 
 from .docpages import RAW_PAGES  # noqa: E402
 
-PAGES = [page(*p) for p in RAW_PAGES]
-_BY_ID = {p["id"]: p for p in PAGES}
+_RAW_PAGES = [page(*p) for p in RAW_PAGES]
 CATEGORIES = []
-for _p in PAGES:
+for _p in _RAW_PAGES:
     if _p["category"] not in CATEGORIES:
         CATEGORIES.append(_p["category"])
+
+# Group every category together, in first-seen order.  This keeps one section
+# per category in the terminal page list and in the web navigation.
+PAGES = []
+for _cat in CATEGORIES:
+    PAGES.extend(p for p in _RAW_PAGES if p["category"] == _cat)
+_BY_ID = {p["id"]: p for p in PAGES}
 
 
 def by_id(pid):

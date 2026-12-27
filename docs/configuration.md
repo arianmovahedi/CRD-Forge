@@ -320,4 +320,8 @@ New keys in `config.toml`:
 - `jira_url`, `jira_email`, `jira_token`, `jira_project`, `jira_issue_type`: Jira export settings.
 - `confluence_url`, `confluence_email`, `confluence_token`, `confluence_space`, `confluence_parent_id`: Confluence export settings.
 - `admin_host`, `admin_port`, `admin_token_file`: admin panel bind address, port (default 8090), and root token file.
+- `separation_of_duties`: block a requester from approving their own change request (default `true`).
+- `oidc_enabled`, `oidc_issuer`, `oidc_client_id`, `oidc_client_secret`, `oidc_scopes`, `oidc_username_claim`, `oidc_groups_claim`, `oidc_redirect_uri`, `oidc_auto_create`, `oidc_verify_signature`: OIDC login settings.
+- `saml_enabled`, `saml_idp_entity_id`, `saml_sso_url`, `saml_cert_file`, `saml_sp_entity_id`, `saml_acs_url`, `saml_username_attr`, `saml_groups_attr`, `saml_auto_create`, `saml_verify_signature`: SAML login settings.
+- `sso_public_url`, `sso_default_role`, `sso_allowed_domains`, `sso_sync_groups`: shared SSO callback base URL, default role, allowed email domains, and group sync.
 

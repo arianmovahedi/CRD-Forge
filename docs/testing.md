@@ -40,6 +40,7 @@ commands and workflows.
 | `tests/test_features.py` | unit | Contexts, dashboard, logs, apply/diff, import, Secret helper, node export, undo/copy/paste, new config keys |
 | `tests/test_new_features.py` | unit | Roles, operator CRDs, storage and Git upload, user CLI, web auth, deployment chart, Docker image |
 | `tests/test_team_features.py` | unit | Team workspaces and groups, templates, policy checks, approvals, notes, audit, role presets, chart registry, multi-cluster, Jira/Confluence, admin panel user creation and root token, PostgreSQL chart options, single-container Docker run script |
+| `tests/test_company_features.py` | unit | OIDC and SAML login, separation of duties, applied version diffs, scoped API tokens, Prometheus metrics and health, team quotas, global search, admin bulk actions, CLI/admin panel parity, and single-section terminal/web docs |
 | `tests/test_extended.py` | unit | Manifest library, resource actions, events, port-forward, dry-run, offline schema check, Secret view, backups, history, diagrams, crictl |
 | `tests/test_docdata.py` | unit | Docs page data, Markdown renderer, search |
 | `tests/test_web.py` | unit | Web endpoint functions |

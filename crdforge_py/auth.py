@@ -8,108 +8,14 @@ from __future__ import annotations
 import hashlib
 import os
 import secrets
-import sqlite3
 import time
+
+from sqlalchemy import delete, select
 
 from . import config as config_mod
 from . import db
 from . import roles
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS users (
-    username TEXT PRIMARY KEY,
-    password_hash TEXT NOT NULL,
-    role TEXT NOT NULL,
-    address TEXT NOT NULL DEFAULT '',
-    home TEXT NOT NULL DEFAULT '',
-    created_at REAL NOT NULL,
-    updated_at REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS user_configs (
-    username TEXT PRIMARY KEY,
-    config_toml TEXT NOT NULL,
-    updated_at REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS sessions (
-    token TEXT PRIMARY KEY,
-    username TEXT NOT NULL,
-    created_at REAL NOT NULL,
-    expires_at REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS groups (
-    name TEXT PRIMARY KEY,
-    description TEXT NOT NULL DEFAULT '',
-    sections TEXT NOT NULL DEFAULT '',
-    tools TEXT NOT NULL DEFAULT '',
-    workspace TEXT NOT NULL DEFAULT '',
-    created_at REAL NOT NULL,
-    updated_at REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS group_members (
-    group_name TEXT NOT NULL,
-    username TEXT NOT NULL,
-    created_at REAL NOT NULL,
-    PRIMARY KEY (group_name, username)
-);
-CREATE TABLE IF NOT EXISTS templates (
-    name TEXT PRIMARY KEY,
-    description TEXT NOT NULL DEFAULT '',
-    body TEXT NOT NULL,
-    group_name TEXT NOT NULL DEFAULT '',
-    created_by TEXT NOT NULL DEFAULT '',
-    created_at REAL NOT NULL,
-    updated_at REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS change_requests (
-    id TEXT PRIMARY KEY,
-    path TEXT NOT NULL DEFAULT '',
-    manifest TEXT NOT NULL DEFAULT '',
-    message TEXT NOT NULL DEFAULT '',
-    group_name TEXT NOT NULL DEFAULT '',
-    requester TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'pending',
-    reviewer TEXT NOT NULL DEFAULT '',
-    review_note TEXT NOT NULL DEFAULT '',
-    created_at REAL NOT NULL,
-    updated_at REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS audit_log (
-    id TEXT PRIMARY KEY,
-    ts REAL NOT NULL,
-    actor TEXT NOT NULL DEFAULT '',
-    action TEXT NOT NULL DEFAULT '',
-    target TEXT NOT NULL DEFAULT '',
-    detail TEXT NOT NULL DEFAULT ''
-);
-CREATE TABLE IF NOT EXISTS manifest_notes (
-    id TEXT PRIMARY KEY,
-    path TEXT NOT NULL,
-    author TEXT NOT NULL DEFAULT '',
-    note TEXT NOT NULL,
-    created_at REAL NOT NULL,
-    updated_at REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS settings (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL DEFAULT '',
-    updated_at REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS admin_sessions (
-    token TEXT PRIMARY KEY,
-    created_at REAL NOT NULL,
-    expires_at REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS role_presets (
-    name TEXT PRIMARY KEY,
-    label TEXT NOT NULL DEFAULT '',
-    description TEXT NOT NULL DEFAULT '',
-    sections TEXT NOT NULL DEFAULT '',
-    tools TEXT NOT NULL DEFAULT '',
-    groups TEXT NOT NULL DEFAULT '',
-    created_at REAL NOT NULL,
-    updated_at REAL NOT NULL
-);
-"""
+from .models import (ApiToken, GroupMember, LoginSession, User, UserConfig)
 
 
 def hash_password(password: str) -> str:
@@ -121,18 +27,6 @@ def db_path(path=None, config=None) -> str:
     if path:
         return os.path.abspath(os.path.expanduser(str(path)))
     return db.sqlite_path(config)
-
-
-def _connect(path=None, config=None):
-    target = db_path(path, config)
-    conn = db.connect(config=config, path=target)
-    conn.executescript(SCHEMA)
-    if getattr(conn, "backend", "sqlite") == "sqlite":
-        cols = {row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
-        if "home" not in cols:
-            conn.execute("ALTER TABLE users ADD COLUMN home TEXT NOT NULL DEFAULT ''")
-            conn.commit()
-    return conn
 
 
 def users_home_base(path=None, config=None) -> str:
@@ -154,30 +48,26 @@ def ensure_user_home(username, path=None, config=None) -> str:
     username = str(username or "").strip()
     if not username or "/" in username or "\\" in username or username in (".", ".."):
         raise ValueError("invalid username")
-    target = db_path(path, config)
-    with _connect(target) as conn:
-        row = conn.execute("SELECT home FROM users WHERE username = ?",
-                           (username,)).fetchone()
-    existing = str(row["home"] or "").strip() if row else ""
-    home = (os.path.abspath(os.path.expanduser(existing)) if existing else
-            os.path.join(users_home_base(None, config), username))
-    os.makedirs(home, exist_ok=True)
-    try:
-        os.chmod(home, 0o700)
-    except OSError:
-        pass
-    if row is not None and existing != home:
-        with _connect(target) as conn:
-            conn.execute("UPDATE users SET home = ?, updated_at = ? WHERE username = ?",
-                         (home, time.time(), username))
-            conn.commit()
+    with db.session_scope(path=path, config=config) as session:
+        user = session.get(User, username)
+        existing = str(user.home or "").strip() if user is not None else ""
+        home = (os.path.abspath(os.path.expanduser(existing)) if existing else
+                os.path.join(users_home_base(None, config), username))
+        os.makedirs(home, exist_ok=True)
+        try:
+            os.chmod(home, 0o700)
+        except OSError:
+            pass
+        if user is not None and existing != home:
+            user.home = home
+            user.updated_at = time.time()
     return home
 
 
 def init_db(path=None, config=None) -> str:
     """Create the tables and return the database path."""
     target = db_path(path, config)
-    with _connect(target):
+    with db.session_scope(path=path, config=config):
         pass
     return target
 
@@ -201,19 +91,20 @@ def normalize_role(role) -> str:
     raise ValueError("role must be one of: " + ", ".join(roles.ROLE_ORDER))
 
 
-def _row_user(row, include_hash=False):
-    if row is None:
+def _row_user(user, include_hash=False):
+    if user is None:
         return None
     out = {
-        "username": row["username"],
-        "role": row["role"],
-        "address": row["address"],
-        "home": row["home"] if "home" in row.keys() else "",
-        "created_at": row["created_at"],
-        "updated_at": row["updated_at"],
+        "username": user.username,
+        "role": user.role,
+        "address": user.address,
+        "home": user.home or "",
+        "disabled": bool(user.disabled),
+        "created_at": user.created_at,
+        "updated_at": user.updated_at,
     }
     if include_hash:
-        out["password_hash"] = row["password_hash"]
+        out["password_hash"] = user.password_hash
     return out
 
 
@@ -231,16 +122,13 @@ def add_user(username, password, role="developer", address="", path=None,
         raise ValueError("password is empty")
     role_key = normalize_role(role)
     now = time.time()
-    target = db_path(path, config)
-    with _connect(target) as conn:
-        existing = conn.execute("SELECT username FROM users WHERE username = ?",
-                                (username,)).fetchone()
+    with db.session_scope(path=path, config=config) as session:
+        user = session.get(User, username)
+        existing = user is not None
         if existing and not update:
             raise ValueError(f"user already exists: {username}")
         digest = hash_password(password)
-        old = conn.execute("SELECT home FROM users WHERE username = ?",
-                           (username,)).fetchone() if existing else None
-        old_home = str(old["home"] or "").strip() if old else ""
+        old_home = str(user.home or "").strip() if existing else ""
         home = (os.path.abspath(os.path.expanduser(old_home)) if old_home else
                 os.path.join(users_home_base(None, config), username))
         os.makedirs(home, exist_ok=True)
@@ -249,170 +137,153 @@ def add_user(username, password, role="developer", address="", path=None,
         except OSError:
             pass
         if existing:
-            conn.execute(
-                "UPDATE users SET password_hash = ?, role = ?, address = ?, home = ?, updated_at = ? "
-                "WHERE username = ?",
-                (digest, role_key, str(address or ""), home, now, username))
+            user.password_hash = digest
+            user.role = role_key
+            user.address = str(address or "")
+            user.home = home
+            user.updated_at = now
         else:
-            conn.execute(
-                "INSERT INTO users(username, password_hash, role, address, home, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (username, digest, role_key, str(address or ""), home, now, now))
-        row = conn.execute("SELECT username FROM user_configs WHERE username = ?",
-                           (username,)).fetchone()
-        if row is None:
-            conn.execute(
-                "INSERT INTO user_configs(username, config_toml, updated_at) VALUES (?, ?, ?)",
-                (username, _default_config_text(), now))
-        conn.commit()
-    row = get_user(username, path=target)
+            session.add(User(
+                username=username, password_hash=digest, role=role_key,
+                address=str(address or ""), home=home, disabled=0,
+                created_at=now, updated_at=now))
+        config_row = session.get(UserConfig, username)
+        if config_row is None:
+            session.add(UserConfig(
+                username=username, config_toml=_default_config_text(),
+                updated_at=now))
+    row = get_user(username, path=path, config=config)
     try:
         from . import audit
         audit.log("user.update" if existing else "user.add", username,
-                  f"role={role_key}", path=target, config=config)
+                  f"role={role_key}", path=path, config=config)
     except Exception:
         pass
     return row
 
 
 def get_user(username, path=None, config=None):
-    target = db_path(path, config)
-    with _connect(target) as conn:
-        row = conn.execute("SELECT * FROM users WHERE username = ?",
-                           (str(username or "").strip(),)).fetchone()
-    return _row_user(row)
+    with db.session_scope(path=path, config=config) as session:
+        user = session.get(User, str(username or "").strip())
+        return _row_user(user)
 
 
 def list_users(path=None, config=None):
-    target = db_path(path, config)
-    with _connect(target) as conn:
-        rows = conn.execute("SELECT * FROM users ORDER BY username").fetchall()
-    return [_row_user(row) for row in rows]
+    with db.session_scope(path=path, config=config) as session:
+        users = session.scalars(select(User).order_by(User.username)).all()
+        return [_row_user(user) for user in users]
 
 
 def verify_password(username, password, path=None, config=None):
-    target = db_path(path, config)
-    with _connect(target) as conn:
-        row = conn.execute("SELECT * FROM users WHERE username = ?",
-                           (str(username or "").strip(),)).fetchone()
-    if row is None:
-        return False
-    return secrets.compare_digest(row["password_hash"], hash_password(password))
+    with db.session_scope(path=path, config=config) as session:
+        user = session.get(User, str(username or "").strip())
+        if user is None:
+            return False
+        return secrets.compare_digest(user.password_hash, hash_password(password))
 
 
 def authenticate(username, password, path=None, config=None):
     """Return the user record when username and password are valid."""
-    target = db_path(path, config)
-    with _connect(target) as conn:
-        row = conn.execute("SELECT * FROM users WHERE username = ?",
-                           (str(username or "").strip(),)).fetchone()
-    if row is None:
-        return None
-    if not secrets.compare_digest(row["password_hash"], hash_password(password)):
-        return None
-    return _row_user(row)
+    with db.session_scope(path=path, config=config) as session:
+        user = session.get(User, str(username or "").strip())
+        if user is None or user.disabled:
+            return None
+        if not secrets.compare_digest(user.password_hash, hash_password(password)):
+            return None
+        return _row_user(user)
 
 
 def remove_user(username, path=None, config=None):
-    target = db_path(path, config)
-    with _connect(target) as conn:
-        cur = conn.execute("DELETE FROM users WHERE username = ?",
-                           (str(username or "").strip(),))
-        conn.execute("DELETE FROM user_configs WHERE username = ?",
-                     (str(username or "").strip(),))
-        conn.execute("DELETE FROM sessions WHERE username = ?",
-                     (str(username or "").strip(),))
-        conn.execute("DELETE FROM group_members WHERE username = ?",
-                     (str(username or "").strip(),))
-        conn.commit()
-    ok = cur.rowcount > 0
-    if ok:
-        try:
-            from . import audit
-            audit.log("user.delete", str(username or "").strip(), "", path=target, config=config)
-        except Exception:
-            pass
-    return ok
+    name = str(username or "").strip()
+    with db.session_scope(path=path, config=config) as session:
+        user = session.get(User, name)
+        if user is None:
+            return False
+        session.delete(user)
+        session.execute(delete(UserConfig).where(UserConfig.username == name))
+        session.execute(delete(LoginSession).where(LoginSession.username == name))
+        session.execute(delete(GroupMember).where(GroupMember.username == name))
+        session.execute(delete(ApiToken).where(ApiToken.username == name))
+    try:
+        from . import audit
+        audit.log("user.delete", name, "", path=path, config=config)
+    except Exception:
+        pass
+    return True
 
 
 delete_user = remove_user
 
 
-def set_password(username, password, path=None, config=None):
+def set_password(username, password, path=None, config=None, actor="cli"):
     username = str(username or "").strip()
     if not password:
         raise ValueError("password is empty")
-    target = db_path(path, config)
-    with _connect(target) as conn:
-        cur = conn.execute("UPDATE users SET password_hash = ?, updated_at = ? WHERE username = ?",
-                           (hash_password(password), time.time(), username))
-        conn.commit()
-    ok = cur.rowcount > 0
-    if ok:
-        try:
-            from . import audit
-            audit.log("user.password", username, "", path=target, config=config)
-        except Exception:
-            pass
-    return ok
+    with db.session_scope(path=path, config=config) as session:
+        user = session.get(User, username)
+        if user is None:
+            return False
+        user.password_hash = hash_password(password)
+        user.updated_at = time.time()
+    try:
+        from . import audit
+        audit.log("user.password", username, "", actor=actor, path=path, config=config)
+    except Exception:
+        pass
+    return True
 
 
-def set_role(username, role, path=None, config=None):
+def set_role(username, role, path=None, config=None, actor="cli"):
     role_key = normalize_role(role)
-    target = db_path(path, config)
-    with _connect(target) as conn:
-        cur = conn.execute("UPDATE users SET role = ?, updated_at = ? WHERE username = ?",
-                           (role_key, time.time(), str(username or "").strip()))
-        conn.commit()
-    ok = cur.rowcount > 0
-    if ok:
-        try:
-            from . import audit
-            audit.log("user.role", str(username or "").strip(), role_key, path=target, config=config)
-        except Exception:
-            pass
-    return ok
+    username = str(username or "").strip()
+    with db.session_scope(path=path, config=config) as session:
+        user = session.get(User, username)
+        if user is None:
+            return False
+        user.role = role_key
+        user.updated_at = time.time()
+    try:
+        from . import audit
+        audit.log("user.role", username, role_key, actor=actor, path=path, config=config)
+    except Exception:
+        pass
+    return True
 
 
-def set_address(username, address, path=None, config=None):
-    target = db_path(path, config)
-    with _connect(target) as conn:
-        cur = conn.execute("UPDATE users SET address = ?, updated_at = ? WHERE username = ?",
-                           (str(address or ""), time.time(), str(username or "").strip()))
-        conn.commit()
-    ok = cur.rowcount > 0
-    if ok:
-        try:
-            from . import audit
-            audit.log("user.address", str(username or "").strip(), str(address or ""),
-                      path=target, config=config)
-        except Exception:
-            pass
-    return ok
+def set_address(username, address, path=None, config=None, actor="cli"):
+    username = str(username or "").strip()
+    with db.session_scope(path=path, config=config) as session:
+        user = session.get(User, username)
+        if user is None:
+            return False
+        user.address = str(address or "")
+        user.updated_at = time.time()
+    try:
+        from . import audit
+        audit.log("user.address", username, str(address or ""),
+                  actor=actor, path=path, config=config)
+    except Exception:
+        pass
+    return True
 
 
 def user_config_text(username, path=None, config=None):
     username = str(username or "").strip()
-    target = db_path(path, config)
-    with _connect(target) as conn:
-        row = conn.execute("SELECT config_toml FROM user_configs WHERE username = ?",
-                           (username,)).fetchone()
-        if row is None:
-            user = conn.execute("SELECT username FROM users WHERE username = ?",
-                                (username,)).fetchone()
-            if user is None:
-                return None
-            text = _default_config_text()
-            conn.execute(
-                "INSERT INTO user_configs(username, config_toml, updated_at) VALUES (?, ?, ?)",
-                (username, text, time.time()))
-            conn.commit()
-            return text
-    return row["config_toml"]
+    with db.session_scope(path=path, config=config) as session:
+        row = session.get(UserConfig, username)
+        if row is not None:
+            return row.config_toml
+        user = session.get(User, username)
+        if user is None:
+            return None
+        text = _default_config_text()
+        session.add(UserConfig(username=username, config_toml=text,
+                               updated_at=time.time()))
+        return text
 
 
 def load_user_config(username, path=None, config=None):
-    """Load and validate one user's persisted config from SQLite."""
+    """Load and validate one user's persisted config from the database."""
     text = user_config_text(username, path=path, config=config)
     if text is None:
         return None
@@ -430,60 +301,156 @@ def save_user_config(username, text_or_dict, path=None, config=None):
     else:
         cfg = config_mod.parse_text(str(text_or_dict or ""))
         text = config_mod.dump(cfg)
-    target = db_path(path, config)
-    with _connect(target) as conn:
-        user = conn.execute("SELECT username FROM users WHERE username = ?",
-                            (username,)).fetchone()
+    with db.session_scope(path=path, config=config) as session:
+        user = session.get(User, username)
         if user is None:
             raise ValueError(f"user not found: {username}")
-        conn.execute(
-            "INSERT INTO user_configs(username, config_toml, updated_at) VALUES (?, ?, ?) "
-            "ON CONFLICT(username) DO UPDATE SET config_toml = excluded.config_toml, "
-            "updated_at = excluded.updated_at",
-            (username, text, time.time()))
-        conn.commit()
+        row = session.get(UserConfig, username)
+        now = time.time()
+        if row is None:
+            session.add(UserConfig(username=username, config_toml=text,
+                                   updated_at=now))
+        else:
+            row.config_toml = text
+            row.updated_at = now
     try:
         from . import audit
-        audit.log("user.config", username, "", path=target, config=config)
+        audit.log("user.config", username, "", path=path, config=config)
     except Exception:
         pass
     return cfg
 
 
+def set_disabled(username, disabled=True, path=None, config=None, actor="cli"):
+    """Disable or enable a user. A disabled user cannot log in."""
+    username = str(username or "").strip()
+    with db.session_scope(path=path, config=config) as session:
+        user = session.get(User, username)
+        if user is None:
+            return False
+        user.disabled = 1 if disabled else 0
+        user.updated_at = time.time()
+        if disabled:
+            session.execute(delete(LoginSession).where(LoginSession.username == username))
+    try:
+        from . import audit
+        audit.log("user.disable" if disabled else "user.enable", username, "",
+                  actor=actor, path=path, config=config)
+    except Exception:
+        pass
+    return True
+
+
+def set_disabled_many(usernames, disabled=True, path=None, config=None, actor="cli"):
+    """Disable or enable several users. Return one result row per user."""
+    results = []
+    for username in usernames or []:
+        name = str(username or "").strip()
+        if not name:
+            continue
+        ok = set_disabled(name, disabled=disabled, path=path, config=config, actor=actor)
+        results.append({"username": name, "ok": ok, "error": "" if ok else "user not found"})
+    return results
+
+
+def reassign_workspace(username, new_home, path=None, config=None, actor="cli"):
+    """Move a user's home folder to a new path and save it on the user."""
+    import shutil
+    username = str(username or "").strip()
+    user = get_user(username, path=path, config=config)
+    if user is None:
+        raise ValueError(f"user not found: {username}")
+    target_dir = os.path.abspath(os.path.expanduser(str(new_home or "").strip()))
+    if not str(new_home or "").strip():
+        raise ValueError("workspace path is empty")
+    old = str(user.get("home") or "").strip()
+    old_abs = os.path.abspath(os.path.expanduser(old)) if old else ""
+    if old_abs and old_abs != target_dir and os.path.isdir(old_abs):
+        os.makedirs(os.path.dirname(target_dir), exist_ok=True)
+        if not os.path.exists(target_dir):
+            shutil.move(old_abs, target_dir)
+        else:
+            os.makedirs(target_dir, exist_ok=True)
+            for name in os.listdir(old_abs):
+                src = os.path.join(old_abs, name)
+                dst = os.path.join(target_dir, name)
+                if not os.path.exists(dst):
+                    shutil.move(src, dst)
+            try:
+                os.rmdir(old_abs)
+            except OSError:
+                pass
+    os.makedirs(target_dir, exist_ok=True)
+    try:
+        os.chmod(target_dir, 0o700)
+    except OSError:
+        pass
+    with db.session_scope(path=path, config=config) as session:
+        row = session.get(User, username)
+        row.home = target_dir
+        row.updated_at = time.time()
+    try:
+        from . import audit
+        audit.log("user.workspace", username, target_dir, actor=actor,
+                  path=path, config=config)
+    except Exception:
+        pass
+    return target_dir
+
+
 def create_session(username, ttl=86400, path=None, config=None):
     username = str(username or "").strip()
-    if get_user(username, path=path, config=config) is None:
-        raise ValueError(f"user not found: {username}")
-    token = secrets.token_urlsafe(32)
-    now = time.time()
-    target = db_path(path, config)
-    with _connect(target) as conn:
-        conn.execute(
-            "INSERT INTO sessions(token, username, created_at, expires_at) VALUES (?, ?, ?, ?)",
-            (token, username, now, now + float(ttl)))
-        conn.commit()
-    return token
+    with db.session_scope(path=path, config=config) as session:
+        user = session.get(User, username)
+        if user is None:
+            raise ValueError(f"user not found: {username}")
+        if user.disabled:
+            raise ValueError(f"user is disabled: {username}")
+        token = secrets.token_urlsafe(32)
+        now = time.time()
+        session.add(LoginSession(token=token, username=username, created_at=now,
+                                 expires_at=now + float(ttl)))
+        return token
 
 
 def session_user(token, path=None, config=None):
     if not token:
         return None
-    target = db_path(path, config)
     now = time.time()
-    with _connect(target) as conn:
-        row = conn.execute(
-            "SELECT u.* FROM sessions s JOIN users u ON u.username = s.username "
-            "WHERE s.token = ? AND s.expires_at > ?", (str(token), now)).fetchone()
-        if row is None:
-            return None
-        return _row_user(row)
+    with db.session_scope(path=path, config=config) as session:
+        query = (
+            select(User)
+            .join(LoginSession, LoginSession.username == User.username)
+            .where(LoginSession.token == str(token))
+            .where(LoginSession.expires_at > now)
+            .where(User.disabled == 0)
+        )
+        user = session.scalars(query).first()
+        return _row_user(user)
 
 
 def delete_session(token, path=None, config=None):
     if not token:
         return False
-    target = db_path(path, config)
-    with _connect(target) as conn:
-        cur = conn.execute("DELETE FROM sessions WHERE token = ?", (str(token),))
-        conn.commit()
-    return cur.rowcount > 0
+    with db.session_scope(path=path, config=config) as session:
+        result = session.execute(delete(LoginSession).where(LoginSession.token == str(token)))
+        return (result.rowcount or 0) > 0
+
+
+def sync_groups(username, group_names, path=None, config=None, actor="sso"):
+    """Add a user to existing local groups named in an SSO claim."""
+    from . import workspaces
+    added = []
+    for raw in group_names or []:
+        try:
+            key = workspaces._key(raw, "group")
+        except ValueError:
+            continue
+        if workspaces.get_group(key, path=path, config=config) is None:
+            continue
+        try:
+            workspaces.add_member(key, username, path=path, config=config)
+            added.append(key)
+        except Exception:
+            continue
+    return added

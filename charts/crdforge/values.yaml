@@ -192,6 +192,32 @@ config:
   admin_host: 0.0.0.0
   admin_port: 8090
   admin_token_file: ""
+  separation_of_duties: true
+  # Single sign-on. Set sso_public_url to the public web URL for callbacks.
+  oidc_enabled: false
+  oidc_issuer: ""
+  oidc_client_id: ""
+  # Put oidc_client_secret in secrets.oidcClientSecret instead of config.
+  oidc_scopes: "openid profile email groups"
+  oidc_username_claim: preferred_username
+  oidc_groups_claim: groups
+  oidc_redirect_uri: ""
+  oidc_auto_create: true
+  oidc_verify_signature: true
+  saml_enabled: false
+  saml_idp_entity_id: ""
+  saml_sso_url: ""
+  saml_cert_file: ""
+  saml_sp_entity_id: crdforge
+  saml_acs_url: ""
+  saml_username_attr: ""
+  saml_groups_attr: groups
+  saml_auto_create: true
+  saml_verify_signature: true
+  sso_public_url: ""
+  sso_default_role: developer
+  sso_allowed_domains: ""
+  sso_sync_groups: true
   storage_endpoint: ""
   storage_region: ""
   storage_bucket: ""
@@ -234,6 +260,8 @@ secrets:
   # Helm OCI registry credentials.
   helmRegistryUsername: ""
   helmRegistryPassword: ""
+  # OIDC client secret for the crdforge web app.
+  oidcClientSecret: ""
   # Extra secret env vars: name -> value.
   extra: {}
 

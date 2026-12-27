@@ -123,8 +123,8 @@ RAW_PAGES += [
 
         ## Docker
 
-        See the `Docker` page for a container with the TUI and docs on two
-        ports.
+        See the `Docker` page for a container with the TUI, docs, and admin
+        panel on three ports.
         """,
         demo("Installing from source", [
             ("$ ", ["$ cd crdforge-py", ""]),
@@ -136,7 +136,7 @@ RAW_PAGES += [
     ),
     (
         "docker", "Start here", "Docker",
-        "Run the TUI in a browser terminal and the docs on two ports.",
+        "Run the TUI, docs, and admin panel in one container on three ports.",
         """
         ## Build the image
 
@@ -146,58 +146,84 @@ RAW_PAGES += [
         docker build -t crdforge .
         ```
 
-        ## Run the container
+        ## Run the container (single container, SQLite)
+
+        This one command runs everything in one container with SQLite and
+        binds the admin panel on port 8090. No Compose file and no Kubernetes
+        are needed.
 
         ```sh
-        docker run --rm -p 7681:7681 -p 8999:8999 crdforge
+        docker run -d --name crdforge \\
+          -p 7681:7681 -p 8999:8999 -p 8090:8090 \\
+          -v crdforge-test-data:/work crdforge
         ```
 
-        ## Open the two web pages
+        Or use the helper script: `./docker-run.sh --build`.
+
+        ## Open the three web pages
 
         | URL | What you get |
         | --- | --- |
         | `http://localhost:7681/` | A terminal in the browser running `crdforge` |
         | `http://localhost:8999/` | The interactive documentation page |
+        | `http://localhost:8090/` | The admin panel with its own root token |
 
-        The terminal page uses ttyd. You type, use arrow keys, and press `g`
-        to generate files inside the container. The docs page is the same
-        `crdforge doc --web` site.
+        ## Admin panel on the single-container run
+
+        The admin panel starts with the container on port `8090`. Read the
+        root token from the startup log or run:
+
+        ```sh
+        docker logs crdforge | grep "Admin root token"
+        docker exec crdforge /crdforge admin token
+        docker exec crdforge /crdforge admin token --rotate
+        ```
+
+        Open `http://localhost:8090/`, enter the root token, then create and
+        manage users, groups, bulk actions, API tokens, team quotas, approvals,
+        and applied versions.
 
         ## Change the ports
 
         ```sh
         docker run --rm -e CRDFORGE_TUI_PORT=8080 -e CRDFORGE_WEB_PORT=9000 \\
-          -p 8080:8080 -p 9000:9000 crdforge
+          -e CRDFORGE_ADMIN_PORT=9090 \\
+          -p 8080:8080 -p 9000:9000 -p 9090:9090 crdforge
         ```
 
         | Variable | Default | Meaning |
         | --- | --- | --- |
         | `CRDFORGE_TUI_PORT` | `7681` | ttyd web terminal port |
         | `CRDFORGE_WEB_PORT` | `8999` | docs web page port |
+        | `CRDFORGE_ADMIN_PORT` | `8090` | admin panel port |
 
         ## Keep generated files
 
         The container starts in `/work`. Mount a folder there:
 
         ```sh
-        docker run --rm -p 7681:7681 -p 8999:8999 -v "$PWD/out:/work" crdforge
+        docker run --rm -p 7681:7681 -p 8999:8999 -p 8090:8090 \\
+          -v "$PWD/out:/work" crdforge
         ```
 
         ## Without Docker
 
-        Install and run the two commands yourself:
+        Install and run the commands yourself:
 
         ```sh
         crdforge doc --web --host 0.0.0.0 --port 8999 --no-open &
+        crdforge admin panel --host 0.0.0.0 --port 8090 &
         ttyd -W -p 7681 crdforge
         ```
         """,
         demo("Running the container", [
             ("$ ", [
                 "$ docker build -t crdforge .",
-                "$ docker run --rm -p 7681:7681 -p 8999:8999 crdforge",
-                "crdforge TUI:  http://localhost:7681/",
-                "crdforge docs: http://localhost:8999/",
+                "$ docker run -d --name crdforge -p 7681:7681 -p 8999:8999 -p 8090:8090 crdforge",
+                "crdforge TUI:   http://localhost:7681/",
+                "crdforge docs:  http://localhost:8999/",
+                "Admin panel:    http://localhost:8090/",
+                "Admin root token: crdforge-root-...",
             ]),
             ("", [
                 "browser :7681  → terminal running crdforge",
@@ -206,6 +232,7 @@ RAW_PAGES += [
                 "    Helm chart builder",
                 "    CLI Tools  (15 builders · kubectl · ctr · velero…)",
                 "browser :8999  → interactive docs web page",
+                "browser :8090  → admin panel (root token login)",
             ]),
         ]),
         None,
