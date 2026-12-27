@@ -29,11 +29,12 @@ def _make_shell(screen, reader):
     return run_shell
 
 
-def run_inner(edit_file, edit_chart=None):
+def run_inner(edit_file, edit_chart=None, role=None):
     screen = Screen()
     reader = KeyReader(screen.fd)
     render.init_colors()
-    app = App()
+    app = App(role=role,
+              show_role_prompt=(edit_file is None and edit_chart is None))
     app.run_shell = _make_shell(screen, reader)
     if edit_file is not None:
         try:
@@ -69,8 +70,8 @@ def run_inner(edit_file, edit_chart=None):
     return app
 
 
-def run():
-    run_inner(None)
+def run(role=None):
+    run_inner(None, role=role)
 
 
 def run_with_file(path):

@@ -1,0 +1,54 @@
+crdforge is deployed as {{ include "crdforge.fullname" . }}.
+
+Web UI (docs, login, per-user config editor, user admin):
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "crdforge.fullname" . }} {{ .Values.service.webPort }}:{{ .Values.service.webPort }}
+  http://127.0.0.1:{{ .Values.service.webPort }}/
+
+TUI web terminal:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "crdforge.fullname" . }} {{ .Values.service.tuiPort }}:{{ .Values.service.tuiPort }}
+  http://127.0.0.1:{{ .Values.service.tuiPort }}/
+
+Data is stored on the PVC at {{ .Values.persistence.mountPath }}:
+  - Users DB:        {{ if eq .Values.database.type "postgres" }}PostgreSQL{{ else }}{{ .Values.database.sqlitePath }}{{ end }}
+  - Per-user homes:  {{ .Values.auth.usersHome }}
+  - Team workspaces: {{ .Values.config.workspaces_home }}
+
+Add the first login user:
+  kubectl -n {{ .Release.Namespace }} exec -it deploy/{{ include "crdforge.fullname" . }} -- /crdforge user add admin --password 'CHANGE-ME' --role all
+
+More user actions:
+  /crdforge user list
+  /crdforge user show NAME
+  /crdforge user set-role NAME ROLE
+  /crdforge user set-address NAME ADDRESS
+  /crdforge user passwd NAME
+  /crdforge user config NAME --edit
+  /crdforge user delete NAME
+
+Admin panel (separate port and root token):
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "crdforge.fullname" . }}-admin {{ .Values.admin.port }}:{{ .Values.admin.port }}
+  http://127.0.0.1:{{ .Values.admin.port }}/
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "crdforge.fullname" . }} | grep "Admin root token"
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "crdforge.fullname" . }} -- /crdforge admin token --rotate
+
+Set a preset role for the CLI/TUI:
+  /crdforge role developer
+  /crdforge --role sre
+{{- if .Values.ingress.enabled }}
+
+Ingress:
+  web: https://{{ .Values.ingress.web.host | default "crdforge.example.com" }}/
+  tui: https://{{ .Values.ingress.tui.host | default "tty.example.com" }}/
+{{- if and .Values.admin.enabled .Values.ingress.admin.enabled }}
+  admin: https://{{ .Values.ingress.admin.host | default "admin.example.com" }}/
+{{- end }}
+{{- end }}
+{{- if .Values.gateway.enabled }}
+
+Gateway API:
+  web: https://{{ .Values.gateway.web.hostname }}/
+  tui: https://{{ .Values.gateway.tui.hostname }}/
+{{- if and .Values.admin.enabled .Values.gateway.admin.enabled }}
+  admin: https://{{ .Values.gateway.admin.hostname }}/
+{{- end }}
+{{- end }}

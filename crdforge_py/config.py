@@ -51,7 +51,52 @@ DEFAULTS = {
     "kubeconfig": "",
     "argocd_repo_url": "",
     "argocd_project": "default",
+    "role": "",
+    "users_db": "",
+    "users_home": "",
+    "auth_required": False,
+    "storage_endpoint": "",
+    "storage_region": "",
+    "storage_bucket": "",
+    "storage_prefix": "",
+    "storage_access_key": "",
+    "storage_secret_key": "",
+    "storage_tool": "",
+    "git_repo_url": "",
+    "git_remote_name": "origin",
+    "git_branch": "",
+    "git_username": "",
+    "git_token": "",
+    "git_author_name": "",
+    "git_author_email": "",
+    "git_ssh_key_file": "",
+    "git_auto_commit": False,
     "argocd_path": ".",
+    "database_url": "",
+    "workspaces_home": "",
+    "policy_file": "",
+    "policy_required_labels": "",
+    "policy_allowed_registries": "",
+    "policy_require_limits": False,
+    "policy_deny_latest": False,
+    "policy_require_non_root": False,
+    "require_approval": False,
+    "helm_registry": "",
+    "helm_registry_username": "",
+    "helm_registry_password": "",
+    "jira_url": "",
+    "jira_email": "",
+    "jira_token": "",
+    "jira_project": "",
+    "jira_issue_type": "Task",
+    "confluence_url": "",
+    "confluence_email": "",
+    "confluence_token": "",
+    "confluence_space": "",
+    "confluence_parent_id": "",
+    "admin_host": "0.0.0.0",
+    "admin_port": 8090,
+    "admin_token_file": "",
 }
 
 # key -> (type, min, max, description)
@@ -128,8 +173,98 @@ DOCS = {
                         "default Git repository URL for Argo CD export"),
     "argocd_project": ("str", None, None,
                        "default Argo CD project for exported Applications"),
+    "role": ("str", None, None,
+             "preset role: all, cluster_admin, sre, devops, or developer ('' = ask at startup)"),
+    "users_db": ("str", None, None,
+                 "SQLite user database path ('' = users.db next to config.toml)"),
+    "users_home": ("str", None, None,
+                   "base folder for private per-user homes ('' = users folder next to config.toml)"),
+    "auth_required": ("bool", None, None,
+                      "require web login for the editor and config pages"),
+    "storage_endpoint": ("str", None, None,
+                         "S3-compatible object storage endpoint URL"),
+    "storage_region": ("str", None, None,
+                       "object storage region (for example us-east-1)"),
+    "storage_bucket": ("str", None, None,
+                       "default object storage bucket or container"),
+    "storage_prefix": ("str", None, None,
+                       "default key prefix/folder inside the bucket"),
+    "storage_access_key": ("str", None, None,
+                           "object storage access key ID"),
+    "storage_secret_key": ("str", None, None,
+                           "object storage secret access key (kept in config.toml)"),
+    "storage_tool": ("str", None, None,
+                     "storage CLI to use: aws, mc, rclone, gsutil, or azcopy ('' = auto)"),
+    "git_repo_url": ("str", None, None,
+                     "Git repository URL used for manifest and chart versioning"),
+    "git_remote_name": ("str", None, None,
+                        "Git remote name for push (default origin)"),
+    "git_branch": ("str", None, None,
+                   "Git branch for commit/push ('' = current branch)"),
+    "git_username": ("str", None, None,
+                     "Git username or token user for HTTPS authentication"),
+    "git_token": ("str", None, None,
+                  "Git password or access token (kept in config.toml)"),
+    "git_author_name": ("str", None, None,
+                        "Git author name for automatic commits"),
+    "git_author_email": ("str", None, None,
+                         "Git author email for automatic commits"),
+    "git_ssh_key_file": ("str", None, None,
+                         "private SSH key path for Git remotes"),
+    "git_auto_commit": ("bool", None, None,
+                        "automatically commit and push after storage/upload saves"),
     "argocd_path": ("str", None, None,
                     "default path inside the Git repository for Argo CD export"),
+    "database_url": ("str", None, None,
+                     "database URL for SQLite or PostgreSQL ('' = users_db or users.db)"),
+    "workspaces_home": ("str", None, None,
+                        "base folder for team workspace folders"),
+    "policy_file": ("str", None, None,
+                    "JSON policy file used by 'crdforge policy'"),
+    "policy_required_labels": ("str", None, None,
+                               "comma-separated labels required by policy checks"),
+    "policy_allowed_registries": ("str", None, None,
+                                  "comma-separated allowed image registry prefixes"),
+    "policy_require_limits": ("bool", None, None,
+                              "require CPU and memory limits for every container"),
+    "policy_deny_latest": ("bool", None, None,
+                           "deny images with no tag or the latest tag"),
+    "policy_require_non_root": ("bool", None, None,
+                                "require runAsNonRoot for workloads"),
+    "require_approval": ("bool", None, None,
+                         "require an approved request before applying a manifest"),
+    "helm_registry": ("str", None, None,
+                      "OCI Helm chart registry, for example oci://registry.example.com/charts"),
+    "helm_registry_username": ("str", None, None,
+                               "username for Helm chart registry login"),
+    "helm_registry_password": ("str", None, None,
+                               "password or token for Helm chart registry login"),
+    "jira_url": ("str", None, None,
+                 "Jira base URL, for example https://company.atlassian.net"),
+    "jira_email": ("str", None, None,
+                   "Jira account email for REST API basic auth"),
+    "jira_token": ("str", None, None,
+                   "Jira API token (kept in config.toml and chart secrets)"),
+    "jira_project": ("str", None, None,
+                     "default Jira project key for exports"),
+    "jira_issue_type": ("str", None, None,
+                        "default Jira issue type for exports"),
+    "confluence_url": ("str", None, None,
+                       "Confluence base URL, for example https://company.atlassian.net/wiki"),
+    "confluence_email": ("str", None, None,
+                         "Confluence account email for REST API basic auth"),
+    "confluence_token": ("str", None, None,
+                         "Confluence API token (kept in config.toml and chart secrets)"),
+    "confluence_space": ("str", None, None,
+                         "default Confluence space key for exports"),
+    "confluence_parent_id": ("str", None, None,
+                             "optional parent page ID for exported Confluence pages"),
+    "admin_host": ("str", None, None,
+                   "bind address for the monitoring admin panel"),
+    "admin_port": ("int", 1024, 65535,
+                   "port for the monitoring admin panel"),
+    "admin_token_file": ("str", None, None,
+                         "file for the admin root token ('' = .admin_token next to the database)"),
 }
 
 _current = dict(DEFAULTS)
@@ -247,6 +382,55 @@ def _clean(raw: dict) -> dict:
     return cfg
 
 
+_ENV_MAP = {
+    "CRDFORGE_DATABASE_URL": "database_url",
+    "CRDFORGE_DB": "users_db",
+    "CRDFORGE_GIT_USERNAME": "git_username",
+    "CRDFORGE_GIT_TOKEN": "git_token",
+    "CRDFORGE_GIT_AUTHOR_NAME": "git_author_name",
+    "CRDFORGE_GIT_AUTHOR_EMAIL": "git_author_email",
+    "CRDFORGE_GIT_REPO_URL": "git_repo_url",
+    "CRDFORGE_STORAGE_ENDPOINT": "storage_endpoint",
+    "CRDFORGE_STORAGE_BUCKET": "storage_bucket",
+    "CRDFORGE_STORAGE_PREFIX": "storage_prefix",
+    "CRDFORGE_STORAGE_ACCESS_KEY": "storage_access_key",
+    "CRDFORGE_STORAGE_SECRET_KEY": "storage_secret_key",
+    "CRDFORGE_HELM_REGISTRY": "helm_registry",
+    "CRDFORGE_HELM_REGISTRY_USERNAME": "helm_registry_username",
+    "CRDFORGE_HELM_REGISTRY_PASSWORD": "helm_registry_password",
+    "CRDFORGE_JIRA_URL": "jira_url",
+    "CRDFORGE_JIRA_EMAIL": "jira_email",
+    "CRDFORGE_JIRA_TOKEN": "jira_token",
+    "CRDFORGE_JIRA_PROJECT": "jira_project",
+    "CRDFORGE_CONFLUENCE_URL": "confluence_url",
+    "CRDFORGE_CONFLUENCE_EMAIL": "confluence_email",
+    "CRDFORGE_CONFLUENCE_TOKEN": "confluence_token",
+    "CRDFORGE_CONFLUENCE_SPACE": "confluence_space",
+    "CRDFORGE_CONFLUENCE_PARENT_ID": "confluence_parent_id",
+    "CRDFORGE_ADMIN_PORT": "admin_port",
+    "CRDFORGE_ADMIN_HOST": "admin_host",
+    "CRDFORGE_ADMIN_TOKEN_FILE": "admin_token_file",
+    "CRDFORGE_WORKSPACES_HOME": "workspaces_home",
+    "AWS_ACCESS_KEY_ID": "storage_access_key",
+    "AWS_SECRET_ACCESS_KEY": "storage_secret_key",
+}
+
+
+def _apply_env(cfg: dict) -> dict:
+    for env, key in _ENV_MAP.items():
+        val = os.environ.get(env)
+        if val is None or val == "":
+            continue
+        if key in ("admin_port",):
+            try:
+                cfg[key] = int(val)
+            except ValueError:
+                pass
+        else:
+            cfg[key] = val
+    return cfg
+
+
 def load() -> dict:
     """Read config.toml, merge with defaults, validate and apply it."""
     global _current
@@ -259,10 +443,20 @@ def load() -> dict:
         except OSError as e:
             raise ConfigError(str(e))
         raw = _parse(text)
-    cfg = _clean(raw)
+    cfg = _apply_env(_clean(raw))
     _current = cfg
     emit.set_format(indent=cfg["indent"], wrap=cfg["wrap"])
     return cfg
+
+
+def clean_dict(raw: dict) -> dict:
+    """Validate and merge a raw TOML mapping with defaults."""
+    return _clean(raw)
+
+
+def parse_text(text: str) -> dict:
+    """Parse and validate TOML text without writing config.toml."""
+    return _clean(_parse(text or ""))
 
 
 def load_safe() -> dict:
@@ -270,7 +464,7 @@ def load_safe() -> dict:
         return load()
     except ConfigError:
         global _current
-        _current = dict(DEFAULTS)
+        _current = _apply_env(dict(DEFAULTS))
         emit.set_format(indent=DEFAULTS["indent"], wrap=DEFAULTS["wrap"])
         return dict(_current)
 

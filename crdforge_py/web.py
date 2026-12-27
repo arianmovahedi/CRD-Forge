@@ -9,11 +9,12 @@ import os
 import threading
 import webbrowser
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
+                               RedirectResponse)
 from pydantic import BaseModel
 
-from . import docdata, emit, helm, schema
+from . import approvals, audit, auth, docdata, emit, helm, notes, roles, schema, templates as templates_mod, workspaces
 from . import config as config_mod
 
 _WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -61,11 +62,104 @@ def _bundle_json(b):
 
 
 app = FastAPI(title="crdforge docs", docs_url=None, redoc_url=None)
+SESSION_COOKIE = "crdforge_session"
+
+
+def auth_required(config=None):
+    env = os.environ.get("CRDFORGE_AUTH_REQUIRED")
+    if env is not None and env != "":
+        return str(env).strip().lower() not in ("0", "false", "no", "off")
+    cfg = config if isinstance(config, dict) else config_mod.load_safe()
+    return bool(cfg.get("auth_required"))
+
+
+def _token(request):
+    if request is None:
+        return None
+    token = request.cookies.get(SESSION_COOKIE) if hasattr(request, "cookies") else None
+    if not token:
+        header = request.headers.get("authorization") or ""
+        if header.lower().startswith("bearer "):
+            token = header[7:].strip()
+    return token
+
+
+def current_user(request):
+    if request is None:
+        return None
+    token = _token(request)
+    if not token:
+        return None
+    return auth.session_user(token)
+
+
+def _require_user(request, admin=False):
+    user = current_user(request)
+    if user is None and auth_required():
+        raise HTTPException(status_code=401, detail="login required")
+    if admin:
+        if user is None or user.get("role") not in ("all", "cluster_admin"):
+            raise HTTPException(status_code=403, detail="admin role required")
+    return user
+
+
+def _require_request_access(request):
+    """Return the current user or raise 401 when login is required."""
+    user = current_user(request)
+    if user is None and auth_required():
+        raise HTTPException(status_code=401, detail="login required")
+    return user
+
+
+def _section_ok(user, section):
+    role = (user or {}).get("role")
+    username = (user or {}).get("username")
+    if username:
+        try:
+            return workspaces.user_section_allowed(username, role, section)
+        except Exception:
+            pass
+    return roles.section_allowed(role, section)
+
+
+def _user_config(request):
+    user = current_user(request)
+    if user is not None:
+        cfg = auth.load_user_config(user["username"])
+        return user, cfg if cfg is not None else config_mod.load_safe()
+    return None, config_mod.load_safe()
 
 
 @app.get("/")
-def index():
+def index(request: Request = None):
+    if auth_required() and current_user(request) is None:
+        return RedirectResponse("/login")
     return FileResponse(os.path.join(_WEB_DIR, "index.html"),
+                        media_type="text/html; charset=utf-8")
+
+
+@app.get("/login")
+def login_page():
+    return FileResponse(os.path.join(_WEB_DIR, "login.html"),
+                        media_type="text/html; charset=utf-8")
+
+
+@app.get("/config")
+def config_page(request: Request = None):
+    if auth_required() and current_user(request) is None:
+        return RedirectResponse("/login")
+    return FileResponse(os.path.join(_WEB_DIR, "config.html"),
+                        media_type="text/html; charset=utf-8")
+
+
+@app.get("/admin")
+def admin_page(request: Request = None):
+    if auth_required() and current_user(request) is None:
+        return RedirectResponse("/login")
+    user = current_user(request)
+    if auth_required() and (user is None or user.get("role") not in ("all", "cluster_admin")):
+        return RedirectResponse("/login")
+    return FileResponse(os.path.join(_WEB_DIR, "admin.html"),
                         media_type="text/html; charset=utf-8")
 
 
@@ -82,7 +176,8 @@ def app_js():
 
 
 @app.get("/api/pages")
-def api_pages():
+def api_pages(request: Request = None):
+    _require_request_access(request)
     return JSONResponse({
         "categories": docdata.CATEGORIES,
         "pages": docdata.PAGES,
@@ -95,20 +190,161 @@ def api_pages():
 
 
 @app.get("/api/config")
-def api_config():
-    cfg = config_mod.load_safe()
+def api_config(request: Request = None):
+    user, cfg = _user_config(request)
+    path = (f"sqlite://user/{user['username']}" if user is not None
+            else config_mod.config_path())
     return JSONResponse({
-        "path": config_mod.config_path(),
+        "path": path,
         "config": cfg,
         "toml": config_mod.dump(cfg),
+        "user": user,
     })
 
 
+class ConfigTextBody(BaseModel):
+    toml: str = ""
+
+
+@app.put("/api/user/config")
+def api_save_user_config(body: ConfigTextBody, request: Request = None):
+    user = _require_request_access(request)
+    if user is not None:
+        try:
+            cfg = auth.save_user_config(user["username"], body.toml)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return JSONResponse({"ok": True, "path": f"sqlite://user/{user['username']}",
+                             "config": cfg, "toml": config_mod.dump(cfg)})
+    try:
+        cfg = config_mod.parse_text(body.toml)
+    except config_mod.ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    saved = config_mod.set_values(cfg)
+    return JSONResponse({"ok": True, "path": config_mod.config_path(),
+                         "config": saved, "toml": config_mod.dump(saved)})
+
+
+@app.post("/api/login")
+def api_login(body: dict):
+    username = str(body.get("username") or "").strip()
+    password = str(body.get("password") or "")
+    user = auth.authenticate(username, password)
+    if user is None:
+        return JSONResponse({"error": "invalid username or password"}, status_code=401)
+    token = auth.create_session(username)
+    resp = JSONResponse({"ok": True, "user": user})
+    resp.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax")
+    return resp
+
+
+@app.post("/api/logout")
+def api_logout(request: Request = None):
+    token = _token(request)
+    if token:
+        auth.delete_session(token)
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(SESSION_COOKIE)
+    return resp
+
+
+@app.get("/api/me")
+def api_me(request: Request = None):
+    user = current_user(request)
+    return JSONResponse({
+        "auth_required": auth_required(),
+        "user": user,
+        "role": (user or {}).get("role") if user else None,
+        "role_label": roles.role_label((user or {}).get("role")) if user else None,
+        "home": (user or {}).get("home") if user else None,
+        "groups": ([g["name"] for g in workspaces.user_groups(user["username"])]
+                   if user else []),
+    })
+
+
+@app.get("/api/users")
+def api_users(request: Request = None):
+    _require_user(request, admin=True)
+    return JSONResponse({"users": auth.list_users()})
+
+
+@app.post("/api/users")
+def api_add_user(body: dict, request: Request = None):
+    _require_user(request, admin=True)
+    try:
+        row = auth.add_user(
+            body.get("username"), body.get("password"),
+            role=body.get("role") or "developer",
+            address=body.get("address") or "",
+            update=bool(body.get("update")))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse({"ok": True, "user": row})
+
+
+@app.put("/api/users/{username}")
+def api_update_user(username: str, body: dict, request: Request = None):
+    _require_user(request, admin=True)
+    if auth.get_user(username) is None:
+        raise HTTPException(status_code=404, detail="user not found")
+    try:
+        if body.get("password"):
+            auth.set_password(username, str(body.get("password")))
+        if body.get("role"):
+            auth.set_role(username, body.get("role"))
+        if "address" in body:
+            auth.set_address(username, body.get("address") or "")
+        if body.get("ensure_home"):
+            auth.ensure_user_home(username)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse({"ok": True, "user": auth.get_user(username)})
+
+
+@app.delete("/api/users/{username}")
+def api_delete_user(username: str, request: Request = None):
+    _require_user(request, admin=True)
+    if not auth.remove_user(username):
+        raise HTTPException(status_code=404, detail="user not found")
+    return JSONResponse({"ok": True})
+
+
+@app.get("/api/users/{username}/config")
+def api_user_config(username: str, request: Request = None):
+    _require_user(request, admin=True)
+    if auth.get_user(username) is None:
+        raise HTTPException(status_code=404, detail="user not found")
+    cfg = auth.load_user_config(username)
+    if cfg is None:
+        return JSONResponse({"error": "user not found"}, status_code=404)
+    return JSONResponse({"username": username, "config": cfg,
+                         "toml": auth.user_config_text(username)})
+
+
+@app.put("/api/users/{username}/config")
+def api_save_user_config_admin(username: str, body: ConfigTextBody,
+                               request: Request = None):
+    _require_user(request, admin=True)
+    if auth.get_user(username) is None:
+        raise HTTPException(status_code=404, detail="user not found")
+    try:
+        cfg = auth.save_user_config(username, body.toml)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse({"ok": True, "username": username, "config": cfg,
+                         "toml": auth.user_config_text(username)})
+
+
 @app.get("/api/kinds")
-def api_kinds(q: str = ""):
+def api_kinds(q: str = "", request: Request = None):
+    user = _require_request_access(request)
+    role = (user or {}).get("role")
     needle = q.strip().lower()
     out = []
-    for b in schema.BUNDLED:
+    allowed = [b for b in schema.BUNDLED
+               if _section_ok(user, schema.section_of(b))]
+    total = len(allowed)
+    for b in allowed:
         if needle:
             hay = " ".join((b.key, b.label, b.api_version, b.blurb,
                             schema.section_of(b))).lower()
@@ -117,10 +353,8 @@ def api_kinds(q: str = ""):
         out.append(_bundle_json(b))
         if len(out) >= 80:
             break
-    sections = []
-    for s in docdata_sections():
-        sections.append(s)
-    return JSONResponse({"kinds": out, "total": len(schema.BUNDLED),
+    sections = [s for s in docdata_sections() if _section_ok(user, s)]
+    return JSONResponse({"kinds": out, "total": total,
                          "sections": sections})
 
 
@@ -129,10 +363,14 @@ def docdata_sections():
 
 
 @app.get("/api/schema/{key}")
-def api_schema(key: str):
+def api_schema(key: str, request: Request = None):
+    user = _require_request_access(request)
+    role = (user or {}).get("role")
     known = {b.key: b for b in schema.BUNDLED}
     if key not in known:
         return JSONResponse({"error": "unknown kind"}, status_code=404)
+    if not _section_ok(user, schema.section_of(known[key])):
+        return JSONResponse({"error": "role cannot open this section"}, status_code=403)
     try:
         crd = schema.load_crd(key)
     except Exception as e:
@@ -155,9 +393,14 @@ class EmitBody(BaseModel):
 
 
 @app.post("/api/emit")
-def api_emit(body: EmitBody):
+def api_emit(body: EmitBody, request: Request = None):
+    user = _require_request_access(request)
+    role = (user or {}).get("role")
     try:
         crd = schema.load_crd(body.key)
+        known = next((b for b in schema.BUNDLED if b.key == body.key), None)
+        if known is not None and not _section_ok(user, schema.section_of(known)):
+            return JSONResponse({"error": "role cannot open this section"}, status_code=403)
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     indent = min(max(int(body.indent), 1), 16)
@@ -188,6 +431,153 @@ def api_render_template(body: RenderBody):
     except Exception as e:
         return JSONResponse({"error": str(e), "output": ""}, status_code=200)
     return JSONResponse({"output": text})
+
+
+# ---- notes, templates, approvals, audit, workspaces -----------------------
+
+class NoteBody(BaseModel):
+    path: str
+    note: str
+    author: str = ""
+
+
+class TemplateBody(BaseModel):
+    name: str
+    body: str
+    description: str = ""
+    group: str = ""
+    update: bool = False
+
+
+class RenderTemplateBody(BaseModel):
+    variables: dict = {}
+    strict: bool = False
+
+
+class ApprovalBody(BaseModel):
+    path: str = ""
+    manifest: str = ""
+    message: str = ""
+    group: str = ""
+    requester: str = ""
+
+
+class DecisionBody(BaseModel):
+    note: str = ""
+    reviewer: str = ""
+
+
+@app.get("/api/notes")
+def api_notes(path: str = "", request: Request = None):
+    user = _require_request_access(request)
+    rows = notes.list_notes(path=path or None, author=(user or {}).get("username") if not path else None)
+    return JSONResponse({"notes": rows})
+
+
+@app.post("/api/notes")
+def api_add_note(body: NoteBody, request: Request = None):
+    user = _require_request_access(request)
+    author = body.author or (user or {}).get("username") or "web"
+    try:
+        row = notes.add_note(body.path, body.note, author=author)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "note": row})
+
+
+@app.delete("/api/notes/{note_id}")
+def api_delete_note(note_id: str, request: Request = None):
+    user = _require_request_access(request)
+    ok = notes.delete_note(note_id, actor=(user or {}).get("username") or "web")
+    return JSONResponse({"ok": ok})
+
+
+@app.get("/api/templates")
+def api_templates(group: str = "", request: Request = None):
+    _require_request_access(request)
+    rows = [{k: v for k, v in t.items() if k != "body"}
+            for t in templates_mod.list_templates(group=group or None)]
+    return JSONResponse({"templates": rows})
+
+
+@app.post("/api/templates")
+def api_save_template(body: TemplateBody, request: Request = None):
+    user = _require_request_access(request)
+    try:
+        tpl = templates_mod.save_template(body.name, body.body, description=body.description,
+                                          group=body.group,
+                                          username=(user or {}).get("username") or "web",
+                                          update=body.update)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "template": tpl})
+
+
+@app.post("/api/templates/{name}/render")
+def api_library_render(name: str, body: RenderTemplateBody, request: Request = None):
+    _require_request_access(request)
+    try:
+        text = templates_mod.render_template(name, body.variables, strict=body.strict)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
+    return JSONResponse({"yaml": text, "text": text})
+
+
+@app.delete("/api/templates/{name}")
+def api_delete_template(name: str, request: Request = None):
+    _require_request_access(request)
+    return JSONResponse({"ok": templates_mod.delete_template(name)})
+
+
+@app.get("/api/approvals")
+def api_approvals(status: str = "", request: Request = None):
+    user = _require_request_access(request)
+    rows = approvals.list_requests(status=status or None,
+                                   requester=(user or {}).get("username") if not status else None)
+    return JSONResponse({"requests": rows})
+
+
+@app.post("/api/approvals")
+def api_submit_approval(body: ApprovalBody, request: Request = None):
+    user = _require_request_access(request)
+    try:
+        req = approvals.submit(path=body.path, manifest=body.manifest, message=body.message,
+                               group=body.group, requester=body.requester or (user or {}).get("username") or "web",
+                               actor=(user or {}).get("username") or "web")
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "request": req})
+
+
+@app.post("/api/approvals/{req_id}/approve")
+def api_approve(req_id: str, body: DecisionBody = None, request: Request = None):
+    user = _require_user(request)
+    who = (body.reviewer if body else "") or (user or {}).get("username") or "web"
+    try:
+        req = approvals.decide(req_id, True, reviewer=who,
+                               note=(body.note if body else ""))
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "request": req})
+
+
+@app.post("/api/approvals/{req_id}/reject")
+def api_reject(req_id: str, body: DecisionBody = None, request: Request = None):
+    user = _require_user(request)
+    who = (body.reviewer if body else "") or (user or {}).get("username") or "web"
+    try:
+        req = approvals.decide(req_id, False, reviewer=who,
+                               note=(body.note if body else ""))
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "request": req})
+
+
+@app.get("/api/audit")
+def api_audit(limit: int = 100, request: Request = None):
+    user = _require_request_access(request)
+    rows = audit.list_entries(limit=limit, actor=(user or {}).get("username") if user else None)
+    return JSONResponse({"entries": rows})
 
 
 class PathBody(BaseModel):

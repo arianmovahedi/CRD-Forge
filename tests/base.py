@@ -41,7 +41,7 @@ class BaseCase(unittest.TestCase):
             return fh.read()
 
     def new_app(self):
-        return appmod.App()
+        return appmod.App(role="all")
 
     @staticmethod
     def press(a, *keys):

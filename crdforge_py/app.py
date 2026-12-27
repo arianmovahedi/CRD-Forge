@@ -19,8 +19,8 @@ from . import (annotations as ann_mod, applyops, backup, changelog, cluster,
                copyformats, diagram, drift, emit,
                helm as helmmod, history,
                imagepull, keyhelp, manifestlib, netpol, nodeconfig, plan,
-               plugins, portforward, profiles, quota, report, schema, secret,
-               security, services, stacks, validate)
+               plugins, portforward, profiles, quota, report, roles, schema,
+               secret, security, services, stacks, validate)
 from . import config as config_mod
 from . import helm as helmmod
 
@@ -96,6 +96,7 @@ SCREEN_DRIFT = "drift"
 SCREEN_DELETEIMPACT = "deleteimpact"
 SCREEN_PORTFORWARDS = "portforwards"
 SCREEN_SERVICES = "services"
+SCREEN_ROLE = "role"
 SCREEN_KEYS = "keys"
 
 ROOT_MENU = [("group", "manifests"), ("group", "cluster"),
@@ -165,11 +166,22 @@ class DocCursor:
 
 
 class App:
-    def __init__(self):
+    def __init__(self, role=None, show_role_prompt=True):
         self.config = config_mod.load_safe()
+        try:
+            from . import presets
+            presets.load_into_roles(config=self.config)
+        except Exception:
+            pass
         self.crd = None
         self.values = {}
-        self.screen = SCREEN_MENU
+        preset = self.config.get("role") if isinstance(self.config, dict) else ""
+        chosen = role if role in roles.ROLES else (
+            preset if preset in roles.ROLES else None)
+        self.role = chosen
+        self.role_sel = roles.ROLE_ORDER.index(self.role) if self.role else 0
+        self.screen = (SCREEN_ROLE if self.role is None and show_role_prompt
+                       else SCREEN_MENU)
         self.menu_sel = 0
         self.menu_page = "root"
         self.menu_section = None
@@ -1141,6 +1153,28 @@ class App:
                 st["error"] = res.get("error") or "GitOps export failed"
                 self.say(st["error"])
             return
+        if key in ("o", "t"):
+            label = "Upload folder as tar.gz" if key == "t" else "Upload folder recursively"
+            self._service_prompt(
+                "upload_dir" if key == "o" else "upload_tar",
+                label,
+                ["Format: PATH [DEST]",
+                 "Path is a folder (for example the Helm chart folder).",
+                 "DEST defaults to storage_bucket/storage_prefix or CRDFORGE_STORAGE_DEST."],
+                "Enter: upload · Esc: cancel")
+            return
+        if key == "v":
+            directory = st.get("directory") or os.path.abspath(os.path.expanduser(
+                self.config.get("save_dir", ".") or "."))
+            res = services.git_push(directory, config=self.config)
+            if res.get("ok"):
+                st["error"] = None
+                st["result"] = [f"✓ git commit/push in {directory}", res.get("output") or ""]
+                self.say("git commit/push done")
+            else:
+                st["error"] = res.get("error") or "git commit/push failed"
+                self.say(st["error"])
+            return
         if key == "u":
             self._service_prompt(
                 "upload", "Upload file to object storage",
@@ -1195,6 +1229,23 @@ class App:
             st["error"] = None
             st["result"] = [f"✓ uploaded {path}", res.get("command") or "",
                             res.get("output") or ""]
+            self.say(f"uploaded {path}")
+            return
+        if kind in ("upload_dir", "upload_tar"):
+            path = parts[0]
+            dest = parts[1] if len(parts) > 1 else None
+            if len(parts) > 2:
+                m.error = "use: PATH [DEST]"
+                return
+            res = services.upload_path(path, dest=dest, tar=(kind == "upload_tar"),
+                                       config=self.config)
+            if not res.get("ok"):
+                m.error = res.get("error") or "upload failed"
+                return
+            self.modal = None
+            st["error"] = None
+            st["result"] = [f"✓ uploaded {path} ({res.get('mode', 'folder')})",
+                            res.get("command") or "", res.get("output") or ""]
             self.say(f"uploaded {path}")
             return
         if kind == "secret":
@@ -1486,7 +1537,26 @@ class App:
         self._apply_now(path, back, label)
 
     def _apply_now(self, path, back, label):
+        if self.config.get("require_approval"):
+            try:
+                from . import approvals
+                approved = approvals.has_approval(path, config=self.config)
+            except Exception:
+                approved = False
+            if not approved:
+                self.pending_apply = None
+                self._finish_done({
+                    "title": "✗ Approval required",
+                    "path": path, "action": "apply", "ok": False,
+                    "output": "Submit this manifest with 'crdforge approval submit FILE' and get it approved first.",
+                }, back)
+                return
         res = cluster.apply_manifest(self.kube_context or None, path)
+        try:
+            from . import audit
+            audit.log("apply", path, "ok" if res.ok else (res.err or "failed"), actor="tui")
+        except Exception:
+            pass
         out = "\n".join(x for x in (res.out.strip(), res.err.strip()) if x)
         if not out:
             out = "applied" if res.ok else "command failed"
@@ -1814,6 +1884,9 @@ class App:
             return
         self.message = None
         self.message_until = None
+        if self.screen == SCREEN_ROLE:
+            self.role_key(key)
+            return
         if self.screen == SCREEN_KEYS:
             self.keyhelp_key(key)
             return
@@ -2321,6 +2394,41 @@ class App:
         self.menu_search = None
         self.menu_page, self.menu_sel = menu_location(typ)
 
+    def open_role_prompt(self):
+        self.screen = SCREEN_ROLE
+        self.role_sel = (roles.ROLE_ORDER.index(self.role)
+                         if self.role in roles.ROLE_ORDER else 0)
+
+    def choose_role(self, role):
+        if role not in roles.ROLES:
+            return False
+        self.role = role
+        self.screen = SCREEN_MENU
+        self.menu_page = "root"
+        self.menu_sel = 0
+        self.menu_section = None
+        self.menu_search = None
+        self.say(f"Role: {roles.role_label(role)}")
+        return True
+
+    def role_key(self, key):
+        n = len(roles.ROLE_ORDER)
+        if key == "q":
+            self.quit = True
+        elif key == ESC:
+            if self.role is not None:
+                self.screen = SCREEN_MENU
+            else:
+                self.quit = True
+        elif key == UP:
+            self.role_sel = (self.role_sel - 1) % n
+        elif key == DOWN:
+            self.role_sel = (self.role_sel + 1) % n
+        elif isinstance(key, str) and key in [str(i + 1) for i in range(n)]:
+            self.choose_role(roles.ROLE_ORDER[int(key) - 1])
+        elif key == ENTER:
+            self.choose_role(roles.ROLE_ORDER[self.role_sel])
+
     def menu_key(self, key):
         if self.docs_sel is not None:
             self.docs_key(key)
@@ -2328,9 +2436,15 @@ class App:
         if self.menu_search is not None:
             self.menu_search_key(key)
             return
+        shortcut_entry = roles.SHORTCUT_ENTRIES.get(key)
+        if shortcut_entry and not roles.entry_allowed(self.role, shortcut_entry):
+            self.say(f"{roles.role_label(self.role)} role cannot open this screen")
+            return
         n = max(len(self.menu_entries()), 1)
         if key == "q":
             self.quit = True
+        elif key == "R":
+            self.open_role_prompt()
         elif key == ESC:
             if self.helm_mode and self.menu_page == "crds":
                 self.return_to_helm()
@@ -2445,6 +2559,8 @@ class App:
 
         def matches(i):
             b = schema.BUNDLED[i]
+            if not roles.section_allowed(self.role, schema.section_of(b)):
+                return False
             if q is None:
                 return True
             return (q in b.label.lower() or q in b.blurb.lower()
@@ -2459,11 +2575,15 @@ class App:
             if self.menu_page == "section" and self.menu_section is not None:
                 secs = schema.sections()
                 if 0 <= self.menu_section < len(secs):
+                    if not roles.section_allowed(self.role, secs[self.menu_section][0]):
+                        return []
                     items = secs[self.menu_section][1]
                     return exact_first([i for i in items if matches(i)])
                 return []
             entries = exact_first([i for i in range(len(schema.BUNDLED)) if matches(i)])
             for key in clitools.TOOL_KEYS:
+                if not roles.tool_allowed(self.role, key):
+                    continue
                 meta = clitools.TOOL_META[key]
                 hay = " ".join((key, meta["label"], meta["command"], meta["blurb"],
                                 meta.get("search", ""))).lower()
@@ -2532,22 +2652,30 @@ class App:
             for gname, (glabel, _items) in MENU_GROUPS.items():
                 if q in f"{gname} {glabel} group section":
                     entries.append(("group", gname))
-            return entries
+            return [e for e in entries if roles.entry_allowed(self.role, e)]
 
         if self.menu_page == "root":
-            return list(ROOT_MENU)
+            return [e for e in ROOT_MENU if roles.entry_allowed(self.role, e)]
         if self.menu_page in MENU_GROUPS:
-            return list(MENU_GROUPS[self.menu_page][1])
+            if not roles.group_allowed(self.role, self.menu_page):
+                return []
+            return [e for e in MENU_GROUPS[self.menu_page][1]
+                    if roles.entry_allowed(self.role, e)]
         if self.menu_page == "crds":
-            return [("section", i) for i in range(len(schema.sections()))]
+            secs = schema.sections()
+            return [("section", i) for i, (name, _items) in enumerate(secs)
+                    if roles.section_allowed(self.role, name)]
         if self.menu_page == "cli":
-            return [("tool", key) for key in clitools.TOOL_KEYS]
+            return [("tool", key) for key in clitools.TOOL_KEYS
+                    if roles.tool_allowed(self.role, key)]
         if self.menu_page == "section":
             secs = schema.sections()
             if self.menu_section is not None and 0 <= self.menu_section < len(secs):
+                if not roles.section_allowed(self.role, secs[self.menu_section][0]):
+                    return []
                 return [("kind", i) for i in secs[self.menu_section][1]]
             return []
-        return list(ROOT_MENU)
+        return [e for e in ROOT_MENU if roles.entry_allowed(self.role, e)]
 
     def browser_key(self, key):
         if self.docs_sel is not None:
@@ -2605,6 +2733,12 @@ class App:
                 self.open_helm_generate_prompt()
             else:
                 self.open_generate()
+        elif key == "T":
+            self.upload_current_manifest()
+            return
+        elif key == "G":
+            self.git_current_manifest()
+            return
         elif key == "H":
             if self.helm_mode:
                 self.open_helm_values()
@@ -2963,6 +3097,12 @@ class App:
     def generate_key(self, key):
         if key == ESC:
             self.screen = SCREEN_BROWSER
+            return
+        if key == "T":
+            self.upload_current_manifest()
+            return
+        if key == "G":
+            self.git_current_manifest()
             return
         if key == ENTER:
             self.write_manifest()
@@ -3535,6 +3675,12 @@ class App:
         st["confirm"] = None
         if key == "e":
             self.open_external(row["path"], reload=self.open_library)
+            return
+        if key == "T":
+            self._upload_path_action(row["path"])
+            return
+        if key == "G":
+            self._git_path_action(row["path"])
             return
         if key == ENTER:
             try:
@@ -6511,6 +6657,15 @@ class App:
         ents = self.helm_entries()
         n = max(len(ents), 1)
         self.helm_sel = min(self.helm_sel, n - 1)
+        if key == "U":
+            self.upload_helm_chart(False)
+            return
+        if key == "T":
+            self.upload_helm_chart(True)
+            return
+        if key == "G":
+            self.git_helm_chart()
+            return
         if key in ("q", ESC):
             self.helm_mode = False
             self._menu_back(("helm",))
@@ -6612,6 +6767,69 @@ class App:
         )
         m.helm_generate_path = True
         self.modal = m
+
+    def _current_manifest_path(self, write=True):
+        if self.screen == SCREEN_GENERATE and self.gen is not None:
+            path = os.path.abspath(os.path.expanduser(self.gen.path_input))
+            if write and not self._write_gen_file():
+                return None
+            self.written = self.gen.path_input
+            return path
+        path = os.path.abspath(os.path.expanduser(self.default_manifest_path()))
+        if write:
+            try:
+                text, _warns = emit.render_docs(self.all_docs(), self.comments)
+                parent = os.path.dirname(path)
+                if parent:
+                    os.makedirs(parent, exist_ok=True)
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+                self.written = path
+            except OSError as exc:
+                self.say(f"could not save manifest: {exc}")
+                return None
+        return path
+
+    def _upload_path_action(self, path, tar=False):
+        res = services.upload_path(path, tar=tar, config=self.config)
+        if res.get("ok"):
+            mode = res.get("mode") or "file"
+            extra = f" ({mode})" if mode == "tar" else ""
+            self.say(f"uploaded {os.path.basename(path.rstrip('/'))}{extra}")
+            if res.get("command"):
+                self.say(f"uploaded {os.path.basename(path.rstrip('/'))} · {res['command']}")
+        else:
+            self.say(res.get("error") or "upload failed")
+        return res
+
+    def _git_path_action(self, path, message=None):
+        res = services.git_version_path(path, message=message, config=self.config)
+        if res.get("ok"):
+            self.say(res.get("output") or f"git: saved {os.path.basename(path)}")
+        else:
+            self.say(res.get("error") or "git commit failed")
+        return res
+
+    def upload_current_manifest(self):
+        path = self._current_manifest_path(True)
+        if not path:
+            return {"ok": False, "error": "no manifest"}
+        return self._upload_path_action(path)
+
+    def git_current_manifest(self, message=None):
+        path = self._current_manifest_path(True)
+        if not path:
+            return {"ok": False, "error": "no manifest"}
+        return self._git_path_action(path, message=message)
+
+    def upload_helm_chart(self, tar=False):
+        self.generate_helm(self.helm_dir)
+        res = self._upload_path_action(self.helm_dir, tar=tar)
+        return res
+
+    def git_helm_chart(self, message=None):
+        self.generate_helm(self.helm_dir)
+        return self._git_path_action(self.helm_dir, message=message)
 
     def generate_helm(self, target=None):
         target = target or self.helm_dir

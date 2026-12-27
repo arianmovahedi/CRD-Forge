@@ -1,0 +1,178 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "crdforge.fullname" . }}
+  labels:
+    {{- include "crdforge.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "crdforge.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "crdforge.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "crdforge.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      {{- if and (eq .Values.database.type "postgres") .Values.postgresql.enabled }}
+      initContainers:
+        - name: wait-for-postgres
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - until pg_isready -h {{ include "crdforge.fullname" . }}-postgres -p {{ .Values.postgresql.servicePort }} -U {{ .Values.postgresql.auth.username }}; do sleep 2; done
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+      {{- end }}
+      containers:
+        - name: crdforge
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          ports:
+            - name: web
+              containerPort: {{ .Values.service.webPort }}
+              protocol: TCP
+            - name: tui
+              containerPort: {{ .Values.service.tuiPort }}
+              protocol: TCP
+            {{- if .Values.admin.enabled }}
+            - name: admin
+              containerPort: {{ .Values.admin.port }}
+              protocol: TCP
+            {{- end }}
+          env:
+            - name: CRDFORGE_DB
+              value: {{ if eq .Values.database.type "sqlite" }}{{ .Values.database.sqlitePath | quote }}{{ else }}{{ .Values.auth.databasePath | quote }}{{ end }}
+            {{- if eq .Values.database.type "postgres" }}
+            - name: CRDFORGE_DATABASE_URL
+              {{- if .Values.database.url }}
+              value: {{ .Values.database.url | quote }}
+              {{- else if .Values.postgresql.enabled }}
+              value: "postgresql://{{ .Values.postgresql.auth.username }}:{{ .Values.postgresql.auth.password }}@{{ include "crdforge.fullname" . }}-postgres:{{ .Values.postgresql.servicePort }}/{{ .Values.postgresql.auth.database }}"
+              {{- else }}
+              value: ""
+              {{- end }}
+            {{- end }}
+            - name: CRDFORGE_WORKSPACES_HOME
+              value: {{ .Values.config.workspaces_home | quote }}
+            {{- if .Values.admin.enabled }}
+            - name: CRDFORGE_ADMIN_PORT
+              value: {{ .Values.admin.port | quote }}
+            - name: CRDFORGE_ADMIN_HOST
+              value: {{ .Values.config.admin_host | quote }}
+            {{- end }}
+            - name: CRDFORGE_USERS_HOME
+              value: {{ .Values.auth.usersHome | quote }}
+            - name: CRDFORGE_AUTH_REQUIRED
+              value: {{ ternary "1" "0" .Values.auth.required | quote }}
+            - name: CRDFORGE_WEB_PORT
+              value: {{ .Values.service.webPort | quote }}
+            - name: CRDFORGE_TUI_PORT
+              value: {{ .Values.service.tuiPort | quote }}
+            {{- if .Values.config.kubeconfig }}
+            - name: KUBECONFIG
+              value: {{ .Values.config.kubeconfig | quote }}
+            {{- end }}
+            {{- if .Values.secrets.gitSshKey }}
+            - name: CRDFORGE_GIT_SSH_KEY_FILE
+              value: /etc/crdforge/git/id_rsa
+            {{- end }}
+            {{- with .Values.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          envFrom:
+            {{- if or .Values.secrets.create .Values.secrets.existingSecret }}
+            - secretRef:
+                name: {{ include "crdforge.secretName" . }}
+            {{- end }}
+            {{- with .Values.envFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /home/crdforge/.config/crdforge
+              readOnly: true
+            {{- if .Values.persistence.enabled }}
+            - name: data
+              mountPath: {{ .Values.persistence.mountPath }}
+            {{- end }}
+            {{- if .Values.secrets.gitSshKey }}
+            - name: git-ssh
+              mountPath: /etc/crdforge/git
+              readOnly: true
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "crdforge.configMapName" . }}
+        {{- if .Values.persistence.enabled }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "crdforge.pvcName" . }}
+        {{- end }}
+        {{- if .Values.secrets.gitSshKey }}
+        - name: git-ssh
+          secret:
+            secretName: {{ include "crdforge.secretName" . }}
+            defaultMode: 0400
+            items:
+              - key: id_rsa
+                path: id_rsa
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

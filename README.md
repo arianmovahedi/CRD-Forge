@@ -13,8 +13,8 @@ repo root: `crdforge_py/`, `pyproject.toml`, `docs/`, and the Docker files.
 
 ## Features
 
-- Browse 369 bundled CRD, native Kubernetes, and configuration types, grouped
-  into 33 sections.
+- Browse 381 bundled CRD, native Kubernetes, and configuration types, grouped
+  into 34 sections.
 - Kubeadm configuration section: `InitConfiguration`, `JoinConfiguration`,
   `ClusterConfiguration`, `ResetConfiguration`, `UpgradeConfiguration`,
   `Cluster` (kind), `KubeProxyConfiguration`, `KubeSchedulerConfiguration`,
@@ -77,6 +77,16 @@ repo root: `crdforge_py/`, `pyproject.toml`, `docs/`, and the Docker files.
   docs website on another port (8999).
 - Maintainer command to re-download the bundled schemas (`crdforge refresh`).
 
+
+- Role picker at startup (**All**, **Cluster Admin**, **SRE**, **DevOps**, **Developer**) with preset `role` config and `--role`.
+- Object storage upload for Helm chart folders or tar.gz and single manifests, plus Git versioning with configured credentials.
+- SQLite login users (SHA-512 passwords), roles, addresses, per-user homes, sessions, and per-user TOML configs with `/login`, `/config`, and `/admin` pages.
+- Ready deployment Helm chart in `charts/crdforge` with Deployment, Service, PVC, ConfigMap, Secret, Ingress, Gateway API, PostgreSQL option, and separate admin panel Service/Ingress/Gateway host.
+- Team workspaces and groups: add users to groups, group CRD sections, group tools, shared workspace folders, and `crdforge group` commands.
+- Template library, policy checks, approval workflow, audit log, manifest notes, multi-cluster dashboard, Helm OCI chart registry push/pull, Jira and Confluence export, and custom team role presets.
+- SQLite or PostgreSQL storage. A single-container SQLite test run is available with `./docker-run.sh` or plain `docker run` with ports 7681, 8999, and 8090.
+- Monitoring admin panel on port 8090 with its own hostname and root token. View users and item counts, groups, and more. Create or delete users from the panel. Show the token with `crdforge admin token` and rotate it with `crdforge admin token --rotate`.
+
 ## Install
 
 Requires Python 3.9+ on a Unix-like terminal (Linux or macOS). Runtime
@@ -119,7 +129,9 @@ Build the image from the repository root:
 
 ```sh
 docker build -t crdforge .
-docker run --rm -p 7681:7681 -p 8999:8999 crdforge
+docker run --rm -p 7681:7681 -p 8999:8999 -p 8090:8090 crdforge
+# Or use the single-container SQLite test helper:
+./docker-run.sh --build
 ```
 
 Then open:

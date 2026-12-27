@@ -1,0 +1,341 @@
+# crdforge deployment chart values.
+# Every setting is optional unless required by the image or chart.
+# Comments explain the value and the default.
+
+nameOverride: ""
+fullnameOverride: ""
+
+replicaCount: 1
+
+image:
+  # Container image that contains crdforge, ttyd, git, sqlite3, aws, rclone, mc,
+  # skopeo, crane, kubectl, helm, kind, jq, yq, kubeadm, argocd, cilium,
+  # velero, and vault. Build it from the repository Dockerfile.
+  repository: crdforge
+  tag: latest
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+serviceAccount:
+  # Create a service account for the pod.
+  create: true
+  name: ""
+  annotations: {}
+  # Set to false to disable automount of the service account token.
+  automountServiceAccountToken: true
+
+# Pod-level security. The image runs as uid/gid 1000 (crdforge).
+podSecurityContext:
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  fsGroupChangePolicy: OnRootMismatch
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  capabilities:
+    drop:
+      - ALL
+
+podAnnotations: {}
+podLabels: {}
+
+service:
+  type: ClusterIP
+  annotations: {}
+  # Web UI port: docs, login, per-user config editor, and user admin.
+  webPort: 8999
+  # TUI web-terminal port (ttyd).
+  tuiPort: 7681
+
+# Monitoring admin panel in the same container, on its own port, service,
+# hostname, and root token. View it with `kubectl logs` or `crdforge admin token`.
+admin:
+  enabled: true
+  # Container port and dedicated Service port.
+  port: 8090
+  # Hostname used by the separate Ingress rule.
+  host: admin.crdforge.example.com
+  # Hostname used by the separate Gateway API HTTPRoute.
+  gatewayHostname: admin.crdforge.example.com
+  # Extra labels/annotations for the admin Service.
+  serviceAnnotations: {}
+
+# Web login and per-user data. Users are stored in SQLite under the PVC.
+auth:
+  # Require login for the web pages and API. The CLI in the pod does not need login.
+  required: true
+  # SQLite user database path fallback. Used when database.type = sqlite.
+  databasePath: /work/crdforge.db
+  # Private home folders for each user on the PVC (created by `user add`).
+  usersHome: /work/users
+
+# Database backend. The default is SQLite on the PVC. Set type = postgres and
+# postgresql.enabled = true to run the included PostgreSQL server, or set
+# database.url to an external managed PostgreSQL URL (RDS, Cloud SQL, Azure).
+database:
+  # sqlite or postgres
+  type: sqlite
+  # Full external URL, for example postgresql://user:pass@host:5432/crdforge.
+  # When set, it overrides postgresql.enabled.
+  url: ""
+  # SQLite file path inside the container when type = sqlite.
+  sqlitePath: /work/crdforge.db
+
+# Built-in PostgreSQL StatefulSet for teams that want a shared database.
+postgresql:
+  enabled: false
+  image: postgres:16-alpine
+  imagePullPolicy: IfNotPresent
+  auth:
+    username: crdforge
+    password: crdforge
+    database: crdforge
+    # Use an existing Secret with key "password" instead of auth.password.
+    existingSecret: ""
+  servicePort: 5432
+  persistence:
+    enabled: true
+    existingClaim: ""
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 10Gi
+    mountPath: /var/lib/postgresql/data
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+persistence:
+  # PVC stores the SQLite user database, per-user homes, saved manifests,
+  # generated Helm charts, backups, and local config files.
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 10Gi
+  mountPath: /work
+  annotations: {}
+
+# Non-secret crdforge settings. Keys are written to config.toml in a ConfigMap.
+# Add or override any key from `crdforge config` here. Use `config.extra` for
+# keys not listed. Keep secrets in `secrets` below instead of this map.
+config:
+  indent: 2
+  save_dir: /work
+  helm_dir: /work/helm-chart
+  comments: true
+  wrap: 78
+  refresh_dir: /work/src-bundled
+  web_port: 8999
+  kube_context: ""
+  helm_namespace: default
+  log_tail: 200
+  server_dry_run: true
+  backup_dir: /work/backups
+  diagram_dir: /work/diagrams
+  history_size: 200
+  changelog_size: 200
+  wait_timeout: 60
+  default_namespace: ""
+  editor: nano
+  auto_wait_ready: false
+  drift_dir: ""
+  command_timeout: 30
+  notify_webhook: ""
+  backup_keep: 20
+  redact_on_export: true
+  kubeconfig: ""
+  argocd_repo_url: ""
+  argocd_project: default
+  argocd_path: "."
+  role: ""
+  users_db: /work/crdforge.db
+  users_home: /work/users
+  auth_required: true
+  database_url: ""
+  workspaces_home: /work/workspaces
+  policy_file: ""
+  policy_required_labels: ""
+  policy_allowed_registries: ""
+  policy_require_limits: false
+  policy_deny_latest: false
+  policy_require_non_root: false
+  require_approval: false
+  helm_registry: ""
+  helm_registry_username: ""
+  # Put helm_registry_password in secrets.helmRegistryPassword or config.extra.
+  jira_url: ""
+  jira_email: ""
+  # Put jira_token in secrets.jiraToken instead of config.
+  jira_token: ""
+  jira_project: ""
+  jira_issue_type: Task
+  confluence_url: ""
+  confluence_email: ""
+  # Put confluence_token in secrets.confluenceToken instead of config.
+  confluence_token: ""
+  confluence_space: ""
+  confluence_parent_id: ""
+  admin_host: 0.0.0.0
+  admin_port: 8090
+  admin_token_file: ""
+  storage_endpoint: ""
+  storage_region: ""
+  storage_bucket: ""
+  storage_prefix: crdforge/
+  storage_tool: ""
+  git_repo_url: ""
+  git_remote_name: origin
+  git_branch: ""
+  git_author_name: crdforge
+  git_author_email: crdforge@example.com
+  git_ssh_key_file: ""
+  git_auto_commit: false
+  image_namespace: k8s.io
+  image_source_registry: registry.k8s.io
+  image_pin_digest: false
+  plugin_dir: /work/plugins
+  profile_dir: /work/profiles
+  report_dir: /work/reports
+  # Extra TOML keys (string, number, boolean, or list values are supported).
+  extra: {}
+
+# Secret values are passed as environment variables to the container.
+# Leave values empty to use an existing Kubernetes Secret with `existingSecret`.
+# The chart creates one Secret when `create` is true.
+secrets:
+  create: true
+  existingSecret: ""
+  storageAccessKey: ""
+  storageSecretKey: ""
+  gitUsername: ""
+  gitToken: ""
+  gitAuthorName: ""
+  gitAuthorEmail: ""
+  gitSshKey: ""
+  # Jira and Confluence API tokens.
+  jiraEmail: ""
+  jiraToken: ""
+  confluenceEmail: ""
+  confluenceToken: ""
+  # Helm OCI registry credentials.
+  helmRegistryUsername: ""
+  helmRegistryPassword: ""
+  # Extra secret env vars: name -> value.
+  extra: {}
+
+# Extra environment variables for the container.
+env: []
+# Example:
+# env:
+#   - name: HTTPS_PROXY
+#     value: http://proxy.example.com:8080
+
+# Extra envFrom sources (ConfigMap or Secret references).
+envFrom: []
+
+# Optional extra volumes and volumeMounts.
+extraVolumes: []
+extraVolumeMounts: []
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+livenessProbe:
+  httpGet:
+    path: /login
+    port: web
+  initialDelaySeconds: 30
+  periodSeconds: 20
+  timeoutSeconds: 5
+  failureThreshold: 6
+
+readinessProbe:
+  httpGet:
+    path: /login
+    port: web
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 6
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []
+priorityClassName: ""
+
+# Ingress for both the web UI (login/config/users/docs) and ttyd web terminal.
+ingress:
+  enabled: false
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+  tls: []
+  # Example:
+  # tls:
+  #   - secretName: crdforge-tls
+  #     hosts: [crdforge.example.com, tty.example.com]
+  web:
+    host: crdforge.example.com
+    path: /
+    pathType: Prefix
+  tui:
+    host: tty.crdforge.example.com
+    path: /
+    pathType: Prefix
+  admin:
+    # Separate Ingress host for the monitoring admin panel (service port 8090).
+    enabled: true
+    host: admin.crdforge.example.com
+    path: /
+    pathType: Prefix
+
+# Gateway API support. Creates a Gateway (optional) and an HTTPRoute.
+gateway:
+  enabled: false
+  create: true
+  name: ""
+  namespace: ""
+  className: nginx
+  annotations: {}
+  labels: {}
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+      hostname: "*.example.com"
+  web:
+    hostname: crdforge.example.com
+    pathPrefix: /
+  tui:
+    hostname: tty.crdforge.example.com
+    pathPrefix: /
+  admin:
+    # Separate HTTPRoute and hostname for the monitoring admin panel.
+    enabled: true
+    hostname: admin.crdforge.example.com
+    pathPrefix: /
+  parentRefs: []
+  # Extra HTTPRoute rules appended to the built-in web and tui rules.
+  extraRules: []

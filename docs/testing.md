@@ -28,7 +28,7 @@ commands and workflows.
 | File | Layer | Covers |
 | --- | --- | --- |
 | `tests/base.py` | helper | Temp config, temp files, App key helpers |
-| `tests/test_schema.py` | unit | Registry (369 kinds/33 sections), archive match, new ecosystem and Kubeadm schemas, parsing, `FieldKind` |
+| `tests/test_schema.py` | unit | Registry (381 kinds/34 sections), archive match, new ecosystem and Kubeadm schemas, parsing, `FieldKind` |
 | `tests/test_emit.py` | unit | YAML emitter, quoting, wrapping, validation |
 | `tests/test_config.py` | unit | `config.toml` load, clamp, dump, errors |
 | `tests/test_import.py` | unit | Manifest import, multi-document, errors |
@@ -38,6 +38,8 @@ commands and workflows.
 | `tests/test_clitools.py` | unit | cilium/vault/cnpg/argo/longhorn/velero/ctr/crictl/etcdctl/helm specs, commands, required-flag warnings, custom flows |
 | `tests/test_app.py` | unit | Root CRDs/CLI navigation, Kubeadm editing, browser keys, modals, docs, Generate, Helm, autocomplete |
 | `tests/test_features.py` | unit | Contexts, dashboard, logs, apply/diff, import, Secret helper, node export, undo/copy/paste, new config keys |
+| `tests/test_new_features.py` | unit | Roles, operator CRDs, storage and Git upload, user CLI, web auth, deployment chart, Docker image |
+| `tests/test_team_features.py` | unit | Team workspaces and groups, templates, policy checks, approvals, notes, audit, role presets, chart registry, multi-cluster, Jira/Confluence, admin panel user creation and root token, PostgreSQL chart options, single-container Docker run script |
 | `tests/test_extended.py` | unit | Manifest library, resource actions, events, port-forward, dry-run, offline schema check, Secret view, backups, history, diagrams, crictl |
 | `tests/test_docdata.py` | unit | Docs page data, Markdown renderer, search |
 | `tests/test_web.py` | unit | Web endpoint functions |

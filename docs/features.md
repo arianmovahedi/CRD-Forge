@@ -2,11 +2,11 @@
 
 ## Bundled schema browser
 
-`registry.json` lists 369 kinds. Each entry has a key, display label, API
+`registry.json` lists 381 kinds. Each entry has a key, display label, API
 version, short description, and CRD file name. The CRD YAML files are packed
 in `bundled.tar.gz` inside the package.
 
-Kinds are grouped into 33 sections: CloudNativePG, HashiCorp Vault, Native
+Kinds are grouped into 34 sections: CloudNativePG, HashiCorp Vault, Native
 Kubernetes, Gateway API, Capsule, KEDA, cert-manager, ArgoCD, Argo Rollouts,
 Kyverno, Prometheus Operator, Jaeger, Velero, Rook Ceph, Elastic (ECK), Grafana
 Operator, Loki Operator, OpenTelemetry, Cilium, Traefik, Istio, Strimzi Kafka,
@@ -36,7 +36,7 @@ The root menu groups entries into **Manifests** (CRDs, Helm, saved manifest
 library, import), **Cluster** (dashboard, resources, events, logs), **Tools**
 (CLI Tools, contexts, history, image puller), and **System** (backups,
 deployment diagram). Old shortcuts such as `x l i h b e d p` still work.
-The CRDs area lists the 33 ecosystems; entering one lists its kinds.
+The CRDs area lists the 34 ecosystems; entering one lists its kinds.
 Menu search matches kinds, ecosystems, tools, screens, and the Helm builder.
 Press `F1` anywhere (or `?` when not typing) for the scrollable key-binding
 helper. Pick a binding and press `Enter` to run it. The browser supports path search, for example `.spec.instances` or
@@ -249,6 +249,31 @@ lines or `key=@/path/to/file` lines. The helper base64-encodes the values into
   `drift_dir`, `command_timeout`, `notify_webhook`, `backup_keep`,
   `redact_on_export`, `kubeconfig`, `argocd_repo_url`, `argocd_project`, and
   `argocd_path`. See [configuration.md](configuration.md).
+
+- **Role picker** — when crdforge starts, choose **All**, **Cluster Admin**,
+  **SRE**, **DevOps**, or **Developer**. Each role limits visible screens,
+  CRD sections, CLI tools, and search results. Press `R` to change role. Set
+  a preset with `role` in config, `crdforge role ROLE`, or `--role ROLE`.
+- **Opstree Redis and full ClickHouse operator CRDs** — added `Redis`,
+  `RedisCluster`, `RedisReplication`, and `RedisSentinel` from the Opstree
+  Redis operator. Expanded the ClickHouse Operator section with the full
+  Altinity CRDs (`ClickHouseInstallation`, `ClickHouseInstallationTemplate`,
+  `ClickHouseOperatorConfiguration`, `ClickHouseKeeperInstallation`,
+  `ClickHouseBackup`, `ClickHouseBackupSchedule`, `ClickHouseRestore`) and the
+  ClickHouse operator CRDs (`ClickHouseCluster`, `KeeperCluster`). The
+  registry now has 381 kinds in 34 sections.
+- **Object storage and Git for charts and manifests** — in the Helm chart
+  builder, `U` uploads the chart folder and `T` uploads it as tar.gz. On
+  manifests, `T` uploads and `G` commits/pushes with Git. Services screen adds
+  `o`/`t`/`v` for folders and Git. Configure `storage_*` and `git_*` keys.
+- **Web login, SQLite users, and per-user config** — `/login`, `/config`, and
+  `/admin` pages. Users, roles, addresses, private homes, sessions, and each
+  user's TOML config persist in SQLite. Passwords use SHA-512. Every user gets
+  a private `0700` home under `users_home` on the PVC. Manage users from the
+  shell with `crdforge user add|list|show|delete|passwd|set-role|set-address|config|home`.
+- **Deployment Helm chart** — `charts/crdforge` includes Deployment, Service,
+  PVC, ConfigMap, Secret, Ingress, Gateway API Gateway/HTTPRoutes, probes,
+  security contexts, and detailed `values.yaml` for container deployment.
 - **Backups** — `b` opens the Backups screen. It archives saved manifests,
   node config files, the Helm chart, diagrams, and the current open manifest.
   Restore with `x` into a new timestamped folder.
@@ -488,3 +513,94 @@ CRDs. It writes files into an output directory (default `src/bundled` from
 config). KubeVirt/CDI schemas are generated separately and Kubeadm schemas are
 authored manually, so `refresh` does not download them. It does not rebuild
 `bundled.tar.gz` or `registry.json`; that is a separate packaging step.
+
+## Team workspaces and groups
+
+Teams live in groups stored in the database. Each group has a workspace folder
+under `workspaces_home`, a member list, optional allowed CRD sections, and
+optional CLI tools. `crdforge group add NAME --sections ... --tools ...`
+creates a workspace. `crdforge group add-user GROUP USER` adds members.
+Group sections add access on top of the user role. The admin panel shows
+groups, members, templates, approvals, and file counts.
+
+## Template library
+
+Save reusable manifest templates in the database, optionally for one group.
+`crdforge template save NAME --file FILE --group GROUP` stores a template.
+`crdforge template render NAME --var KEY=VALUE` renders `{{ key }}`,
+`{{ .Values.key }}`, and `${key}` variables. `list`, `show`, and `delete`
+manage templates. The web API exposes `/api/templates`.
+
+## Policy checks
+
+`crdforge policy FILE... --policy policy.json` checks labels, namespaces,
+allowed image registries, latest tags, resource limits, non-root security,
+and privileged containers. Set `policy_file` or the `policy_*` config keys.
+Use `--json` for machine output and `--strict` to fail on any finding.
+
+## Approval workflow
+
+`crdforge approval submit FILE --message TEXT --group GROUP` creates a
+pending change request. `list`, `show`, `approve`, `reject`, `cancel`, and
+`note` manage requests. Set `require_approval = true` to block TUI apply
+until a matching request is approved. The web API is `/api/approvals`.
+
+## Audit log
+
+User, group, template, approval, note, role preset, and apply actions are
+written to the `audit_log` table. Read them with `crdforge audit list`,
+with filters `--actor`, `--action`, `--limit`, and `--json`.
+
+## Manifest comments and notes
+
+`crdforge note add FILE TEXT --author NAME` attaches a comment to a saved
+manifest path. `note list`, `note update`, and `note delete` manage notes.
+Notes are stored in the database and exposed at `/api/notes`.
+
+## Helm chart registry
+
+`crdforge helm push CHART_DIR --registry oci://registry.example.com/charts`
+packages and pushes a chart. `crdforge helm pull REF --out DIR --untar`
+pulls a chart. Set `helm_registry`, `helm_registry_username`, and
+`helm_registry_password` in config or chart secrets.
+
+## Multi-cluster dashboard
+
+`crdforge clusters` prints a summary for all kubeconfig contexts: status,
+version, node readiness, namespaces, pods, restarts, and CPU/memory use.
+Use `--context` to select contexts and `--json` for machine output.
+
+## Jira and Confluence export
+
+`crdforge services jira FILE --project KEY` creates a Jira issue.
+`crdforge services confluence FILE --space KEY --title TITLE` creates a
+Confluence page. Configure `jira_url`, `jira_email`, `jira_token`,
+`jira_project`, `confluence_url`, `confluence_email`, `confluence_token`,
+`confluence_space`, and `confluence_parent_id`.
+
+## Team role presets
+
+`crdforge preset save NAME --label LABEL --sections ... --tools ...`
+creates a custom role. `preset list`, `preset show`, and `preset delete`
+manage presets. Custom roles work with `crdforge user add --role NAME`,
+`user set-role`, and the role access checks.
+
+## Database options: SQLite and PostgreSQL
+
+SQLite is the default for local use and single-container tests. Set
+`database_url` or `CRDFORGE_DATABASE_URL` to a PostgreSQL URL for a shared
+database. `docker-compose.yml` includes a PostgreSQL service. The Helm chart
+has `database.type = postgres` with an included PostgreSQL Deployment, or an
+external `database.url` for a managed database.
+
+## Monitoring admin panel
+
+A separate admin panel runs in the same container on port `8090`. It has its
+own Service, Ingress hostname, and Gateway API HTTPRoute. It shows users and
+item counts, groups, templates, approvals, notes, and the audit log. Access
+uses a root token printed on container or pod startup. Show it again with
+`crdforge admin token`. Rotate it with `crdforge admin token --rotate`.
+Admins can create and delete users, set passwords, and assign roles and
+groups from the panel. The single-container test path uses SQLite and binds
+the admin panel with `./docker-run.sh` or a plain `docker run` command.
+

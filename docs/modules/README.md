@@ -32,6 +32,8 @@ Each file in `crdforge_py/` has a page here.
 | [`plan.py`](plan.md) | Apply plan preview and object diff helpers. |
 | [`netpol.py`](netpol.md) | NetworkPolicy builder and YAML preview. |
 | [`plugins.py`](plugins.md) | Local YAML/JSON/Python plugin action loader. |
+| [`roles.py`](roles.md) | Role definitions and access checks for screens, sections, and tools. |
+| [`auth.py`](auth.md) | SQLite users, SHA-512 passwords, sessions, private homes, and per-user configs. |
 | [`portforward.py`](portforward.md) | Tracks background port-forward processes and stops them. |
 | [`services.py`](services.md) | GitOps export, git push, object uploads, secret import, registry checks, and webhook notices. |
 | [`profiles.py`](profiles.md) | Shareable config profiles. |

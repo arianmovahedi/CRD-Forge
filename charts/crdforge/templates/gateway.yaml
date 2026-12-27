@@ -1,0 +1,102 @@
+{{- if .Values.gateway.enabled }}
+{{- if .Values.gateway.create }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ include "crdforge.gatewayName" . }}
+  namespace: {{ include "crdforge.gatewayNamespace" . }}
+  labels:
+    {{- include "crdforge.labels" . | nindent 4 }}
+    {{- with .Values.gateway.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with .Values.gateway.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  gatewayClassName: {{ .Values.gateway.className }}
+  listeners:
+    {{- toYaml .Values.gateway.listeners | nindent 4 }}
+{{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ printf "%s-web" (include "crdforge.fullname" .) | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "crdforge.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    {{- if .Values.gateway.parentRefs }}
+    {{- toYaml .Values.gateway.parentRefs | nindent 4 }}
+    {{- else }}
+    - name: {{ include "crdforge.gatewayName" . }}
+      namespace: {{ include "crdforge.gatewayNamespace" . }}
+    {{- end }}
+  hostnames:
+    - {{ .Values.gateway.web.hostname | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ .Values.gateway.web.pathPrefix | default "/" }}
+      backendRefs:
+        - name: {{ include "crdforge.fullname" . }}
+          port: {{ .Values.service.webPort }}
+    {{- with .Values.gateway.extraRules }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ printf "%s-tui" (include "crdforge.fullname" .) | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "crdforge.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    {{- if .Values.gateway.parentRefs }}
+    {{- toYaml .Values.gateway.parentRefs | nindent 4 }}
+    {{- else }}
+    - name: {{ include "crdforge.gatewayName" . }}
+      namespace: {{ include "crdforge.gatewayNamespace" . }}
+    {{- end }}
+  hostnames:
+    - {{ .Values.gateway.tui.hostname | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ .Values.gateway.tui.pathPrefix | default "/" }}
+      backendRefs:
+        - name: {{ include "crdforge.fullname" . }}
+          port: {{ .Values.service.tuiPort }}
+{{- if and .Values.admin.enabled .Values.gateway.admin.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ printf "%s-admin" (include "crdforge.fullname" .) | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "crdforge.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    {{- if .Values.gateway.parentRefs }}
+    {{- toYaml .Values.gateway.parentRefs | nindent 4 }}
+    {{- else }}
+    - name: {{ include "crdforge.gatewayName" . }}
+      namespace: {{ include "crdforge.gatewayNamespace" . }}
+    {{- end }}
+  hostnames:
+    - {{ .Values.gateway.admin.hostname | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ .Values.gateway.admin.pathPrefix | default "/" }}
+      backendRefs:
+        - name: {{ include "crdforge.fullname" . }}-admin
+          port: {{ .Values.admin.port }}
+{{- end }}
+{{- end }}

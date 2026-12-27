@@ -17,6 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = []
+postgres = ["psycopg[binary]>=3.1"]
 
 [project.scripts]
 crdforge = "crdforge_py.cli:main"

@@ -1,0 +1,17 @@
+apiVersion: v2
+name: crdforge
+description: crdforge Kubernetes manifest and Helm chart builder with web login, per-user configs, object storage, and Git versioning.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - kubernetes
+  - crd
+  - helm
+  - manifest-builder
+  - platform
+home: https://github.com/
+sources:
+  - https://github.com/
+maintainers:
+  - name: crdforge users

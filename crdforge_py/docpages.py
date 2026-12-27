@@ -20,7 +20,7 @@ RAW_PAGES += [
         # crdforge
 
         crdforge is a terminal tool that builds Kubernetes custom-resource
-        manifests from CRD schemas. It ships 369 bundled kinds across 28
+        manifests from CRD schemas. It ships 381 bundled kinds across 34
         ecosystems, including Kubeadm configuration schemas, and shows each
         field with its type, validation, default, and documentation comment.
 
@@ -202,7 +202,7 @@ RAW_PAGES += [
             ("", [
                 "browser :7681  → terminal running crdforge",
                 "  crdforge — CRDs · Helm · CLI Tools",
-                "  ▸ CRDs  (369 kinds · 33 ecosystems)",
+                "  ▸ CRDs  (381 kinds · 34 ecosystems)",
                 "    Helm chart builder",
                 "    CLI Tools  (15 builders · kubectl · ctr · velero…)",
                 "browser :8999  → interactive docs web page",
@@ -231,7 +231,7 @@ RAW_PAGES += [
         The root menu has four groups: **Manifests** (CRDs, Helm, saved manifest
         library, import), **Cluster** (dashboard, resources, events, logs),
         **Tools** (CLI Tools, contexts, history, image puller), and **System**
-        (backups, deployment diagram). CRDs lists the 33 ecosystems (including
+        (backups, deployment diagram). CRDs lists the 34 ecosystems (including
         Kubeadm and Node Configurations) and their kinds. **CLI Tools** lists
         the fifteen command builders. Press `F1` anywhere for the scrollable
         key-binding helper; `?` also works when you are not typing.
@@ -265,7 +265,7 @@ RAW_PAGES += [
         demo("Walking from the menu into a kind", [
             ("", [
                 " crdforge — CRDs · Helm · CLI Tools               ",
-                " ▸ CRDs  (369 kinds · 33 ecosystems)              ",
+                " ▸ CRDs  (381 kinds · 34 ecosystems)              ",
                 "   Helm chart builder                             ",
                 "   CLI Tools  (15 builders · kubectl · ctr · velero…)",
                 " ↑↓ select area · Enter open · / search · q quit  ",
@@ -481,7 +481,7 @@ RAW_PAGES += [
             ("$ ", ["$ crdforge", ""]),
             ("", [
                 " crdforge — CRDs · Helm · CLI Tools               ",
-                " ▸ CRDs  (369 kinds · 33 ecosystems)              ",
+                " ▸ CRDs  (381 kinds · 34 ecosystems)              ",
                 "   Helm chart builder                             ",
                 "   CLI Tools  (15 builders · kubectl · ctr · velero…)",
             ]),
@@ -583,7 +583,7 @@ RAW_PAGES += [
                 "downloading cert-manager CRDs…",
                 "downloading Kyverno CRDs…",
                 "expanding native Kubernetes kinds…",
-                "wrote 369 files to src/bundled",
+                "wrote 381 files to src/bundled",
             ]),
         ]),
         None,
@@ -933,7 +933,7 @@ RAW_PAGES += [
 
         The root menu has these entries:
 
-        - **CRDs** — 369 kinds in 33 ecosystems including Kubeadm and Node Configurations. `Enter`
+        - **CRDs** — 381 kinds in 34 ecosystems including Kubeadm and Node Configurations. `Enter`
           opens the ecosystem list; `Enter` again lists that ecosystem's kinds;
           `Enter` on a kind opens the browser.
         - **Helm chart builder** — opens the Helm screen directly.
@@ -994,7 +994,7 @@ RAW_PAGES += [
         demo("Choosing a kind from the menu", [
             ("", [
                 " crdforge — CRDs · Helm · CLI Tools               ",
-                " ▸ CRDs  (369 kinds · 33 ecosystems)              ",
+                " ▸ CRDs  (381 kinds · 34 ecosystems)              ",
                 "   Helm chart builder                             ",
                 "   CLI Tools  (15 builders · kubectl · ctr · velero…)",
                 " ↑↓ select area · Enter open · / search · q quit  ",
@@ -1825,7 +1825,7 @@ RAW_PAGES += [
         demo("Leaving the app", [
             ("Esc", [
                 " crdforge — CRDs · Helm · CLI Tools               ",
-                " ▸ CRDs  (369 kinds · 33 ecosystems)              ",
+                " ▸ CRDs  (381 kinds · 34 ecosystems)              ",
                 "   Helm chart builder                             ",
                 "   CLI Tools  (15 builders · kubectl · ctr · velero…)",
             ]),
@@ -3150,6 +3150,26 @@ RAW_PAGES += [
         | `argocd_repo_url` | `""` | Default Git repo URL for Argo CD export |
         | `argocd_project` | `"default"` | Default Argo CD project |
         | `argocd_path` | `"."` | Default Git path for Argo CD export |
+        | `role` | `""` | Preset startup role (`all`, `cluster_admin`, `sre`, `devops`, `developer`; `""` asks) |
+        | `users_db` | `""` | SQLite user database path (`""` = users.db beside config.toml) |
+        | `users_home` | `""` | Base folder for private per-user homes |
+        | `auth_required` | `false` | Require web login for editor and config pages |
+        | `storage_endpoint` | `""` | S3-compatible object storage endpoint URL |
+        | `storage_region` | `""` | Object storage region |
+        | `storage_bucket` | `""` | Default bucket or container |
+        | `storage_prefix` | `""` | Default key prefix inside the bucket |
+        | `storage_access_key` | `""` | Object storage access key ID |
+        | `storage_secret_key` | `""` | Object storage secret key |
+        | `storage_tool` | `""` | Storage CLI: `aws`, `mc`, `rclone`, `gsutil`, `azcopy` (`""` = auto) |
+        | `git_repo_url` | `""` | Git repository URL for versioning |
+        | `git_remote_name` | `"origin"` | Git remote name |
+        | `git_branch` | `""` | Git branch for commit/push |
+        | `git_username` | `""` | Git HTTPS username |
+        | `git_token` | `""` | Git HTTPS token or password |
+        | `git_author_name` | `""` | Git commit author name |
+        | `git_author_email` | `""` | Git commit author email |
+        | `git_ssh_key_file` | `""` | Private SSH key path for Git |
+        | `git_auto_commit` | `false` | Commit and push after upload/save |
 
         ## Validation rules
 
@@ -3458,7 +3478,7 @@ RAW_PAGES += [
             ]),
             ("$ ", [
                 "$ crdforge refresh",
-                "wrote 369 files to schemas",
+                "wrote 381 files to schemas",
             ]),
         ]),
         config_widget("refresh_dir"),
@@ -3932,7 +3952,7 @@ RAW_PAGES += [
         | `test_clitools.py` | cilium, vault, cnpg, argo, longhornctl, velero, ctr, crictl, etcdctl, and helm specs, commands, warnings, custom flows |
         | `test_features.py` | contexts, dashboard, logs, apply/diff, import, secrets, node config export, undo/copy/paste, config keys |
         | `test_extended.py` | library, resource actions, events, port-forward, dry-run, schema check, Secret view, backups, history, diagrams, crictl |
-        | `test_schema.py` | Registry (369 kinds / 33 sections), archive, Kubeadm, Node Configurations and new ecosystem schemas |
+        | `test_schema.py` | Registry (381 kinds / 34 sections), archive, Kubeadm, Node Configurations and new ecosystem schemas |
         | `test_app.py` | Root CRDs/CLI navigation, Kubeadm, Browser, Generate, Helm, autocomplete |
         | `test_docdata.py` | Docs pages, Markdown, search |
         | `test_web.py` | Web endpoint functions |
@@ -5276,9 +5296,10 @@ RAW_PAGES += [
         Press `S` on the root menu, or open **System → Services**. The screen
         shows which local tools and settings are ready for each service:
 
-        - **Git hosting** — `git` and `argocd_repo_url`
+        - **Git hosting** — `git`, `git_repo_url` or `argocd_repo_url`, and
+          Git token/SSH key settings
         - **Object storage** — `aws`, `mc`, `rclone`, `gsutil`, or `azcopy` and
-          `CRDFORGE_STORAGE_DEST` or `S3_BUCKET`
+          `storage_bucket`/`storage_prefix` or `CRDFORGE_STORAGE_DEST`
         - **Secret managers** — `vault`, `aws`, `az`, or `op`
         - **Container registry** — `skopeo`, `crane`, or `docker`
 
@@ -5290,6 +5311,9 @@ RAW_PAGES += [
           values are masked when `redact_on_export` is true.
         - `u` upload a file to object storage with `aws s3 cp`, `mc cp`,
           `rclone copyto`, `gsutil cp`, or `azcopy copy`
+        - `o` upload a folder recursively; `t` archive the folder as tar.gz
+          and upload the archive
+        - `v` commit and push the folder with Git
         - `i` import a Secret from Vault, AWS Secrets Manager, Azure Key Vault,
           or 1Password and save a Kubernetes Secret manifest in `save_dir`
         - `c` check an image tag with `skopeo inspect`, `crane digest`, or
@@ -5343,9 +5367,167 @@ RAW_PAGES += [
         `azcopy`, `vault`/`aws`/`az`/`op`, `skopeo`/`crane`/`docker`) and print
         the command result. Missing tools return a clear error.
 
-        For uploads, `--dest` or `CRDFORGE_STORAGE_DEST` is required. For Git
-        export, set `argocd_repo_url`, `argocd_project`, and `argocd_path` in
-        `config.toml`.
+        For uploads, `--dest`, `storage_bucket`, or `CRDFORGE_STORAGE_DEST` is
+        required. For Git export, set `argocd_repo_url`, `argocd_project`, and
+        `argocd_path` in `config.toml`.
+        """,
+        None,
+        None,
+    ),
+    (
+        "feature-roles", "TUI screens", "Roles and access",
+        "Choose a role at startup; each role limits screens, CRD sections, and CLI tools.",
+        """
+        When crdforge starts without a preset role, it shows a role picker:
+
+        | Role | Access |
+        | --- | --- |
+        | **All** | Every screen, CRD section, and CLI tool |
+        | **Cluster Admin** | Every screen, CRD section, and CLI tool |
+        | **SRE** | All screens except RBAC, plugins, and profiles; all sections and tools |
+        | **DevOps** | Manifest, tools, and system screens; platform sections; platform tools |
+        | **Developer** | Manifest and tools screens; app sections; kubectl, helm, kind, jq, yq |
+
+        Press `↑`/`↓`, a number `1`-`5`, or `Enter` to choose. Press `R` on the
+        root menu to change role later. Search results, CRD ecosystems, and
+        CLI builders are filtered by the selected role.
+
+        Set a preset role in `config.toml` with `role = "developer"`, or pass
+        `crdforge --role developer`. Set it from the shell with
+        `crdforge role developer`; use `crdforge role` to show the current
+        preset. The role picker is skipped when a preset exists.
+        """,
+        None,
+        None,
+    ),
+    (
+        "feature-storage-git", "TUI screens", "Storage and Git saves",
+        "Upload charts and manifests as folders or tar.gz, and version them with Git.",
+        """
+        Object storage and Git work for both Helm charts and single manifests.
+
+        | Screen | Key | Action |
+        | --- | --- | --- |
+        | Helm chart builder | `U` | Write chart and upload its folder recursively |
+        | Helm chart builder | `T` | Write chart and upload it as tar.gz |
+        | Helm chart builder | `G` | Write chart and commit/push its folder with Git |
+        | CRD editor / Generate | `T` | Save manifest and upload it to object storage |
+        | CRD editor / Generate | `G` | Save manifest and commit/push it with Git |
+        | Manifest library | `T` / `G` | Upload / Git commit the selected manifest |
+        | Services screen | `o` / `t` / `v` | Upload folder / upload folder tar.gz / Git push |
+
+        Configure object storage with `storage_endpoint`, `storage_region`,
+        `storage_bucket`, `storage_prefix`, `storage_access_key`,
+        `storage_secret_key`, and `storage_tool`. Configure Git with
+        `git_repo_url`, `git_remote_name`, `git_branch`, `git_username`,
+        `git_token`, `git_author_name`, `git_author_email`,
+        `git_ssh_key_file`, and `git_auto_commit`.
+
+        From the shell:
+
+        ```sh
+        crdforge services upload ./helm-chart --dest s3://bucket/charts/
+        crdforge services upload ./helm-chart --tar --dest s3://bucket/charts/
+        crdforge services upload ./db.yaml --dest s3://bucket/manifests/
+        crdforge services git-push ./manifests --message "update"
+        ```
+
+        With `git_auto_commit = true`, a successful upload also commits and
+        pushes the source folder.
+        """,
+        None,
+        None,
+    ),
+    (
+        "guide-web-users", "Containers and deployment", "Login, users, and per-user config",
+        "SQLite users, SHA-512 passwords, private homes, web login, and container config editor.",
+        """
+        The web pages can require login (`auth_required = true`, or
+        `CRDFORGE_AUTH_REQUIRED=1` in the container). The SQLite database has
+        `users` (username, password hash, role, address, home), `user_configs`
+        (each user's TOML config), and `sessions`.
+
+        Passwords use SHA-512. Every new user gets a private `0700` home folder
+        under `users_home` on the persistent volume. The user's address and
+        home path are stored in the database.
+
+        User commands work without login (CLI and `docker exec`/`kubectl exec`):
+
+        ```sh
+        /crdforge user add alice --password secret --role devops --address alice@example.com
+        /crdforge user list
+        /crdforge user show alice
+        /crdforge user set-role alice sre
+        /crdforge user set-address alice ops@example.com
+        /crdforge user passwd alice --password newsecret
+        /crdforge user config alice
+        /crdforge user config alice --set storage_bucket=my-bucket
+        /crdforge user config alice --edit
+        /crdforge user home alice
+        /crdforge user delete alice
+        ```
+
+        Web routes:
+
+        - `/login` — login page; `/api/login` and `/api/logout`
+        - `/config` — config editor. Logged-in users load and save their own
+          TOML config in SQLite (`/api/user/config`)
+        - `/admin` — user management: add, delete, change role/address,
+          reset password, and view homes (`/api/users`)
+
+        Web sections and kinds are filtered by the user's role. Set a preset
+        role for `All`, `Cluster Admin`, `SRE`, `DevOps`, or `Developer` with
+        `crdforge role ROLE` or `crdforge --role ROLE`.
+        """,
+        None,
+        None,
+    ),
+    (
+        "guide-deploy-chart", "Containers and deployment", "Deployment Helm chart",
+        "Deploy crdforge with Deployment, Service, PVC, ConfigMap, Secret, Ingress, Gateway API, and detailed values.",
+        """
+        The repository includes a production-ready chart at `charts/crdforge`.
+        It installs:
+
+        - `Deployment` running the crdforge container (ttyd TUI + web UI)
+        - `Service` with web port `8999` and TUI port `7681`
+        - `PersistentVolumeClaim` at `/work` for SQLite, user homes, manifests
+        - `ConfigMap` with the generated `config.toml`
+        - `Secret` for storage access keys and Git credentials
+        - `ServiceAccount`
+        - `Ingress` for web and TUI hosts (websocket timeouts included)
+        - Gateway API `Gateway` and `HTTPRoute` resources (web and TUI hosts)
+
+        Install with sample values:
+
+        ```sh
+        helm install crdforge charts/crdforge \
+          --set ingress.enabled=true \
+          --set ingress.web.host=crdforge.example.com \
+          --set ingress.tui.host=tty.example.com
+        ```
+
+        Or enable Gateway API:
+
+        ```sh
+        helm install crdforge charts/crdforge \
+          --set gateway.enabled=true \
+          --set gateway.className=nginx \
+          --set gateway.web.hostname=crdforge.example.com \
+          --set gateway.tui.hostname=tty.example.com
+        ```
+
+        `values.yaml` controls image, ports, auth, persistence, ConfigMap
+        settings, secrets, resources, probes, security contexts, ingress, and
+        gateway. The pod runs as uid/gid `1000` with `fsGroup: 1000`. Set
+        `storageAccessKey`, `storageSecretKey`, `gitToken`, `gitSshKey`, and
+        other secret values under `secrets`, or use `secrets.existingSecret`.
+
+        After install, create the first login user:
+
+        ```sh
+        kubectl exec -it deploy/crdforge -- /crdforge user add admin --password 'CHANGE-ME' --role all
+        ```
         """,
         None,
         None,

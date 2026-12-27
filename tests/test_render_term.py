@@ -59,8 +59,8 @@ class RenderTests(BaseCase):
         self.assertIn("F1 all keys", out)
         a.on_key(ENTER)
         out = self.draw(a)
-        self.assertIn("369 kinds", out)
-        self.assertIn("33 ecosystems", out)
+        self.assertIn("381 kinds", out)
+        self.assertIn("34 ecosystems", out)
         self.assertIn("Saved manifest library", out)
 
     def test_menu_search_and_sections_render(self):

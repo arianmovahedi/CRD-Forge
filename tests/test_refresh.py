@@ -81,6 +81,8 @@ class RefreshTests(BaseCase):
             "keycloak.org_", "bitnami.com_", "pxc.percona.com_",
             "psmdb.percona.com_", "pgv2.percona.com_",
             "databases.spotahome.com_", "clickhouse.altinity.com_",
+            "clickhouse-keeper.altinity.com_", "clickhouse.com_",
+            "redis.redis.opstreelabs.in_",
         )
         missing = [
             entry.file for entry in schema.BUNDLED

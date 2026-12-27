@@ -11,6 +11,7 @@ from .keys import (BACKSPACE, CTRL_C, CTRL_S, CTRL_SPACE, DELETE, DOWN, END, ENT
 
 SCREEN_TITLES = {
     "menu": "Menu",
+    "role": "Choose role",
     "browser": "CRD editor",
     "generate": "Generate",
     "done": "Result",
@@ -67,7 +68,15 @@ def _common(question=True):
 def bindings(screen, helm_mode=False, secret=False, question=True):
     """Return ``[(group, [(key, display, description), ...]), ...]``."""
     groups = _common(question)
-    if screen == "menu":
+    if screen == "role":
+        groups.append(("Choose role", [
+            (UP, "↑", "select previous role"),
+            (DOWN, "↓", "select next role"),
+            (ENTER, "Enter", "use the selected role"),
+            ("1", "1-5", "quick pick a role by number"),
+            ("q", "q", "quit"),
+        ]))
+    elif screen == "menu":
         groups.append(("Navigate", [
             (UP, "↑", "select previous entry"),
             (DOWN, "↓", "select next entry"),
@@ -100,6 +109,7 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("g", "g", "folder drift view"),
             ("P", "P", "port-forward manager"),
             ("S", "S", "services: Git, object storage, secrets, registry"),
+            ("R", "R", "change role"),
             ("f", "f", "toggle full/centered layout"),
             ("q", "q", "quit"),
         ]))
@@ -124,6 +134,8 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("y", "y", "copy the selected value"),
             ("Y", "Y", "copy the manifest in other formats (or with secrets masked)"),
             ("E", "E / e", "save and edit the current manifest in the external editor"),
+            ("T", "T", "save and upload the manifest to object storage"),
+            ("G", "G", "save and commit/push the manifest with Git"),
             ("p", "p", "paste the copied value"),
             ("i", "i", "import a live object from the cluster"),
             ("c", "c", "toggle documentation comments"),
@@ -169,6 +181,8 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("M", "M", "deployment diagram"),
             ("Y", "Y", "copy the manifest in other formats (or with secrets masked)"),
             ("E", "E", "save and edit the file in the external editor"),
+            ("T", "T", "save and upload the manifest to object storage"),
+            ("G", "G", "save and commit/push the manifest with Git"),
             (ESC, "Esc", "back to the editor"),
         ]))
         groups.append(("File path", [
@@ -209,6 +223,9 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("A", "A", "apply the chart (server dry-run first)"),
             ("V", "V", "live values diff and revision history"),
             ("L", "L", "rendered manifest list"),
+            ("U", "U", "write chart and upload its folder to object storage"),
+            ("T", "T", "write chart and upload it as a tar.gz archive"),
+            ("G", "G", "write chart and commit/push the folder with Git"),
             ("M", "M", "deployment diagram"),
             ("f", "f", "toggle full/centered layout"),
             ("q", "q", "menu"),
@@ -652,6 +669,9 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             (DOWN, "↓", "select next service"),
             ("g", "g", "write a GitOps bundle (manifests, kustomization, Argo CD Application)"),
             ("u", "u", "upload a file to object storage"),
+            ("o", "o", "upload a folder recursively to object storage"),
+            ("t", "t", "upload a folder as a tar.gz archive"),
+            ("v", "v", "commit and push the folder with Git"),
             ("i", "i", "import a Secret from a secret manager"),
             ("c", "c", "check an image in its registry"),
             ("r", "r", "refresh service status"),

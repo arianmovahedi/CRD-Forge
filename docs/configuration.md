@@ -63,6 +63,26 @@ and defaults, opens it, then loads it again and reports TOML errors.
 | `argocd_repo_url` | string | `""` | Default Git repository URL for Argo CD export and copy format. |
 | `argocd_project` | string | `"default"` | Default Argo CD project for exported Applications. |
 | `argocd_path` | string | `"."` | Default path inside the Git repository for Argo CD export. |
+| `role` | string | `""` | Preset role: all, cluster_admin, sre, devops, or developer ('' = ask at startup). |
+| `users_db` | string | `""` | SQLite user database path ('' = users.db next to config.toml). |
+| `users_home` | string | `""` | Base folder for private per-user homes ('' = users folder next to config.toml). |
+| `auth_required` | bool | `false` | Require web login for the editor and config pages. |
+| `storage_endpoint` | string | `""` | S3-compatible object storage endpoint URL. |
+| `storage_region` | string | `""` | Object storage region (for example us-east-1). |
+| `storage_bucket` | string | `""` | Default object storage bucket or container. |
+| `storage_prefix` | string | `""` | Default key prefix/folder inside the bucket. |
+| `storage_access_key` | string | `""` | Object storage access key ID. |
+| `storage_secret_key` | string | `""` | Object storage secret access key (kept in config.toml). |
+| `storage_tool` | string | `""` | Storage CLI to use: aws, mc, rclone, gsutil, or azcopy ('' = auto). |
+| `git_repo_url` | string | `""` | Git repository URL used for manifest and chart versioning. |
+| `git_remote_name` | string | `"origin"` | Git remote name for push (default origin). |
+| `git_branch` | string | `""` | Git branch for commit/push ('' = current branch). |
+| `git_username` | string | `""` | Git username or token user for HTTPS authentication. |
+| `git_token` | string | `""` | Git password or access token (kept in config.toml). |
+| `git_author_name` | string | `""` | Git author name for automatic commits. |
+| `git_author_email` | string | `""` | Git author email for automatic commits. |
+| `git_ssh_key_file` | string | `""` | Private SSH key path for Git remotes. |
+| `git_auto_commit` | bool | `false` | Automatically commit and push after storage/upload saves. |
 
 ## Default file
 
@@ -191,6 +211,38 @@ argocd_project = "default"
 
 # default path inside the Git repository for Argo CD export
 argocd_path = "."
+
+# preset role ('' = ask at startup)
+role = ""
+
+# SQLite user database path ('' = users.db beside config.toml)
+users_db = ""
+
+# base folder for private per-user homes
+users_home = ""
+
+# require web login for editor and config pages
+auth_required = false
+
+# S3-compatible object storage settings
+storage_endpoint = ""
+storage_region = ""
+storage_bucket = ""
+storage_prefix = ""
+storage_access_key = ""
+storage_secret_key = ""
+storage_tool = ""
+
+# Git versioning settings
+git_repo_url = ""
+git_remote_name = "origin"
+git_branch = ""
+git_username = ""
+git_token = ""
+git_author_name = ""
+git_author_email = ""
+git_ssh_key_file = ""
+git_auto_commit = false
 ```
 
 ## Behavior notes
@@ -255,4 +307,17 @@ argocd_path = "."
   for one run. In Docker, `CRDFORGE_WEB_PORT` sets the docs port.
 - The docs web server binds to `127.0.0.1` unless `--host` says otherwise.
   Use `--host 0.0.0.0` in a container so the published port can reach it.
+
+## Database, team, policy, registry, and admin panel keys
+
+New keys in `config.toml`:
+
+- `database_url`: PostgreSQL URL (`postgresql://user:pass@host:5432/db`) or empty for SQLite. Also read from `CRDFORGE_DATABASE_URL`.
+- `workspaces_home`: base folder for group workspace folders.
+- `policy_file`, `policy_required_labels`, `policy_allowed_registries`, `policy_require_limits`, `policy_deny_latest`, `policy_require_non_root`: policy check settings.
+- `require_approval`: block apply until an approved request matches the manifest.
+- `helm_registry`, `helm_registry_username`, `helm_registry_password`: Helm OCI chart registry settings.
+- `jira_url`, `jira_email`, `jira_token`, `jira_project`, `jira_issue_type`: Jira export settings.
+- `confluence_url`, `confluence_email`, `confluence_token`, `confluence_space`, `confluence_parent_id`: Confluence export settings.
+- `admin_host`, `admin_port`, `admin_token_file`: admin panel bind address, port (default 8090), and root token file.
 

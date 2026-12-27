@@ -11,13 +11,15 @@ from . import doc as docmod
 
 @click.group(invoke_without_command=True)
 @click.version_option("0.1.0", prog_name="crdforge", message="%(prog)s %(version)s")
+@click.option("--role", "role_opt", default=None,
+              help="Preset role for this run: all, cluster_admin, sre, devops, developer")
 @click.pass_context
-def cli(ctx):
+def cli(ctx, role_opt):
     """Interactive TUI that builds Kubernetes custom-resource manifests
     from CRD schemas."""
     config_mod.load_safe()
     if ctx.invoked_subcommand is None:
-        tui.run()
+        tui.run(role=role_opt)
 
 
 @cli.command()
@@ -286,28 +288,50 @@ def services_git_export(directory, out, name):
 @services.command("git-push")
 @click.argument("directory", required=False, default=".", type=click.Path(path_type=str))
 @click.option("--message", default=None, help="Commit message")
-@click.option("--remote", default="origin", show_default=True, help="Git remote")
-@click.option("--branch", default=None, help="Branch to push")
-def services_git_push(directory, message, remote, branch):
-    """Commit and push a Git repository folder."""
+@click.option("--remote", default=None, help="Git remote (default: git_remote_name)")
+@click.option("--branch", default=None, help="Branch to push (default: git_branch)")
+@click.option("--no-push", is_flag=True, default=False,
+              help="Commit only; do not push")
+def services_git_push(directory, message, remote, branch, no_push):
+    """Commit and push a folder with configured Git credentials."""
     from . import services as servicesmod
-    res = servicesmod.git_push(directory, message=message, remote=remote, branch=branch)
+    cfg = config_mod.load_safe()
+    if no_push:
+        res = servicesmod.git_version_path(directory, message=message,
+                                           config=cfg, push=False)
+    else:
+        res = servicesmod.git_push(directory, message=message, remote=remote,
+                                   branch=branch, config=cfg)
     if not res.get("ok"):
         raise click.ClickException(res.get("error") or "git push failed")
     click.echo(res.get("output") or "pushed")
 
 
 @services.command("upload")
-@click.argument("file", type=click.Path(path_type=str))
+@click.argument("path", type=click.Path(path_type=str))
 @click.option("--dest", default=None, help="Destination URL or bucket path")
 @click.option("--tool", default=None, help="Storage CLI to use: aws, mc, rclone, gsutil, azcopy")
-def services_upload(file, dest, tool):
-    """Upload one file to object storage with an installed CLI."""
+@click.option("--tar", is_flag=True, default=False,
+              help="Archive a folder as tar.gz before upload")
+@click.option("--archive-out", default=None, type=click.Path(path_type=str),
+              help="Keep the tar.gz archive at this path")
+@click.option("--git", "git_commit", is_flag=True, default=False,
+              help="Also commit and push the folder after upload")
+def services_upload(path, dest, tool, tar, archive_out, git_commit):
+    """Upload a file or folder to object storage (folder or tar.gz)."""
     from . import services as servicesmod
-    res = servicesmod.upload_file(file, dest=dest, tool=tool)
+    cfg = config_mod.load_safe()
+    res = servicesmod.upload_path(path, dest=dest, tar=tar, tool=tool,
+                                  config=cfg, archive_path=archive_out)
     if not res.get("ok"):
         raise click.ClickException(res.get("error") or "upload failed")
+    if git_commit:
+        gres = servicesmod.git_version_path(path, config=cfg)
+        if not gres.get("ok"):
+            raise click.ClickException(gres.get("error") or "git commit failed")
     click.echo(res.get("output") or res.get("command") or "uploaded")
+    if res.get("archive"):
+        click.echo(f"archive: {res['archive']}")
 
 
 @services.command("import-secret")
@@ -350,6 +374,872 @@ def services_check_image(image, tool):
     click.echo(f"OK {image}")
     if res.get("digest"):
         click.echo(f"digest: {res['digest']}")
+
+
+@cli.command("role")
+@click.argument("role", required=False)
+def role_cmd(role):
+    """Show or set the preset role for the CLI and TUI."""
+    from . import auth, roles
+    cfg = config_mod.load_safe()
+    if role is None:
+        current = str(cfg.get("role") or "").strip()
+        click.echo("preset role: " + (current or "(ask at startup)"))
+        click.echo("roles: " + ", ".join(roles.ROLE_ORDER))
+        return
+    if role.lower() in ("", "ask", "none", "off"):
+        config_mod.set_values({"role": ""})
+        click.echo("preset role cleared; startup will ask")
+        return
+    try:
+        key = auth.normalize_role(role)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    config_mod.set_values({"role": key})
+    click.echo(f"preset role set to {key}")
+
+
+@cli.group()
+def user():
+    """Manage web login users, roles, homes, and per-user configs."""
+    pass
+
+
+@user.command("add")
+@click.argument("username")
+@click.option("--password", default=None, help="Password (prompted when omitted)")
+@click.option("--role", default="developer", show_default=True,
+              help="Role: all, cluster_admin, sre, devops, developer")
+@click.option("--address", "--email", "address", default="",
+              help="User address (email or note)")
+@click.option("--group", "groups_opt", multiple=True,
+              help="Add the user to this team group (repeatable)")
+@click.option("--update", is_flag=True, default=False,
+              help="Update an existing user")
+def user_add(username, password, role, address, groups_opt, update):
+    """Add a user and create their private home folder."""
+    from . import auth, workspaces
+    if password is None:
+        password = click.prompt("Password", hide_input=True, confirmation_prompt=True)
+    try:
+        row = auth.add_user(username, password, role=role, address=address,
+                            update=update)
+        for group in groups_opt:
+            workspaces.add_member(group, username)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"user {row['username']} added · role {row['role']} · home {row['home']}")
+
+
+@user.command("list")
+def user_list():
+    """List login users."""
+    from . import auth
+    rows = auth.list_users()
+    if not rows:
+        click.echo("no users")
+        return
+    for row in rows:
+        click.echo(f"{row['username']:<20} {row['role']:<14} "
+                   f"{row['address']:<24} {row['home']}")
+
+
+@user.command("show")
+@click.argument("username")
+def user_show(username):
+    """Show one user."""
+    from . import auth
+    row = auth.get_user(username)
+    if row is None:
+        raise click.ClickException(f"user not found: {username}")
+    for key in ("username", "role", "address", "home", "created_at", "updated_at"):
+        click.echo(f"{key}: {row.get(key, '')}")
+
+
+@user.command("delete")
+@click.argument("username")
+def user_delete(username):
+    """Delete a user and their config row."""
+    from . import auth
+    if not auth.remove_user(username):
+        raise click.ClickException(f"user not found: {username}")
+    click.echo(f"deleted user {username}")
+
+
+@user.command("passwd")
+@click.argument("username")
+@click.option("--password", default=None, help="New password")
+def user_passwd(username, password):
+    """Change a user password (stored as SHA-512)."""
+    from . import auth
+    if password is None:
+        password = click.prompt("New password", hide_input=True, confirmation_prompt=True)
+    try:
+        ok = auth.set_password(username, password)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    if not ok:
+        raise click.ClickException(f"user not found: {username}")
+    click.echo(f"password updated for {username}")
+
+
+@user.command("set-role")
+@click.argument("username")
+@click.argument("role")
+def user_set_role(username, role):
+    """Change a user role."""
+    from . import auth
+    try:
+        ok = auth.set_role(username, role)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    if not ok:
+        raise click.ClickException(f"user not found: {username}")
+    click.echo(f"role updated for {username}")
+
+
+@user.command("set-address")
+@click.argument("username")
+@click.argument("address")
+def user_set_address(username, address):
+    """Change a user address."""
+    from . import auth
+    if not auth.set_address(username, address):
+        raise click.ClickException(f"user not found: {username}")
+    click.echo(f"address updated for {username}")
+
+
+@user.command("home")
+@click.argument("username")
+def user_home_cmd(username):
+    """Show (and create) the private home folder for a user."""
+    from . import auth
+    try:
+        home = auth.ensure_user_home(username)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(home)
+
+
+@user.command("config")
+@click.argument("username")
+@click.option("--file", "file_path", default=None, type=click.Path(path_type=str),
+              help="Load config TOML from this file")
+@click.option("--set", "settings", multiple=True,
+              help="Set KEY=VALUE in this user's config (repeatable)")
+@click.option("--edit", is_flag=True, default=False,
+              help="Open the user's config in the external editor")
+@click.option("--out", default=None, type=click.Path(path_type=str),
+              help="Write the user's config TOML to this file")
+def user_config_cmd(username, file_path, settings, edit, out):
+    """Show or edit one user's persisted config."""
+    from . import auth
+    import os
+    import tempfile
+    row = auth.get_user(username)
+    if row is None:
+        raise click.ClickException(f"user not found: {username}")
+    changed = False
+    cfg = auth.load_user_config(username)
+    if file_path:
+        with open(file_path, encoding="utf-8") as fh:
+            text = fh.read()
+        try:
+            cfg = auth.save_user_config(username, text)
+        except ValueError as exc:
+            raise click.ClickException(str(exc))
+        changed = True
+    if settings:
+        for item in settings:
+            if "=" not in item:
+                raise click.ClickException("use KEY=VALUE for --set")
+            key, val = item.split("=", 1)
+            key = key.strip()
+            val = val.strip()
+            if val.lower() in ("true", "false"):
+                parsed = val.lower() == "true"
+            else:
+                try:
+                    parsed = int(val)
+                except ValueError:
+                    parsed = val.strip('"').strip("'")
+            cfg[key] = parsed
+        cfg = auth.save_user_config(username, cfg)
+        changed = True
+    if edit:
+        text = auth.user_config_text(username) or config_mod.dump(cfg)
+        fd, tmp = tempfile.mkstemp(prefix="crdforge-user-config-", suffix=".toml")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            import subprocess
+            cmd = config_mod.editor_command() + [tmp]
+            subprocess.call(cmd)
+            with open(tmp, encoding="utf-8") as fh:
+                new_text = fh.read()
+        finally:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        try:
+            cfg = auth.save_user_config(username, new_text)
+        except ValueError as exc:
+            raise click.ClickException(str(exc))
+        changed = True
+    if out:
+        text = auth.user_config_text(username) or config_mod.dump(cfg)
+        with open(out, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        click.echo(f"wrote {out}")
+        return
+    if changed:
+        click.echo(f"saved config for {username}")
+    click.echo(auth.user_config_text(username) or config_mod.dump(cfg))
+
+
+
+# ---- team workspaces and groups -------------------------------------------
+
+@cli.group()
+def group():
+    """Manage team workspaces, groups, members, and group sections."""
+    pass
+
+
+@group.command("add")
+@click.argument("name")
+@click.option("--description", default="", help="Group description")
+@click.option("--sections", default="", help="Comma-separated CRD sections ('' or * = all)")
+@click.option("--tools", default="", help="Comma-separated CLI tools ('' or * = all)")
+@click.option("--workspace", default="", help="Workspace folder (default under workspaces_home)")
+@click.option("--update", is_flag=True, default=False, help="Update an existing group")
+def group_add(name, description, sections, tools, workspace, update):
+    """Create a team group and its workspace folder."""
+    from . import workspaces
+    try:
+        info = workspaces.add_group(name, description=description, sections=sections,
+                                    tools=tools, workspace=workspace, update=update)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"group {info['name']} · workspace {info['workspace']}")
+
+
+@group.command("list")
+def group_list():
+    """List groups with member counts."""
+    from . import workspaces
+    rows = workspaces.list_groups()
+    if not rows:
+        click.echo("no groups")
+        return
+    for row in rows:
+        click.echo(f"{row['name']:<20} members={len(row['members']):<4} "
+                   f"sections={','.join(row['sections']) or '*'} "
+                   f"workspace={row['workspace']}")
+
+
+@group.command("show")
+@click.argument("name")
+def group_show(name):
+    """Show one group."""
+    from . import workspaces
+    info = workspaces.get_group(name)
+    if info is None:
+        raise click.ClickException(f"group not found: {name}")
+    for key in ("name", "description", "sections", "tools", "workspace"):
+        value = info.get(key)
+        if isinstance(value, list):
+            value = ",".join(value)
+        click.echo(f"{key}: {value}")
+    click.echo("members: " + (", ".join(info.get("members") or []) or "none"))
+
+
+@group.command("delete")
+@click.argument("name")
+@click.option("--files", is_flag=True, default=False, help="Also delete workspace files")
+def group_delete(name, files):
+    """Delete a group and its memberships."""
+    from . import workspaces
+    if not workspaces.delete_group(name, delete_files=files):
+        raise click.ClickException(f"group not found: {name}")
+    click.echo(f"deleted group {name}")
+
+
+@group.command("add-user")
+@click.argument("group_name")
+@click.argument("username")
+def group_add_user(group_name, username):
+    """Add a user to a group."""
+    from . import workspaces
+    try:
+        workspaces.add_member(group_name, username)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"user {username} added to group {group_name}")
+
+
+@group.command("remove-user")
+@click.argument("group_name")
+@click.argument("username")
+def group_remove_user(group_name, username):
+    """Remove a user from a group."""
+    from . import workspaces
+    if not workspaces.remove_member(group_name, username):
+        raise click.ClickException("membership not found")
+    click.echo(f"user {username} removed from group {group_name}")
+
+
+@group.command("members")
+@click.argument("name")
+def group_members(name):
+    """List group members."""
+    from . import workspaces
+    info = workspaces.get_group(name)
+    if info is None:
+        raise click.ClickException(f"group not found: {name}")
+    for username in info.get("members") or []:
+        click.echo(username)
+
+
+@group.command("files")
+@click.argument("name")
+def group_files(name):
+    """List files in a group workspace."""
+    from . import workspaces
+    for item in workspaces.list_group_files(name):
+        click.echo(f"{item['name']}  {item['size']} bytes  {item['path']}")
+
+
+@group.command("save")
+@click.argument("group_name")
+@click.argument("filename")
+@click.option("--file", "source", default=None, type=click.Path(path_type=str),
+              help="Read content from this file (default: stdin)")
+def group_save(group_name, filename, source):
+    """Save a file into a group workspace."""
+    from . import workspaces
+    import sys
+    if source:
+        with open(source, encoding="utf-8") as fh:
+            content = fh.read()
+    else:
+        content = sys.stdin.read()
+    try:
+        path = workspaces.save_group_file(group_name, filename, content)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"saved {path}")
+
+
+# ---- template library -----------------------------------------------------
+
+@cli.group()
+def template():
+    """Manage reusable manifest templates."""
+    pass
+
+
+@template.command("save")
+@click.argument("name")
+@click.option("--file", "source", default=None, type=click.Path(path_type=str),
+              help="Template file (default: stdin)")
+@click.option("--description", default="", help="Template description")
+@click.option("--group", "group_name", default="", help="Owner group ('' = shared)")
+@click.option("--update", is_flag=True, default=False, help="Replace an existing template")
+def template_save(name, source, description, group_name, update):
+    """Save a template from a file or stdin."""
+    from . import templates as templates_mod
+    import sys
+    if source:
+        with open(source, encoding="utf-8") as fh:
+            body = fh.read()
+    else:
+        body = sys.stdin.read()
+    try:
+        tpl = templates_mod.save_template(name, body, description=description,
+                                          group=group_name, update=update)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"saved template {tpl['name']}")
+
+
+@template.command("list")
+@click.option("--group", "group_name", default=None, help="Filter by group")
+def template_list(group_name):
+    """List templates."""
+    from . import templates as templates_mod
+    rows = templates_mod.list_templates(group=group_name)
+    if not rows:
+        click.echo("no templates")
+        return
+    for row in rows:
+        click.echo(f"{row['name']:<24} group={row['group'] or '-':<14} {row['description']}")
+
+
+@template.command("show")
+@click.argument("name")
+def template_show(name):
+    """Print a template body."""
+    from . import templates as templates_mod
+    tpl = templates_mod.get_template(name)
+    if tpl is None:
+        raise click.ClickException(f"template not found: {name}")
+    click.echo(tpl["body"])
+
+
+@template.command("render")
+@click.argument("name")
+@click.option("--var", "variables", multiple=True, help="Variable as KEY=VALUE (repeatable)")
+@click.option("--out", default=None, type=click.Path(path_type=str), help="Write rendered YAML here")
+@click.option("--strict", is_flag=True, default=False, help="Fail on missing variables")
+def template_render(name, variables, out, strict):
+    """Render a template with variables."""
+    from . import templates as templates_mod
+    mapping = {}
+    for item in variables:
+        if "=" not in item:
+            raise click.ClickException("use KEY=VALUE for --var")
+        key, value = item.split("=", 1)
+        mapping[key.strip()] = value.strip()
+    try:
+        text = templates_mod.render_template(name, mapping, strict=strict)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    if out:
+        with open(out, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        click.echo(f"wrote {out}")
+    else:
+        click.echo(text, nl=not text.endswith("\n"))
+
+
+@template.command("delete")
+@click.argument("name")
+def template_delete(name):
+    """Delete a template."""
+    from . import templates as templates_mod
+    if not templates_mod.delete_template(name):
+        raise click.ClickException(f"template not found: {name}")
+    click.echo(f"deleted template {name}")
+
+
+# ---- policy checks --------------------------------------------------------
+
+@cli.command("policy")
+@click.argument("files", nargs=-1, required=True, type=click.Path(path_type=str))
+@click.option("--policy", "policy_file", default=None, type=click.Path(path_type=str),
+              help="JSON policy rules file")
+@click.option("--strict", is_flag=True, default=False, help="Treat warnings as failures")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON output")
+def policy_cmd(files, policy_file, strict, as_json):
+    """Run policy checks against manifests."""
+    from . import policy as policymod
+    import json as jsonmod
+    rules = policymod.load_policy(policy_file)
+    findings = []
+    for path in files:
+        findings.extend(policymod.check_path(path, rules))
+    if as_json:
+        click.echo(jsonmod.dumps(findings, indent=2))
+    elif not findings:
+        click.echo("policy checks passed")
+    else:
+        for f in findings:
+            click.echo(f"{f.get('file', '')}: {f['severity']}: {f['rule']}: "
+                       f"{f['target']}: {f['message']}")
+        click.echo(f"{len(findings)} policy finding(s)")
+    if any(f["severity"] == "error" for f in findings) or (strict and findings):
+        raise SystemExit(1)
+
+
+# ---- approval workflow ----------------------------------------------------
+
+@cli.group()
+def approval():
+    """Submit, review, and approve manifest changes."""
+    pass
+
+
+@approval.command("submit")
+@click.argument("file", type=click.Path(path_type=str))
+@click.option("--message", default="", help="Change summary")
+@click.option("--group", "group_name", default="", help="Team group")
+@click.option("--requester", default="", help="Requester name")
+def approval_submit(file, message, group_name, requester):
+    """Submit a manifest for approval."""
+    from . import approvals
+    try:
+        req = approvals.submit(path=file, message=message, group=group_name,
+                               requester=requester, actor=requester or "cli")
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"{req['id']}  {req['status']}  {req['path']}  {req['message']}")
+
+
+@approval.command("list")
+@click.option("--status", default=None, help="Filter by status")
+@click.option("--requester", default=None, help="Filter by requester")
+@click.option("--group", "group_name", default=None, help="Filter by group")
+def approval_list(status, requester, group_name):
+    """List approval requests."""
+    from . import approvals
+    rows = approvals.list_requests(status=status, requester=requester, group=group_name)
+    if not rows:
+        click.echo("no approval requests")
+        return
+    for row in rows:
+        click.echo(f"{row['id']:<18} {row['status']:<10} {row['requester']:<14} "
+                   f"{row['path']}  {row['message']}")
+
+
+@approval.command("show")
+@click.argument("req_id")
+def approval_show(req_id):
+    """Show one approval request."""
+    from . import approvals
+    req = approvals.get_request(req_id)
+    if req is None:
+        raise click.ClickException(f"approval request not found: {req_id}")
+    for key in ("id", "status", "path", "requester", "group", "message",
+                "reviewer", "review_note", "created_at", "updated_at"):
+        click.echo(f"{key}: {req.get(key, '')}")
+
+
+@approval.command("approve")
+@click.argument("req_id")
+@click.option("--reviewer", default="", help="Reviewer name")
+@click.option("--note", default="", help="Review note")
+def approval_approve(req_id, reviewer, note):
+    """Approve a pending request."""
+    from . import approvals
+    try:
+        req = approvals.decide(req_id, True, reviewer=reviewer, note=note,
+                               actor=reviewer or "cli")
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"{req['id']} {req['status']}")
+
+
+@approval.command("reject")
+@click.argument("req_id")
+@click.option("--reviewer", default="", help="Reviewer name")
+@click.option("--note", default="", help="Rejection note")
+def approval_reject(req_id, reviewer, note):
+    """Reject a pending request."""
+    from . import approvals
+    try:
+        req = approvals.decide(req_id, False, reviewer=reviewer, note=note,
+                               actor=reviewer or "cli")
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"{req['id']} {req['status']}")
+
+
+@approval.command("cancel")
+@click.argument("req_id")
+def approval_cancel(req_id):
+    """Cancel a pending request."""
+    from . import approvals
+    try:
+        req = approvals.cancel(req_id)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"{req['id']} {req['status']}")
+
+
+@approval.command("note")
+@click.argument("req_id")
+@click.argument("note")
+@click.option("--actor", default="cli", help="Author")
+def approval_note(req_id, note, actor):
+    """Add a note to an approval request."""
+    from . import approvals
+    try:
+        approvals.add_note(req_id, note, actor=actor)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"note added to {req_id}")
+
+
+# ---- manifest notes -------------------------------------------------------
+
+@cli.group()
+def note():
+    """Add and read comments on saved manifests."""
+    pass
+
+
+@note.command("add")
+@click.argument("path")
+@click.argument("text")
+@click.option("--author", default="cli", help="Note author")
+def note_add(path, text, author):
+    """Add a note to a saved manifest path."""
+    from . import notes
+    try:
+        row = notes.add_note(path, text, author=author)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"{row['id']}  {row['path']}: {row['note']}")
+
+
+@note.command("list")
+@click.argument("path", required=False)
+@click.option("--author", default=None, help="Filter by author")
+def note_list(path, author):
+    """List notes, optionally for one manifest."""
+    from . import notes
+    rows = notes.list_notes(path=path, author=author)
+    if not rows:
+        click.echo("no notes")
+        return
+    for row in rows:
+        click.echo(f"{row['id']}  {row['author']}  {row['path']}: {row['note']}")
+
+
+@note.command("update")
+@click.argument("note_id")
+@click.argument("text")
+def note_update(note_id, text):
+    """Update one note."""
+    from . import notes
+    try:
+        notes.update_note(note_id, text)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"updated {note_id}")
+
+
+@note.command("delete")
+@click.argument("note_id")
+def note_delete(note_id):
+    """Delete one note."""
+    from . import notes
+    if not notes.delete_note(note_id):
+        raise click.ClickException(f"note not found: {note_id}")
+    click.echo(f"deleted {note_id}")
+
+
+# ---- audit log ------------------------------------------------------------
+
+@cli.group()
+def audit():
+    """Read the audit log."""
+    pass
+
+
+@audit.command("list")
+@click.option("--limit", default=100, show_default=True, help="Maximum rows")
+@click.option("--actor", default=None, help="Filter by actor")
+@click.option("--action", default=None, help="Filter by action")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON")
+def audit_list(limit, actor, action, as_json):
+    """List recent audit entries."""
+    from . import audit as auditmod
+    import json as jsonmod
+    rows = auditmod.list_entries(limit=limit, actor=actor, action=action)
+    if as_json:
+        click.echo(jsonmod.dumps(rows, indent=2))
+        return
+    if not rows:
+        click.echo("no audit entries")
+        return
+    for row in rows:
+        click.echo(f"{row['id']}  {row['actor']}  {row['action']}  "
+                   f"{row['target']}  {row['detail']}")
+
+
+# ---- team role presets ----------------------------------------------------
+
+@cli.group("preset")
+def preset_group():
+    """Manage custom team role presets."""
+    pass
+
+
+@preset_group.command("save")
+@click.argument("name")
+@click.option("--label", default="", help="Display label")
+@click.option("--description", default="", help="Preset description")
+@click.option("--sections", default="", help="Comma-separated allowed CRD sections ('' or * = all)")
+@click.option("--tools", default="", help="Comma-separated allowed CLI tools ('' or * = all)")
+@click.option("--groups", "groups_opt", default="", help="Comma-separated menu groups")
+@click.option("--update", is_flag=True, default=False, help="Update an existing preset")
+def preset_save(name, label, description, sections, tools, groups_opt, update):
+    """Create or update a team role preset."""
+    from . import presets
+    try:
+        row = presets.save_preset(name, label=label, description=description,
+                                  sections=sections, tools=tools, groups=groups_opt,
+                                  update=update)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"preset {row['name']} · sections={','.join(row['sections']) or '*'} "
+               f"tools={','.join(row['tools']) or '*'}")
+
+
+@preset_group.command("list")
+def preset_list():
+    """List custom role presets."""
+    from . import presets
+    rows = presets.list_presets()
+    if not rows:
+        click.echo("no custom presets")
+        return
+    for row in rows:
+        click.echo(f"{row['name']:<20} {row['label']:<24} "
+                   f"sections={','.join(row['sections']) or '*'} "
+                   f"tools={','.join(row['tools']) or '*'}")
+
+
+@preset_group.command("show")
+@click.argument("name")
+def preset_show(name):
+    """Show one preset."""
+    from . import presets
+    row = presets.get_preset(name)
+    if row is None:
+        raise click.ClickException(f"preset not found: {name}")
+    for key in ("name", "label", "description", "sections", "tools", "groups"):
+        value = row.get(key)
+        if isinstance(value, list):
+            value = ",".join(value)
+        click.echo(f"{key}: {value}")
+
+
+@preset_group.command("delete")
+@click.argument("name")
+def preset_delete(name):
+    """Delete a preset."""
+    from . import presets
+    if not presets.delete_preset(name):
+        raise click.ClickException(f"preset not found: {name}")
+    click.echo(f"deleted preset {name}")
+
+
+# ---- multi-cluster dashboard ----------------------------------------------
+
+@cli.command("clusters")
+@click.option("--context", "contexts", multiple=True, help="Context to include (repeatable)")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON")
+def clusters_cmd(contexts, as_json):
+    """Show a summary dashboard for all kubeconfig contexts."""
+    from . import multicluster
+    import json as jsonmod
+    data = multicluster.dashboard(list(contexts) or None)
+    if as_json:
+        click.echo(jsonmod.dumps(data, indent=2))
+    else:
+        click.echo(multicluster.format_dashboard(data))
+
+
+# ---- Helm chart registry commands -----------------------------------------
+
+@helm.command("push")
+@click.argument("chart_dir", type=click.Path(path_type=str))
+@click.option("--registry", default=None, help="OCI registry URL (default: helm_registry)")
+def helm_push(chart_dir, registry):
+    """Push a Helm chart folder to an OCI registry."""
+    from . import services
+    res = services.helm_chart_push(chart_dir, registry=registry)
+    if res.get("ok"):
+        click.echo(f"pushed {res.get('ref', '')}")
+    else:
+        raise click.ClickException(res.get("error") or "helm push failed")
+
+
+@helm.command("pull")
+@click.argument("chart_ref")
+@click.option("--registry", default=None, help="OCI registry base URL (default: helm_registry)")
+@click.option("--out", "out_dir", default=None, type=click.Path(path_type=str),
+              help="Destination directory")
+@click.option("--untar", is_flag=True, default=False, help="Untar the chart")
+def helm_pull(chart_ref, registry, out_dir, untar):
+    """Pull a Helm chart from an OCI registry."""
+    from . import services
+    res = services.helm_chart_pull(chart_ref, out_dir=out_dir, untar=untar,
+                                   registry=registry)
+    if res.get("ok"):
+        click.echo(f"pulled {res.get('ref', '')}")
+    else:
+        raise click.ClickException(res.get("error") or "helm pull failed")
+
+
+# ---- Jira and Confluence export -------------------------------------------
+
+@services.command("jira")
+@click.argument("file", type=click.Path(path_type=str))
+@click.option("--project", default=None, help="Jira project key (default: jira_project)")
+@click.option("--summary", default=None, help="Issue summary")
+@click.option("--description", default=None, help="Issue description")
+@click.option("--type", "issue_type", default=None, help="Issue type")
+def services_jira(file, project, summary, description, issue_type):
+    """Create a Jira issue from a saved manifest."""
+    from . import services
+    res = services.jira_export_manifest(file, summary=summary, description=description,
+                                        project=project, issue_type=issue_type)
+    if not res.get("ok"):
+        raise click.ClickException(res.get("error") or "Jira export failed")
+    click.echo(f"Jira issue: {res.get('key', '')}  {res.get('url', '')}")
+
+
+@services.command("confluence")
+@click.argument("file", type=click.Path(path_type=str))
+@click.option("--space", default=None, help="Confluence space key (default: confluence_space)")
+@click.option("--title", default=None, help="Page title")
+@click.option("--body", default=None, help="Page body")
+@click.option("--parent-id", default=None, help="Parent page ID")
+def services_confluence(file, space, title, body, parent_id):
+    """Create a Confluence page from a saved manifest."""
+    from . import services
+    res = services.confluence_export_manifest(file, title=title, body=body,
+                                              space=space, parent_id=parent_id)
+    if not res.get("ok"):
+        raise click.ClickException(res.get("error") or "Confluence export failed")
+    click.echo(f"Confluence page: {res.get('id', '')}  {res.get('url', '')}")
+
+
+# ---- admin panel and root token -------------------------------------------
+
+@cli.group()
+def admin():
+    """Monitor the system and manage the admin panel root token."""
+    pass
+
+
+@admin.command("token")
+@click.option("--rotate", is_flag=True, default=False,
+              help="Generate a new root token and invalidate admin sessions")
+@click.option("--set", "new_token", default=None, help="Set a specific root token")
+def admin_token_cmd(rotate, new_token):
+    """Show or rotate the admin panel root token."""
+    from . import admin_token
+    if rotate or new_token:
+        token = admin_token.rotate_token(new_token)
+        click.echo(token)
+    else:
+        click.echo(admin_token.show_token())
+
+
+@admin.command("panel")
+@click.option("--host", default=None, help="Bind address (default: admin_host)")
+@click.option("--port", type=int, default=None, help="Port (default: admin_port / 8090)")
+@click.option("--no-token", is_flag=True, default=False, help="Do not print the token")
+def admin_panel_cmd(host, port, no_token):
+    """Run the monitoring admin panel on its own port."""
+    from . import admin_panel
+    admin_panel.run(host=host, port=port, print_token=not no_token)
+
+
+@cli.command("admin-panel")
+@click.option("--host", default=None, help="Bind address (default: admin_host)")
+@click.option("--port", type=int, default=None, help="Port (default: admin_port / 8090)")
+@click.option("--no-token", is_flag=True, default=False, help="Do not print the token")
+def admin_panel_alias(host, port, no_token):
+    """Run the monitoring admin panel (alias for 'crdforge admin panel')."""
+    from . import admin_panel
+    admin_panel.run(host=host, port=port, print_token=not no_token)
 
 
 def main():

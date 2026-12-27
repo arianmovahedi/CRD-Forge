@@ -2581,5 +2581,89 @@
     "api_version": "clickhouse.altinity.com/v1",
     "blurb": "ClickHouse cluster managed by the Altinity operator",
     "file": "clickhouse.altinity.com_clickhouseinstallations.yaml"
+  },
+  {
+    "key": "opstree_redis",
+    "label": "Redis",
+    "api_version": "redis.redis.opstreelabs.in/v1beta2",
+    "blurb": "Single Redis instance managed by the Opstree operator",
+    "file": "redis.redis.opstreelabs.in_redis.yaml"
+  },
+  {
+    "key": "opstree_rediscluster",
+    "label": "RedisCluster",
+    "api_version": "redis.redis.opstreelabs.in/v1beta2",
+    "blurb": "Redis Cluster managed by the Opstree operator",
+    "file": "redis.redis.opstreelabs.in_redisclusters.yaml"
+  },
+  {
+    "key": "opstree_redisreplication",
+    "label": "RedisReplication",
+    "api_version": "redis.redis.opstreelabs.in/v1beta2",
+    "blurb": "Redis replication set managed by the Opstree operator",
+    "file": "redis.redis.opstreelabs.in_redisreplications.yaml"
+  },
+  {
+    "key": "opstree_redissentinel",
+    "label": "RedisSentinel",
+    "api_version": "redis.redis.opstreelabs.in/v1beta2",
+    "blurb": "Redis Sentinel managed by the Opstree operator",
+    "file": "redis.redis.opstreelabs.in_redissentinels.yaml"
+  },
+  {
+    "key": "clickhouseinstallationtemplate",
+    "label": "ClickHouseInstallationTemplate",
+    "api_version": "clickhouse.altinity.com/v1",
+    "blurb": "Reusable ClickHouseInstallation template (Altinity operator)",
+    "file": "clickhouse.altinity.com_clickhouseinstallationtemplates.yaml"
+  },
+  {
+    "key": "clickhouseoperatorconfiguration",
+    "label": "ClickHouseOperatorConfiguration",
+    "api_version": "clickhouse.altinity.com/v1",
+    "blurb": "Operator configuration for the Altinity ClickHouse operator",
+    "file": "clickhouse.altinity.com_clickhouseoperatorconfigurations.yaml"
+  },
+  {
+    "key": "clickhousekeeperinstallation",
+    "label": "ClickHouseKeeperInstallation",
+    "api_version": "clickhouse-keeper.altinity.com/v1",
+    "blurb": "ClickHouse Keeper cluster (Altinity operator)",
+    "file": "clickhouse-keeper.altinity.com_clickhousekeeperinstallations.yaml"
+  },
+  {
+    "key": "clickhousebackup",
+    "label": "ClickHouseBackup",
+    "api_version": "clickhouse.altinity.com/v1",
+    "blurb": "ClickHouse backup job (Altinity operator)",
+    "file": "clickhouse.altinity.com_clickhousebackups.yaml"
+  },
+  {
+    "key": "clickhousebackupschedule",
+    "label": "ClickHouseBackupSchedule",
+    "api_version": "clickhouse.altinity.com/v1",
+    "blurb": "Scheduled ClickHouse backups (Altinity operator)",
+    "file": "clickhouse.altinity.com_clickhousebackupschedules.yaml"
+  },
+  {
+    "key": "clickhouserestore",
+    "label": "ClickHouseRestore",
+    "api_version": "clickhouse.altinity.com/v1",
+    "blurb": "ClickHouse restore job (Altinity operator)",
+    "file": "clickhouse.altinity.com_clickhouserestores.yaml"
+  },
+  {
+    "key": "clickhousecluster",
+    "label": "ClickHouseCluster",
+    "api_version": "clickhouse.com/v1alpha1",
+    "blurb": "ClickHouse cluster managed by the ClickHouse operator",
+    "file": "clickhouse.com_clickhouseclusters.yaml"
+  },
+  {
+    "key": "keepercluster",
+    "label": "KeeperCluster",
+    "api_version": "clickhouse.com/v1alpha1",
+    "blurb": "ClickHouse Keeper cluster managed by the ClickHouse operator",
+    "file": "clickhouse.com_keeperclusters.yaml"
   }
 ]

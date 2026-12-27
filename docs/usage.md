@@ -56,7 +56,7 @@ stdout is not a terminal, it prints the selected page as plain text.
 The web page has TUI-style pages, short animated terminal demos, and live
 interactive examples: a mini TUI backed by real schemas and the emitter, a
 config editor, a kubectl command builder, a Helm template playground, and kind
-search over all 369 bundled kinds. The same page is at `http://127.0.0.1:<web_port>/`.
+search over all 381 bundled kinds. The same page is at `http://127.0.0.1:<web_port>/`.
 
 ## Docker
 
@@ -268,6 +268,38 @@ way: `E` is the external editor and `e` is the library editor shortcut.
 prints masked Secret YAML. `crdforge drift [DIR]` prints the folder drift
 list.
 
+
+### Roles, storage saves, and Git
+
+At startup, choose **All**, **Cluster Admin**, **SRE**, **DevOps**, or
+**Developer** with `↑`/`↓`, a number `1`-`5`, or `Enter`. `R` on the root menu
+changes the role. Set a preset with `crdforge role developer`,
+`crdforge --role developer`, or `role = "developer"` in config.
+
+| Screen | Key | Action |
+| --- | --- | --- |
+| Helm chart builder | `U` | Write chart and upload its folder to object storage. |
+| Helm chart builder | `T` | Write chart and upload it as tar.gz. |
+| Helm chart builder | `G` | Write chart and Git commit/push its folder. |
+| CRD editor / Generate | `T` / `G` | Save manifest and upload / Git commit/push. |
+| Manifest library | `T` / `G` | Upload / Git commit the selected manifest. |
+| Services screen | `o` / `t` / `v` | Upload folder / upload folder tar.gz / Git push. |
+
+Container login and user commands work from the shell without access control:
+
+```sh
+docker exec -it crdforge /crdforge user add alice --password secret --role devops --address alice@example.com
+docker exec -it crdforge /crdforge user list
+docker exec -it crdforge /crdforge user set-role alice sre
+docker exec -it crdforge /crdforge user config alice --set storage_bucket=my-bucket
+docker exec -it crdforge /crdforge user config alice --edit
+docker exec -it crdforge /crdforge user passwd alice --password newsecret
+docker exec -it crdforge /crdforge user delete alice
+```
+
+Web: `/login`, `/config` (per-user config editor), `/admin` (user
+management). Each user's config and role persist in SQLite.
+
 ### CLI Tools builders
 
 Open **CLI Tools** on the root menu, then pick a builder: `kubectl`, `cilium`,
@@ -406,3 +438,49 @@ the written chart show them, and your `{{ }}` template edits stay in place.
 In a Helm-directed document, enums and booleans offer `t` to enter template
 mode. In any document, type `{{ ... }}` directly in text fields. In Helm mode
 the browser and preview expand templates live.
+
+## Team, policy, approval, notes, audit, and admin commands
+
+```sh
+crdforge group add payments --sections "Native Kubernetes" --tools "kubectl,helm"
+crdforge group add-user payments alice
+crdforge group list
+crdforge user add alice --password secret --role developer --group payments
+
+crdforge template save cm --file cm.yaml --group payments
+crdforge template list
+crdforge template render cm --var name=demo --var ns=prod
+
+crdforge policy manifest.yaml --policy policy.json --strict
+crdforge approval submit manifest.yaml --message "add app" --group payments --requester alice
+crdforge approval list --status pending
+crdforge approval approve req-... --reviewer bob --note "approved"
+crdforge note add manifest.yaml "check labels" --author alice
+crdforge note list manifest.yaml
+crdforge audit list --limit 50
+
+crdforge preset save ops --label "Ops Team" --sections "Native Kubernetes" --tools "kubectl,helm"
+crdforge preset list
+crdforge user set-role alice ops
+
+crdforge clusters
+crdforge clusters --context dev --context prod --json
+crdforge helm push ./chart --registry oci://registry.example.com/team
+crdforge helm pull oci://registry.example.com/team/chart:1.0.0 --out ./charts --untar
+
+crdforge services jira manifest.yaml --project OPS
+crdforge services confluence manifest.yaml --space OPS --title "App manifest"
+
+crdforge admin token
+crdforge admin token --rotate
+crdforge admin panel --host 0.0.0.0 --port 8090
+```
+
+The admin panel is a second web service in the same container. For a
+single-container test with SQLite:
+
+```sh
+docker run -d --name crdforge -p 7681:7681 -p 8999:8999 -p 8090:8090 \
+  -v crdforge-test-data:/work crdforge
+```
+

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crdforge users</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  body { margin: 0; padding: 24px; background: #0b1219; color: #e6edf3; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+  header h1 { font-size: 18px; margin: 0; flex: 1; }
+  a, button { color: #79c0ff; }
+  button { padding: 5px 10px; border: 0; border-radius: 5px; background: #2f81f7; color: white; cursor: pointer; }
+  button.danger { background: #a33a3a; }
+  input, select { padding: 6px 8px; background: #111a24; color: #e6edf3; border: 1px solid #2a3a4a; border-radius: 5px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #1e2a36; }
+  form.add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #status { color: #9fb0c0; min-height: 18px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>crdforge users</h1>
+  <a href="/">docs</a>
+  <a href="/config">my config</a>
+  <button id="logout">logout</button>
+</header>
+<form class="add" id="add-form">
+  <input id="new-username" placeholder="username" required>
+  <input id="new-password" type="password" placeholder="password" required>
+  <input id="new-address" placeholder="address / email">
+  <select id="new-role">
+    <option value="developer">Developer</option>
+    <option value="devops">DevOps</option>
+    <option value="sre">SRE</option>
+    <option value="cluster_admin">Cluster Admin</option>
+    <option value="all">All</option>
+  </select>
+  <button type="submit">Add user</button>
+</form>
+<div id="status"></div>
+<table id="users"><thead><tr><th>username</th><th>role</th><th>address</th><th>home</th><th>actions</th></tr></thead><tbody></tbody></table>
+<script>
+const roles = ["all", "cluster_admin", "sre", "devops", "developer"];
+const statusEl = document.getElementById("status");
+function setStatus(s) { statusEl.textContent = s; }
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || data.error || res.status);
+  return data;
+}
+async function refresh() {
+  const data = await api("/api/users");
+  const tbody = document.querySelector("#users tbody");
+  tbody.innerHTML = "";
+  for (const u of data.users || []) {
+    const tr = document.createElement("tr");
+    const roleSel = document.createElement("select");
+    for (const r of roles) {
+      const opt = document.createElement("option");
+      opt.value = r; opt.textContent = r; opt.selected = r === u.role;
+      roleSel.appendChild(opt);
+    }
+    roleSel.onchange = async () => {
+      await api("/api/users/" + encodeURIComponent(u.username), {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: roleSel.value }),
+      });
+      setStatus("role updated for " + u.username);
+    };
+    const addr = document.createElement("input");
+    addr.value = u.address || "";
+    addr.onchange = async () => {
+      await api("/api/users/" + encodeURIComponent(u.username), {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: addr.value }),
+      });
+      setStatus("address updated for " + u.username);
+    };
+    const pw = document.createElement("button");
+    pw.textContent = "set password";
+    pw.onclick = async () => {
+      const v = prompt("New password for " + u.username);
+      if (!v) return;
+      await api("/api/users/" + encodeURIComponent(u.username), {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: v }),
+      });
+      setStatus("password updated for " + u.username);
+    };
+    const del = document.createElement("button");
+    del.textContent = "delete"; del.className = "danger";
+    del.onclick = async () => {
+      if (!confirm("Delete user " + u.username + "?")) return;
+      await api("/api/users/" + encodeURIComponent(u.username), { method: "DELETE" });
+      setStatus("deleted " + u.username);
+      refresh();
+    };
+    tr.append(u.username, roleSel, addr, u.home || "", pw, del);
+    tbody.appendChild(tr);
+  }
+}
+document.getElementById("add-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/users", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: document.getElementById("new-username").value,
+        password: document.getElementById("new-password").value,
+        address: document.getElementById("new-address").value,
+        role: document.getElementById("new-role").value,
+      }),
+    });
+    setStatus("user added");
+    e.target.reset();
+    refresh();
+  } catch (err) { setStatus("error: " + err.message); }
+});
+document.getElementById("logout").onclick = async () => {
+  await fetch("/api/logout", { method: "POST" });
+  location.href = "/login";
+};
+refresh().catch(err => setStatus("error: " + err.message));
+</script>
+</body>
+</html>

@@ -41,7 +41,7 @@ One registry entry: `key`, `label`, `api_version`, `blurb`, `file`.
 ## Registry
 
 At import time, `registry.json` is read from the package folder into the
-`BUNDLED` list. The file holds 369 entries across 33 sections.
+`BUNDLED` list. The file holds 381 entries across 34 sections.
 
 Section helpers:
 

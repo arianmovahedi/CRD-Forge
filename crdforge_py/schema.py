@@ -197,7 +197,9 @@ def section(api_version):
         return "Percona Operators"
     if "databases.spotahome.com" in api_version:
         return "Redis Operator"
-    if "clickhouse.altinity.com" in api_version:
+    if "redis.redis.opstreelabs.in" in api_version:
+        return "Opstree Redis Operator"
+    if "clickhouse.altinity.com" in api_version or "clickhouse-keeper.altinity.com" in api_version or "clickhouse.com" in api_version:
         return "ClickHouse Operator"
     if "cert-manager" in api_version:
         return "cert-manager"

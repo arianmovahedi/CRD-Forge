@@ -1,0 +1,57 @@
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "crdforge.fullname" . }}
+  labels:
+    {{- include "crdforge.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- if .Values.ingress.web.host }}
+    - host: {{ .Values.ingress.web.host | quote }}
+      http:
+        paths:
+          - path: {{ .Values.ingress.web.path | default "/" }}
+            pathType: {{ .Values.ingress.web.pathType | default "Prefix" }}
+            backend:
+              service:
+                name: {{ include "crdforge.fullname" . }}
+                port:
+                  name: web
+    {{- end }}
+    {{- if .Values.ingress.tui.host }}
+    - host: {{ .Values.ingress.tui.host | quote }}
+      http:
+        paths:
+          - path: {{ .Values.ingress.tui.path | default "/" }}
+            pathType: {{ .Values.ingress.tui.pathType | default "Prefix" }}
+            backend:
+              service:
+                name: {{ include "crdforge.fullname" . }}
+                port:
+                  name: tui
+    {{- end }}
+    {{- if and .Values.admin.enabled .Values.ingress.admin.enabled .Values.ingress.admin.host }}
+    - host: {{ .Values.ingress.admin.host | quote }}
+      http:
+        paths:
+          - path: {{ .Values.ingress.admin.path | default "/" }}
+            pathType: {{ .Values.ingress.admin.pathType | default "Prefix" }}
+            backend:
+              service:
+                name: {{ include "crdforge.fullname" . }}-admin
+                port:
+                  name: admin
+    {{- end }}
+{{- end }}

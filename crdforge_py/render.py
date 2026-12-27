@@ -11,7 +11,7 @@ import time
 from . import diagram as diagrammod
 from . import emit, schema, secret
 from . import term as curses
-from . import imagepull, keyhelp, quota
+from . import imagepull, keyhelp, quota, roles
 from .app import (HIDDEN, HELP, HOVER, MENU_GROUPS, RENDER, SCREEN_BACKUPS,
                   SCREEN_BROWSER, SCREEN_CLUSTER, SCREEN_CONTEXTS, SCREEN_DIAGRAM,
                   SCREEN_DONE, SCREEN_EVENTS, SCREEN_GENERATE, SCREEN_HELM,
@@ -23,7 +23,7 @@ from .app import (HIDDEN, HELP, HOVER, MENU_GROUPS, RENDER, SCREEN_BACKUPS,
                   SCREEN_PLUGINS, SCREEN_PROFILES, SCREEN_NETPOL,
                   SCREEN_CHANGELOG, SCREEN_FINALIZERS, SCREEN_WAITREADY,
                   SCREEN_STACKS, SCREEN_QUOTA, SCREEN_DRIFT, SCREEN_DELETEIMPACT,
-                  SCREEN_PORTFORWARDS, SCREEN_SERVICES, path_str)
+                  SCREEN_PORTFORWARDS, SCREEN_SERVICES, SCREEN_ROLE, path_str)
 from .editors import EnumModal, ListModal, TextModal, stage_label
 from .keys import (BACKSPACE, DELETE, DOWN, END, ENTER, ESC, HOME, LEFT,
                    PAGEDOWN, PAGEUP, RIGHT, TAB, UP)
@@ -380,7 +380,9 @@ def doc_tooltip(app):
 
 def draw(stdscr, app):
     stdscr.erase()
-    if app.screen == SCREEN_MENU:
+    if app.screen == SCREEN_ROLE:
+        draw_role(stdscr, app)
+    elif app.screen == SCREEN_MENU:
         draw_menu(stdscr, app)
         draw_modal(stdscr, app)
         draw_docs_picker(stdscr, app)
@@ -506,6 +508,33 @@ def draw_docs_picker(stdscr, app):
         draw_spans(stdscr, y + 1 + i, x + 1, spans, max_x=x + w - 1)
 
 
+# ---- role picker ----------------------------------------------------------
+
+def draw_role(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    x, y, w, h = shell(app.wide, aw, ah, 74, 78)
+    draw_box(stdscr, x, y, w, h, " crdforge │ choose your role", "cyan",
+             A("cyan", bold=True))
+    top = y + 2
+    opts = roles.options()
+    for i, (key, label, desc) in enumerate(opts):
+        price = i == app.role_sel
+        row_y = top + i * 3
+        if row_y + 2 >= y + h - 2:
+            break
+        spans = [("▶ " if price else "  ", A("light_green", bold=True)),
+                 (f"{i + 1}. {label}", A("yellow", bold=True) if price else 0)]
+        if app.role == key:
+            spans.append(("  · current", A("dark_gray", italic=True)))
+        draw_spans(stdscr, row_y, x + 1, spans, max_x=x + w - 1)
+        draw_spans(stdscr, row_y + 1, x + 1,
+                   [(f"    {desc}", A("dark_gray"))], max_x=x + w - 1)
+    footer_y = y + h - 2
+    draw_text(stdscr, footer_y, x + 1,
+              " ↑↓ select · Enter choose · 1-5 quick pick · q quit",
+              A("dark_gray"), max_x=x + w - 1)
+
+
 # ---- menu -----------------------------------------------------------------
 
 def draw_menu(stdscr, app):
@@ -525,7 +554,8 @@ def draw_menu(stdscr, app):
     else:
         ctx = app.kube_context or (app.contexts_info or {}).get("current") or ""
         tag = f" · ctx: {ctx}" if ctx else ""
-        title = f" crdforge — CRDs · Helm · CLI Tools · Cluster{tag}{queued}"
+        role_tag = f" · role: {roles.role_label(app.role)}"
+        title = f" crdforge — CRDs · Helm · CLI Tools · Cluster{tag}{role_tag}{queued}"
     draw_box(stdscr, x, y, w, h, title, "cyan", A("cyan", bold=True))
 
     top = y + 1
@@ -905,7 +935,7 @@ def draw_menu(stdscr, app):
     elif app.menu_page in MENU_GROUPS:
         hint = "↑↓ select · Enter open · Esc back · / search · F1 keys · q quit"
     else:
-        hint = "↑↓ select group · Enter open · F1 all keys · / search · q quit"
+        hint = "↑↓ select group · Enter open · R role · F1 all keys · / search · q quit"
     if app.message is not None:
         draw_text(stdscr, footer_y, x + 1, f" {app.message}", A("yellow"), max_x=x + w - 1)
     else:
@@ -2659,11 +2689,11 @@ def draw_services(stdscr, app):
             if line:
                 lines.append((f"  {line}", 0))
     else:
-        lines.append(("Keys: g export GitOps bundle · u upload file · i import secret · c check image", A("dark_gray")))
+        lines.append(("Keys: g GitOps export · u file · o folder · t folder tar · v git push · i secret · c image", A("dark_gray")))
         lines.append(("Use crdforge services ... for the same actions in the terminal.", A("dark_gray")))
     _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, 0, None)
     _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
-                          "g GitOps export · u upload · i import secret · c check image · r refresh · F1 keys · Esc back")
+                          "g GitOps · u file · o folder · t tar · v git · i secret · c image · r refresh · F1 · Esc back")
 
 
 def draw_keyhelp(stdscr, app):
