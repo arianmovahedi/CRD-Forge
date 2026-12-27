@@ -856,7 +856,7 @@ def render_chart(chart_dir, release="release", namespace="default",
         args += ["-f", str(values_path)]
     if context:
         args += ["--kube-context", str(context)]
-    res = cluster._run("helm", args, timeout=60)
+    res = cluster._run("helm", args)
     if not res.ok:
         return {"ok": False, "items": [], "text": res.out or "", "error": res.err or "helm template failed"}
     items = []

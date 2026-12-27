@@ -20,7 +20,7 @@ RAW_PAGES += [
         # crdforge
 
         crdforge is a terminal tool that builds Kubernetes custom-resource
-        manifests from CRD schemas. It ships 361 bundled kinds across 28
+        manifests from CRD schemas. It ships 369 bundled kinds across 28
         ecosystems, including Kubeadm configuration schemas, and shows each
         field with its type, validation, default, and documentation comment.
 
@@ -33,7 +33,8 @@ RAW_PAGES += [
 
         It also includes a Helm chart builder and interactive CLI command
         builders for `kubectl`, `cilium`, `vault`, `cnpg`, `argo`, `longhornctl`,
-        `velero`, `ctr`, `crictl`, `etcdctl`, and `helm` under the CLI Tools
+        `velero`, `ctr`, `crictl`, `etcdctl`, `helm`, `kind`, `jq`, `yq`, and
+        `kubeadm` under the CLI Tools
         area of the root menu. It also has an image puller that pulls images
         from configured mirror registries and re-tags them to their original
         names.
@@ -201,9 +202,9 @@ RAW_PAGES += [
             ("", [
                 "browser :7681  → terminal running crdforge",
                 "  crdforge — CRDs · Helm · CLI Tools",
-                "  ▸ CRDs  (361 kinds · 28 ecosystems)",
+                "  ▸ CRDs  (369 kinds · 33 ecosystems)",
                 "    Helm chart builder",
-                "    CLI Tools  (11 builders · kubectl · ctr · velero…)",
+                "    CLI Tools  (15 builders · kubectl · ctr · velero…)",
                 "browser :8999  → interactive docs web page",
             ]),
         ]),
@@ -230,9 +231,9 @@ RAW_PAGES += [
         The root menu has four groups: **Manifests** (CRDs, Helm, saved manifest
         library, import), **Cluster** (dashboard, resources, events, logs),
         **Tools** (CLI Tools, contexts, history, image puller), and **System**
-        (backups, deployment diagram). CRDs lists the 28 ecosystems (including
+        (backups, deployment diagram). CRDs lists the 33 ecosystems (including
         Kubeadm and Node Configurations) and their kinds. **CLI Tools** lists
-        the eleven command builders. Press `F1` anywhere for the scrollable
+        the fifteen command builders. Press `F1` anywhere for the scrollable
         key-binding helper; `?` also works when you are not typing.
 
         ## Moving around
@@ -264,9 +265,9 @@ RAW_PAGES += [
         demo("Walking from the menu into a kind", [
             ("", [
                 " crdforge — CRDs · Helm · CLI Tools               ",
-                " ▸ CRDs  (361 kinds · 28 ecosystems)              ",
+                " ▸ CRDs  (369 kinds · 33 ecosystems)              ",
                 "   Helm chart builder                             ",
-                "   CLI Tools  (11 builders · kubectl · ctr · velero…)",
+                "   CLI Tools  (15 builders · kubectl · ctr · velero…)",
                 " ↑↓ select area · Enter open · / search · q quit  ",
             ]),
             ("Enter", [
@@ -480,9 +481,9 @@ RAW_PAGES += [
             ("$ ", ["$ crdforge", ""]),
             ("", [
                 " crdforge — CRDs · Helm · CLI Tools               ",
-                " ▸ CRDs  (361 kinds · 28 ecosystems)              ",
+                " ▸ CRDs  (369 kinds · 33 ecosystems)              ",
                 "   Helm chart builder                             ",
-                "   CLI Tools  (11 builders · kubectl · ctr · velero…)",
+                "   CLI Tools  (15 builders · kubectl · ctr · velero…)",
             ]),
         ]),
         tui(),
@@ -582,7 +583,7 @@ RAW_PAGES += [
                 "downloading cert-manager CRDs…",
                 "downloading Kyverno CRDs…",
                 "expanding native Kubernetes kinds…",
-                "wrote 361 files to src/bundled",
+                "wrote 369 files to src/bundled",
             ]),
         ]),
         None,
@@ -932,13 +933,15 @@ RAW_PAGES += [
 
         The root menu has these entries:
 
-        - **CRDs** — 361 kinds in 28 ecosystems including Kubeadm and Node Configurations. `Enter`
+        - **CRDs** — 369 kinds in 33 ecosystems including Kubeadm and Node Configurations. `Enter`
           opens the ecosystem list; `Enter` again lists that ecosystem's kinds;
           `Enter` on a kind opens the browser.
         - **Helm chart builder** — opens the Helm screen directly.
         - **CLI Tools** — lists the `kubectl`, `cilium`, `vault`, `cnpg`,
-          `argo`, `longhornctl`, `velero`, `ctr` (containerd), `etcdctl`, and `helm`
-          command builders.
+          `argo`, `longhornctl`, `velero`, `ctr` (containerd), `crictl`,
+          `etcdctl`, `helm`, `kind`, `jq`, `yq`, and `kubeadm` command builders.
+        - **Port-forward manager** — list and stop background port-forwards (`P`).
+        - **Services** — Git hosting, object storage, secret managers, and registry (`S`).
         - **Cluster contexts** — switch the kubeconfig context used by builders,
           apply, diff, logs, and the dashboard (`x`).
         - **Cluster dashboard** — namespaces, nodes, pod health, CPU/memory usage,
@@ -984,15 +987,16 @@ RAW_PAGES += [
         KEDA, cert-manager, ArgoCD, Argo Rollouts, Kyverno, Prometheus Operator,
         Jaeger, Velero, Rook Ceph, Elastic (ECK), Grafana Operator, Loki
         Operator, OpenTelemetry, Cilium, Traefik, Istio, Strimzi Kafka,
-        KubeVirt, MetalLB, External Secrets Operator, Kubeadm, Longhorn, and
-        Node Configurations.
+        KubeVirt, MetalLB, External Secrets Operator, Kubeadm, Longhorn,
+        Node Configurations, Keycloak Operator, Sealed Secrets, Percona
+        Operators, Redis Operator, and ClickHouse Operator.
         """,
         demo("Choosing a kind from the menu", [
             ("", [
                 " crdforge — CRDs · Helm · CLI Tools               ",
-                " ▸ CRDs  (361 kinds · 28 ecosystems)              ",
+                " ▸ CRDs  (369 kinds · 33 ecosystems)              ",
                 "   Helm chart builder                             ",
-                "   CLI Tools  (11 builders · kubectl · ctr · velero…)",
+                "   CLI Tools  (15 builders · kubectl · ctr · velero…)",
                 " ↑↓ select area · Enter open · / search · q quit  ",
             ]),
             ("Enter", [
@@ -1821,9 +1825,9 @@ RAW_PAGES += [
         demo("Leaving the app", [
             ("Esc", [
                 " crdforge — CRDs · Helm · CLI Tools               ",
-                " ▸ CRDs  (361 kinds · 28 ecosystems)              ",
+                " ▸ CRDs  (369 kinds · 33 ecosystems)              ",
                 "   Helm chart builder                             ",
-                "   CLI Tools  (11 builders · kubectl · ctr · velero…)",
+                "   CLI Tools  (15 builders · kubectl · ctr · velero…)",
             ]),
             ("q", ["$ "]),
         ]),
@@ -2266,7 +2270,7 @@ RAW_PAGES += [
 
         ## Shared wizard
 
-        All eleven builders share the same wizard state machine and renderer:
+        All fifteen builders share the same wizard state machine and renderer:
 
         1. **Action** — choose what to run.
         2. **Flags** — toggle or edit action-specific flags.
@@ -3134,6 +3138,18 @@ RAW_PAGES += [
         | `report_dir` | `"reports"` | Folder for exported cluster reports |
         | `changelog_size` | `200` | Number of entries kept in the local apply change log |
         | `wait_timeout` | `60` | Seconds to wait for resources to become Ready |
+        | `default_namespace` | `""` | Namespace filled into new namespaced objects |
+        | `editor` | `""` | Command for the external editor (`""` = VISUAL/EDITOR) |
+        | `auto_wait_ready` | `false` | Open Wait for ready after a successful apply |
+        | `drift_dir` | `""` | Folder for drift view (`""` = save_dir) |
+        | `command_timeout` | `30` | Default timeout in seconds for kubectl and helm |
+        | `notify_webhook` | `""` | Webhook URL for failure notices |
+        | `backup_keep` | `20` | Number of backup archives to keep |
+        | `redact_on_export` | `true` | Mask Secret values in exports and reports |
+        | `kubeconfig` | `""` | Path to a non-default kubeconfig file |
+        | `argocd_repo_url` | `""` | Default Git repo URL for Argo CD export |
+        | `argocd_project` | `"default"` | Default Argo CD project |
+        | `argocd_path` | `"."` | Default Git path for Argo CD export |
 
         ## Validation rules
 
@@ -3442,7 +3458,7 @@ RAW_PAGES += [
             ]),
             ("$ ", [
                 "$ crdforge refresh",
-                "wrote 361 files to schemas",
+                "wrote 369 files to schemas",
             ]),
         ]),
         config_widget("refresh_dir"),
@@ -3916,7 +3932,7 @@ RAW_PAGES += [
         | `test_clitools.py` | cilium, vault, cnpg, argo, longhornctl, velero, ctr, crictl, etcdctl, and helm specs, commands, warnings, custom flows |
         | `test_features.py` | contexts, dashboard, logs, apply/diff, import, secrets, node config export, undo/copy/paste, config keys |
         | `test_extended.py` | library, resource actions, events, port-forward, dry-run, schema check, Secret view, backups, history, diagrams, crictl |
-        | `test_schema.py` | Registry (361 kinds / 28 sections), archive, Kubeadm, Node Configurations and new ecosystem schemas |
+        | `test_schema.py` | Registry (369 kinds / 33 sections), archive, Kubeadm, Node Configurations and new ecosystem schemas |
         | `test_app.py` | Root CRDs/CLI navigation, Kubeadm, Browser, Generate, Helm, autocomplete |
         | `test_docdata.py` | Docs pages, Markdown, search |
         | `test_web.py` | Web endpoint functions |
@@ -5201,6 +5217,135 @@ RAW_PAGES += [
 
         The command is read-only. It does not apply or change anything. Use
         **Tools → Folder drift** (shortcut `g`) for the interactive view.
+        """,
+        None,
+        None,
+    ),
+    (
+        "feature-watch", "TUI screens", "Auto-refresh watch mode",
+        "Refresh Dashboard, Resources, Events, and Quotas every 2 seconds.",
+        """
+        Press `W` on the Cluster dashboard, Cluster resources, Cluster events,
+        or Namespace quotas screen. crdforge toggles watch mode and refreshes
+        the current screen every 2 seconds. The title and footer show
+        `WATCH ON` while it is active.
+
+        Watch mode is a screen toggle. It turns off when you leave the screen.
+        It is off by default, so normal navigation never does background
+        cluster calls.
+
+        Keys: `W` toggles watch mode. The normal `r` key still refreshes once.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-portforwards", "TUI screens", "Port-forward manager",
+        "List, stop, and copy background kubectl port-forward commands.",
+        """
+        Press `P` on the root menu or on the Cluster resources screen, or open
+        **Tools → Port forwards**.
+
+        Every port-forward started from **Resources** with `p` is saved in
+        `.portforwards.json` next to `config.toml`. The manager shows:
+
+        - running or stopped state
+        - process ID
+        - kind, name, namespace, context, and local:remote ports
+        - the kubectl command and log file path
+
+        Keys:
+
+        - `↑` / `↓` pick an entry
+        - `d` or `x` stop the selected port-forward
+        - `c` copy the kubectl command
+        - `C` remove stopped entries
+        - `r` reload the list
+        - `Esc` back
+
+        Stopping a port-forward sends SIGTERM to the background process. It
+        does not change any Kubernetes object.
+        """,
+        None,
+        None,
+    ),
+    (
+        "screen-services", "TUI screens", "Services",
+        "Git hosting, object storage, secret managers, and container registry.",
+        """
+        Press `S` on the root menu, or open **System → Services**. The screen
+        shows which local tools and settings are ready for each service:
+
+        - **Git hosting** — `git` and `argocd_repo_url`
+        - **Object storage** — `aws`, `mc`, `rclone`, `gsutil`, or `azcopy` and
+          `CRDFORGE_STORAGE_DEST` or `S3_BUCKET`
+        - **Secret managers** — `vault`, `aws`, `az`, or `op`
+        - **Container registry** — `skopeo`, `crane`, or `docker`
+
+        Keys:
+
+        - `g` write a GitOps bundle: copies saved manifests, writes
+          `kustomization.yaml`, and writes an Argo CD `application.yaml`. It
+          uses `argocd_repo_url`, `argocd_project`, and `argocd_path`. Secret
+          values are masked when `redact_on_export` is true.
+        - `u` upload a file to object storage with `aws s3 cp`, `mc cp`,
+          `rclone copyto`, `gsutil cp`, or `azcopy copy`
+        - `i` import a Secret from Vault, AWS Secrets Manager, Azure Key Vault,
+          or 1Password and save a Kubernetes Secret manifest in `save_dir`
+        - `c` check an image tag with `skopeo inspect`, `crane digest`, or
+          `docker manifest inspect`
+        - `r` refresh the service status
+
+        Set `notify_webhook` to send a JSON POST when an apply, stack apply,
+        Helm apply, or wait-for-ready fails. Slack, Teams, and Discord webhook
+        URLs accept the `text`/`content` fields.
+        """,
+        None,
+        None,
+    ),
+    (
+        "feature-editor", "TUI screens", "External editor",
+        "Open saved or generated YAML in your own editor.",
+        """
+        Set `editor` in `config.toml` to the command that opens your editor,
+        for example `editor = "nvim"` or `editor = "code --wait"`. When
+        `editor` is empty, crdforge uses `VISUAL`, then `EDITOR`, then a small
+        fallback list (`nano`, `vi`, `vim`, or `notepad` on Windows).
+
+        Open the external editor from:
+
+        - **Manifest library** — press `e` on a saved manifest.
+        - **CRD editor** — press `E` to save the current manifest and edit it
+          externally. crdforge reloads the file when the editor closes.
+        - **Generate screen** — press `E` to save and edit the generated file.
+
+        The external editor runs in the terminal while crdforge is paused. When
+        the editor exits, crdforge redraws the screen.
+        """,
+        None,
+        None,
+    ),
+    (
+        "cmd-services", "CLI commands", "crdforge services",
+        "GitOps export, uploads, secret import, and registry checks from the shell.",
+        """
+        ```sh
+        crdforge services status
+        crdforge services git-export ./manifests --out ./gitops --name my-app
+        crdforge services git-push ./my-repo --message "Update manifests"
+        crdforge services upload ./backups/backup.tar.gz --dest s3://bucket/crdforge/
+        crdforge services import-secret vault secret/app my-secret default
+        crdforge services check-image ghcr.io/example/app:1.2.3
+        ```
+
+        `status` shows which service tools and settings are ready. The other
+        commands call the installed CLI (`git`, `aws`/`mc`/`rclone`/`gsutil`/
+        `azcopy`, `vault`/`aws`/`az`/`op`, `skopeo`/`crane`/`docker`) and print
+        the command result. Missing tools return a clear error.
+
+        For uploads, `--dest` or `CRDFORGE_STORAGE_DEST` is required. For Git
+        export, set `argocd_repo_url`, `argocd_project`, and `argocd_path` in
+        `config.toml`.
         """,
         None,
         None,

@@ -23,7 +23,7 @@ from .app import (HIDDEN, HELP, HOVER, MENU_GROUPS, RENDER, SCREEN_BACKUPS,
                   SCREEN_PLUGINS, SCREEN_PROFILES, SCREEN_NETPOL,
                   SCREEN_CHANGELOG, SCREEN_FINALIZERS, SCREEN_WAITREADY,
                   SCREEN_STACKS, SCREEN_QUOTA, SCREEN_DRIFT, SCREEN_DELETEIMPACT,
-                  path_str)
+                  SCREEN_PORTFORWARDS, SCREEN_SERVICES, path_str)
 from .editors import EnumModal, ListModal, TextModal, stage_label
 from .keys import (BACKSPACE, DELETE, DOWN, END, ENTER, ESC, HOME, LEFT,
                    PAGEDOWN, PAGEUP, RIGHT, TAB, UP)
@@ -80,6 +80,11 @@ _SECTION_COLORS = {
     "External Secrets Operator": "light_green",
     "Kubeadm": "light_blue",
     "Longhorn": "light_yellow",
+    "Keycloak Operator": "light_cyan",
+    "Sealed Secrets": "yellow",
+    "Percona Operators": "light_green",
+    "Redis Operator": "red",
+    "ClickHouse Operator": "yellow",
 }
 
 _BASE = {
@@ -460,6 +465,11 @@ def draw(stdscr, app):
         draw_drift(stdscr, app)
     elif app.screen == SCREEN_DELETEIMPACT:
         draw_deleteimpact(stdscr, app)
+    elif app.screen == SCREEN_PORTFORWARDS:
+        draw_portforwards(stdscr, app)
+    elif app.screen == SCREEN_SERVICES:
+        draw_services(stdscr, app)
+        draw_modal(stdscr, app)
 
 
 # ---- docs picker ----------------------------------------------------------
@@ -578,6 +588,7 @@ def draw_menu(stdscr, app):
                         "quota": "Quotas", "stacks": "Stacks",
                         "drift": "Folder drift",
                         "changelog": "Change log", "finalizers": "Finalizers",
+                        "portforwards": "Port forwards", "services": "Services",
                     }.get(it[0], str(it[0])))
             blocks.append([
                 [(glabel, A("light_cyan", bold=True)),
@@ -778,6 +789,38 @@ def draw_menu(stdscr, app):
                 [("  ResourceQuota usage and limits per namespace (Q)", A("dark_gray"))],
                 [("", 0)],
             ])
+        elif e[0] == "changelog":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Local change log", A("light_cyan", bold=True))],
+                [("  applies, diffs and results recorded by crdforge (c)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "finalizers":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Stuck finalizer manager", A("light_cyan", bold=True))],
+                [("  find and remove finalizers from terminating objects (j)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "portforwards":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Port-forward manager", A("light_cyan", bold=True))],
+                [("  list background port-forwards, stop them, copy commands (P)", A("dark_gray"))],
+                [("", 0)],
+            ])
+        elif e[0] == "services":
+            if row_ix == app.menu_sel:
+                sel_block = len(blocks)
+            blocks.append([
+                [("Services", A("light_cyan", bold=True))],
+                [("  Git hosting, object storage, secret managers, registry (S)", A("dark_gray"))],
+                [("", 0)],
+            ])
         elif e[0] == "stacks":
             if row_ix == app.menu_sel:
                 sel_block = len(blocks)
@@ -821,8 +864,8 @@ def draw_menu(stdscr, app):
             if row_ix == app.menu_sel:
                 sel_block = len(blocks)
             blocks.append([
-                [("kubectl command builder", A("light_cyan", bold=True))],
-                [("  interactively assemble kubectl commands", A("dark_gray"))],
+                [("Menu entry", A("light_cyan", bold=True))],
+                [("  press Enter to open", A("dark_gray"))],
                 [("", 0)],
             ])
     if not blocks:
@@ -1138,6 +1181,8 @@ def draw_cluster(stdscr, app):
     x, y, w, h = shell(app.wide, aw, ah, 96, 94)
     data = app.cluster_data or {}
     title = f" Cluster dashboard — {data.get('context') or app.context_label()} "
+    if app.watch:
+        title = title[:-1] + " · WATCH ON " 
     draw_box(stdscr, x, y, w, h, title, "cyan", A("cyan", bold=True))
     lines = []
     if data.get("error"):
@@ -1307,7 +1352,7 @@ def draw_cluster(stdscr, app):
         draw_text(stdscr, footer_y, x + 1, " " + app.message, A("yellow"), max_x=x + w - 1)
     else:
         draw_text(stdscr, footer_y, x + 1,
-                  "l logs · e events · R resources · c contexts · r refresh · F1 keys · ↑↓ scroll · Esc menu",
+                  ("WATCH ON · " if app.watch else "") + "l logs · e events · R resources · c contexts · W watch · r refresh · F1 keys · Esc menu",
                   A("dark_gray"), max_x=x + w - 1)
 
 
@@ -1451,8 +1496,8 @@ def draw_library(stdscr, app):
     if st.get("confirm"):
         hint = f" press d again to delete {os.path.basename(st['confirm'])} · any other key cancels "
     else:
-        hint = ("↑↓ · Enter open · D diff · C compare · v versions · A apply · "
-                "s stack · d del · F1 · Esc")
+        hint = ("↑↓ · Enter open · e external editor · D diff · C compare · v versions · "
+                "A apply · s stack · d del · F1 · Esc")
     _draw_message_or_hint(stdscr, app, x, footer_y, w, hint)
 
 
@@ -1464,6 +1509,8 @@ def draw_resources(stdscr, app):
     ns = st.get("namespace") or "all namespaces"
     x, y, w, h = shell(app.wide, aw, ah, 92, 90)
     title = f" Cluster resources — {kind} · {ns} · {ctx} "
+    if app.watch:
+        title = title[:-1] + " · WATCH ON "
     draw_box(stdscr, x, y, w, h, title, "cyan", A("cyan", bold=True))
     top = y + 2
     footer_y = y + h - 2
@@ -1495,8 +1542,9 @@ def draw_resources(stdscr, app):
         else:
             hint = f" press d again to delete {st['confirm']} · any other key cancels "
     else:
-        hint = ("↑↓ · Space mark · X del marked · T restart marked · L label · Enter logs · "
-                "d del · I impact · R restart · s scale · p forward · k kind · n ns · F1 · Esc")
+        hint = (("WATCH ON · " if app.watch else "") +
+                "↑↓ · Space mark · X del marked · T restart marked · L label · Enter logs · "
+                "d del · I impact · R restart · s scale · p forward · P forwards · W watch · k kind · n ns · F1 · Esc")
     _draw_message_or_hint(stdscr, app, x, footer_y, w, hint)
 
 
@@ -1567,7 +1615,8 @@ def draw_events(stdscr, app):
             attr = attr | A(rev=True)
         draw_text(stdscr, top + i, x + 2, label, attr, max_x=x + w - 2)
     _draw_message_or_hint(stdscr, app, x, footer_y, w,
-                          "↑↓ pick · / search · c clear · n namespace · r reload · F1 keys · Esc back")
+                          ("WATCH ON · " if app.watch else "") +
+                          "↑↓ pick · / search · c clear · n namespace · W watch · r reload · F1 keys · Esc back")
 
 
 def draw_secret(stdscr, app):
@@ -2479,7 +2528,8 @@ def draw_quota(stdscr, app):
         lines.append(("", 0))
     _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, 0, None)
     _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
-                          "↑↓ pick · n filter namespace · r refresh · F1 keys · Esc back")
+                          ("WATCH ON · " if app.watch else "") +
+                          "↑↓ pick · n filter namespace · W watch · r refresh · F1 keys · Esc back")
 
 
 def draw_drift(stdscr, app):
@@ -2539,6 +2589,81 @@ def draw_deleteimpact(stdscr, app):
     _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, st.get("scroll", 0), None)
     _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
                           "↑↓ scroll · r recheck · F1 keys · Esc back")
+
+
+def draw_portforwards(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.portforwards_state or {}
+    entries = st.get("entries") or []
+    running = sum(1 for e in entries if e.get("alive"))
+    x, y, w, h = shell(app.wide, aw, ah, 108, 94)
+    draw_box(stdscr, x, y, w, h,
+             f" Port-forward manager — {running} running / {len(entries)} tracked ",
+             "cyan", A("cyan", bold=True))
+    lines = []
+    if st.get("error"):
+        lines.append((f"! {st['error']}", A("red")))
+    if not entries:
+        lines.append(("(no port-forwards tracked yet)", A("dark_gray")))
+        lines.append(("Start one from Resources with p, then return here to manage it.", A("dark_gray")))
+        lines.append(("Started port-forwards stay in this list after you close crdforge.", A("dark_gray")))
+    sel = max(0, min(st.get("sel", 0), max(len(entries) - 1, 0)))
+    for i, row in enumerate(entries):
+        mark = "▶" if i == sel else " "
+        alive = "running" if row.get("alive") else "stopped"
+        col = "light_green" if row.get("alive") else "dark_gray"
+        started = time.strftime("%H:%M:%S", time.localtime(float(row.get("started") or 0)))
+        head = f"{mark} [{alive:<7}] pid {row.get('pid')}  {portforward_label(row)}  since {started}"
+        lines.append((head, A(col, rev=(i == sel))))
+        if row.get("command"):
+            lines.append((f"    {row['command']}", A("dark_gray")))
+        if row.get("log"):
+            lines.append((f"    log: {row['log']}", A("dark_gray")))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, 0, None)
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
+                          "↑↓ pick · d/x stop · c copy command · C clear stopped · r refresh · F1 keys · Esc back")
+
+
+def portforward_label(row):
+    from . import portforward
+    return portforward.label(row)
+
+
+def draw_services(stdscr, app):
+    ah, aw = stdscr.getmaxyx()
+    st = app.services_state or {}
+    rows = st.get("rows") or []
+    x, y, w, h = shell(app.wide, aw, ah, 108, 94)
+    title = "Services — Git hosting · object storage · secret managers · registry "
+    if app.watch:
+        title = title[:-1] + "· WATCH ON "
+    draw_box(stdscr, x, y, w, h, title, "cyan", A("cyan", bold=True))
+    lines = []
+    if st.get("error"):
+        lines.append((f"! {st['error']}", A("red")))
+    if not rows:
+        lines.append(("(no service status yet — press r to refresh)", A("dark_gray")))
+    sel = max(0, min(st.get("sel", 0), max(len(rows) - 1, 0)))
+    for i, row in enumerate(rows):
+        mark = "▶" if i == sel else " "
+        ready = bool(row.get("ready"))
+        label = "ready" if ready else "not ready"
+        col = "light_green" if ready else "yellow"
+        lines.append((f"{mark} {row.get('label', ''):<20} [{label:<9}] {row.get('detail', '')}",
+                      A(col, rev=(i == sel))))
+    lines.append(("", 0))
+    result = st.get("result") or []
+    if result:
+        lines.append(("Last action", A("light_cyan", bold=True)))
+        for line in result:
+            if line:
+                lines.append((f"  {line}", 0))
+    else:
+        lines.append(("Keys: g export GitOps bundle · u upload file · i import secret · c check image", A("dark_gray")))
+        lines.append(("Use crdforge services ... for the same actions in the terminal.", A("dark_gray")))
+    _scroll_draw(stdscr, app, x, y, w, y + h - 2, lines, 0, None)
+    _draw_message_or_hint(stdscr, app, x, y + h - 2, w,
+                          "g GitOps export · u upload · i import secret · c check image · r refresh · F1 keys · Esc back")
 
 
 def draw_keyhelp(stdscr, app):

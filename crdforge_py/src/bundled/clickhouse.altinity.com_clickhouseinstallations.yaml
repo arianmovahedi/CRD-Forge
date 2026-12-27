@@ -1,0 +1,79 @@
+# crdforge bundled schema for ClickHouseInstallation
+{
+  "apiVersion": "apiextensions.k8s.io/v1",
+  "kind": "CustomResourceDefinition",
+  "metadata": {
+    "name": "clickhouseinstallations.clickhouse.altinity.com"
+  },
+  "spec": {
+    "group": "clickhouse.altinity.com",
+    "names": {
+      "kind": "ClickHouseInstallation",
+      "listKind": "ClickHouseInstallationList",
+      "plural": "clickhouseinstallations",
+      "singular": "clickhouseinstallation"
+    },
+    "scope": "Namespaced",
+    "versions": [
+      {
+        "name": "v1",
+        "served": true,
+        "storage": true,
+        "schema": {
+          "openAPIV3Schema": {
+            "type": "object",
+            "description": "ClickHouseInstallation defines a ClickHouse cluster.",
+            "properties": {
+              "apiVersion": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "spec": {
+                "type": "object",
+                "properties": {
+                  "configuration": {
+                    "type": "object",
+                    "description": "Cluster layout, shards, replicas, settings, and users",
+                    "x-kubernetes-preserve-unknown-fields": true
+                  },
+                  "defaults": {
+                    "type": "object",
+                    "description": "Default templates and settings applied to all clusters",
+                    "x-kubernetes-preserve-unknown-fields": true
+                  },
+                  "templates": {
+                    "type": "object",
+                    "description": "Reusable pod and volumeClaim templates",
+                    "x-kubernetes-preserve-unknown-fields": true
+                  },
+                  "useTemplates": {
+                    "type": "array",
+                    "description": "Templates from other ClickHouseInstallation objects",
+                    "items": {
+                      "type": "object",
+                      "description": "Template reference",
+                      "x-kubernetes-preserve-unknown-fields": true
+                    }
+                  },
+                  "troubleshootMode": {
+                    "type": "boolean",
+                    "description": "Enable troubleshooting mode"
+                  },
+                  "stop": {
+                    "type": "boolean",
+                    "description": "Stop all ClickHouse pods"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

@@ -19,8 +19,8 @@ from . import (annotations as ann_mod, applyops, backup, changelog, cluster,
                copyformats, diagram, drift, emit,
                helm as helmmod, history,
                imagepull, keyhelp, manifestlib, netpol, nodeconfig, plan,
-               plugins, profiles, quota, report, schema, secret, security, stacks,
-               validate)
+               plugins, portforward, profiles, quota, report, schema, secret,
+               security, services, stacks, validate)
 from . import config as config_mod
 from . import helm as helmmod
 
@@ -94,6 +94,8 @@ SCREEN_STACKS = "stacks"
 SCREEN_QUOTA = "quota"
 SCREEN_DRIFT = "drift"
 SCREEN_DELETEIMPACT = "deleteimpact"
+SCREEN_PORTFORWARDS = "portforwards"
+SCREEN_SERVICES = "services"
 SCREEN_KEYS = "keys"
 
 ROOT_MENU = [("group", "manifests"), ("group", "cluster"),
@@ -109,11 +111,12 @@ MENU_GROUPS = {
         ("netpol",), ("finalizers",), ("quota",),
     ]),
     "tools": ("Tools", [
-        ("area", "cli"), ("contexts",), ("history",), ("changelog",),
-        ("imagepull",), ("stacks",), ("drift",),
+        ("area", "cli"), ("contexts",), ("portforwards",), ("history",),
+        ("changelog",), ("imagepull",), ("stacks",), ("drift",),
     ]),
     "system": ("System", [
         ("backups",), ("diagram",), ("plugins",), ("profiles",),
+        ("services",),
     ]),
 }
 
@@ -237,6 +240,11 @@ class App:
         self.quota_state = None
         self.drift_state = None
         self.delete_impact_state = None
+        self.portforwards_state = None
+        self.services_state = None
+        self.watch = False
+        self.watch_interval = 2.0
+        self.watch_next = 0.0
         self.keyhelp = None
         self.keyhelp_back = SCREEN_MENU
         self.keyhelp_modal = None
@@ -266,6 +274,9 @@ class App:
         crd = schema.load_crd(key)
         self.crd = crd
         self.values = {}
+        default_ns = str(self.config.get("default_namespace") or "").strip()
+        if default_ns and getattr(crd, "scope", "Namespaced") == "Namespaced":
+            self.values = {"metadata": {"namespace": default_ns}}
         self.expanded = {""}
         self.screen = SCREEN_BROWSER
         self.modal = None
@@ -646,10 +657,14 @@ class App:
         idx = max(0, min(m.selected, len(copyformats.FORMATS) - 1))
         fmt, label = copyformats.FORMATS[idx]
         try:
+            cfg = self.config or {}
             text = copyformats.build(
                 fmt, getattr(m, "copy_docs", []),
                 path=getattr(m, "copy_path", None),
-                context=self.kube_context or None)
+                context=self.kube_context or None,
+                repo_url=str(cfg.get("argocd_repo_url") or "").strip() or None,
+                project=str(cfg.get("argocd_project") or "default").strip() or None,
+                target_path=str(cfg.get("argocd_path") or ".").strip() or None)
         except ValueError as exc:
             self.say(str(exc))
             return
@@ -864,6 +879,8 @@ class App:
                 "path": path, "output": "\n".join(lines) + "\n\n" + out,
                 "ok": False, "action": "stack-apply",
             }, SCREEN_STACKS)
+            services.notify(f"Stack apply failed: {name} on {label}",
+                            "\n".join(lines) + "\n\n" + out, config=self.config)
             return
         self._finish_done({
             "title": f"✓ Applied stack — {name} · {label}",
@@ -887,6 +904,9 @@ class App:
         st["sel"] = min(st.get("sel", 0), n - 1)
         if key == "f":
             self.toggle_wide()
+            return
+        if key == "W":
+            self.toggle_watch()
             return
         if key in (ESC, "q"):
             self._menu_back(("quota",))
@@ -914,7 +934,8 @@ class App:
 
     def open_drift(self, keep_sel=False):
         old = (self.drift_state or {}).get("sel", 0) if keep_sel else 0
-        directory = os.path.expanduser(self.config.get("save_dir", ".") or ".")
+        directory = os.path.expanduser(
+            self.config.get("drift_dir") or self.config.get("save_dir", ".") or ".")
         res = drift.scan(self.kube_context or None, directory)
         rows = res.get("rows") or []
         self.drift_state = {
@@ -992,6 +1013,332 @@ class App:
             st["scroll"] = max(0, st.get("scroll", 0) - 10)
         elif key == PAGEDOWN:
             st["scroll"] = st.get("scroll", 0) + 10
+
+    # ---- port-forward manager
+
+    def _refresh_portforwards(self, keep_sel=True):
+        old = (self.portforwards_state or {}).get("sel", 0) if keep_sel else 0
+        back = (self.portforwards_state or {}).get("back") if keep_sel else None
+        entries = portforward.list_entries()
+        self.portforwards_state = {
+            "entries": entries, "sel": min(old, max(0, len(entries) - 1)),
+            "back": back, "error": None,
+        }
+
+    def open_portforwards(self, back=None):
+        if back is not None:
+            self._portforwards_back = back
+        self._refresh_portforwards(keep_sel=False)
+        self.portforwards_state["back"] = getattr(self, "_portforwards_back", None)
+        self.screen = SCREEN_PORTFORWARDS
+        self.modal = None
+
+    def portforwards_key(self, key):
+        st = self.portforwards_state or {}
+        entries = st.get("entries") or []
+        n = max(len(entries), 1)
+        st["sel"] = min(st.get("sel", 0), n - 1)
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            back = st.get("back")
+            self._portforwards_back = None
+            if back == SCREEN_RESOURCES:
+                self.screen = SCREEN_RESOURCES
+            else:
+                self._menu_back(("portforwards",))
+            return
+        if key == "r":
+            self._refresh_portforwards(keep_sel=True)
+            self.say("port-forwards refreshed")
+            return
+        if key == "C":
+            kept = portforward.clear_dead()
+            self._refresh_portforwards(keep_sel=True)
+            self.say(f"cleared stopped port-forwards — {len(kept)} running")
+            return
+        if key in (UP, DOWN, PAGEUP, PAGEDOWN):
+            step = 10 if key in (PAGEUP, PAGEDOWN) else 1
+            delta = -step if key in (UP, PAGEUP) else step
+            st["sel"] = max(0, min(n - 1, st.get("sel", 0) + delta))
+            return
+        if not entries:
+            if key in ("d", "x", "c"):
+                self.say("no port-forwards tracked yet — start one from Resources with p")
+            return
+        row = entries[min(st.get("sel", 0), len(entries) - 1)]
+        if key == "c":
+            from .kubectl import copy_to_clipboard
+            cmd = row.get("command") or portforward.label(row)
+            ok, err = copy_to_clipboard(cmd)
+            self.say("✓ copied port-forward command" if ok else f"copy failed: {err}")
+            return
+        if key in ("d", "x"):
+            ok, err = portforward.stop(row.get("pid"))
+            if ok:
+                self._refresh_portforwards(keep_sel=True)
+                self.say(f"stopped port-forward pid {row.get('pid')}")
+            else:
+                st["error"] = err or "could not stop port-forward"
+                self.say(st["error"])
+
+    # ---- services
+
+    def open_services(self):
+        rows = services.status(self.config)
+        self.services_state = {
+            "rows": rows, "sel": 0, "result": [], "error": None,
+            "directory": os.path.abspath(os.path.expanduser(
+                self.config.get("save_dir", ".") or ".")),
+        }
+        self.screen = SCREEN_SERVICES
+        self.modal = None
+
+    def _service_prompt(self, kind, title, desc, info, prefill=""):
+        m = TextModal(
+            title=title, desc=desc, info=info, input=prefill,
+            cursor=len(prefill), edit=EditKind("text"), path=[],
+            error=None, cel=False, snippet=0, multiline=False,
+        )
+        m.service_prompt = kind
+        self.modal = m
+
+    def services_key(self, key):
+        st = self.services_state or {}
+        rows = st.get("rows") or []
+        n = max(len(rows), 1)
+        if key == "f":
+            self.toggle_wide()
+            return
+        if key in (ESC, "q"):
+            self._menu_back(("services",))
+            return
+        if key == "r":
+            old = st.get("sel", 0)
+            self.open_services()
+            self.services_state["sel"] = min(old, max(len(rows) - 1, 0))
+            self.say("service status refreshed")
+            return
+        if key in (UP, DOWN, PAGEUP, PAGEDOWN):
+            step = 10 if key in (PAGEUP, PAGEDOWN) else 1
+            delta = -step if key in (UP, PAGEUP) else step
+            st["sel"] = max(0, min(n - 1, st.get("sel", 0) + delta))
+            return
+        if key == "g":
+            directory = st.get("directory") or os.path.abspath(os.path.expanduser(
+                self.config.get("save_dir", ".") or "."))
+            res = services.gitops_bundle(directory, config=self.config)
+            if res.get("ok"):
+                st["error"] = None
+                st["result"] = [
+                    f"✓ wrote GitOps bundle to {res.get('directory')}",
+                    "files: " + ", ".join(res.get("files") or []),
+                    "secrets masked: " + ("yes" if res.get("redacted") else "no"),
+                ]
+                self.say(f"GitOps bundle written to {res.get('directory')}")
+            else:
+                st["error"] = res.get("error") or "GitOps export failed"
+                self.say(st["error"])
+            return
+        if key == "u":
+            self._service_prompt(
+                "upload", "Upload file to object storage",
+                ["Format: PATH [DEST]",
+                 "DEST defaults to CRDFORGE_STORAGE_DEST or S3_BUCKET.",
+                 "Uses aws, mc, rclone, gsutil, or azcopy when found."],
+                "Enter: upload · Esc: cancel")
+            return
+        if key == "i":
+            self._service_prompt(
+                "secret", "Import a Secret from a manager",
+                ["Format: PROVIDER REF [NAME] [NAMESPACE]",
+                 "Providers: vault, aws, azure, onepassword.",
+                 "Example: vault secret/app my-secret default",
+                 "The Secret manifest is saved to save_dir."],
+                "Enter: import · Esc: cancel")
+            return
+        if key == "c":
+            self._service_prompt(
+                "image", "Check an image in its registry",
+                ["Format: REGISTRY/REPOSITORY:TAG",
+                 "Uses skopeo, crane, or docker when found."],
+                "Enter: check · Esc: cancel")
+            return
+
+    def _commit_service_prompt(self):
+        m = self.modal
+        st = self.services_state
+        if m is None or st is None:
+            return
+        kind = getattr(m, "service_prompt", "")
+        raw = (m.input or "").strip()
+        try:
+            parts = shlex.split(raw)
+        except ValueError as exc:
+            m.error = str(exc)
+            return
+        if not parts:
+            m.error = "enter a value"
+            return
+        if kind == "upload":
+            path = parts[0]
+            dest = parts[1] if len(parts) > 1 else None
+            if len(parts) > 2:
+                m.error = "use: PATH [DEST]"
+                return
+            res = services.upload_file(path, dest=dest)
+            if not res.get("ok"):
+                m.error = res.get("error") or "upload failed"
+                return
+            self.modal = None
+            st["error"] = None
+            st["result"] = [f"✓ uploaded {path}", res.get("command") or "",
+                            res.get("output") or ""]
+            self.say(f"uploaded {path}")
+            return
+        if kind == "secret":
+            if len(parts) < 2 or len(parts) > 4:
+                m.error = "use: PROVIDER REF [NAME] [NAMESPACE]"
+                return
+            provider, ref = parts[0], parts[1]
+            name = parts[2] if len(parts) > 2 else None
+            namespace = (parts[3] if len(parts) > 3 else
+                         str(self.config.get("default_namespace") or "").strip() or None)
+            res = services.import_secret(provider, ref, name=name,
+                                         namespace=namespace)
+            if not res.get("ok"):
+                m.error = res.get("error") or "secret import failed"
+                return
+            directory = st.get("directory") or "."
+            secret_name = res.get("name") or name or "secret"
+            path = os.path.join(directory, secret_name + ".yaml")
+            try:
+                os.makedirs(directory, exist_ok=True)
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(res.get("manifest") or "")
+            except OSError as exc:
+                m.error = str(exc)
+                return
+            self.modal = None
+            st["error"] = None
+            st["result"] = [f"✓ imported secret {provider}:{ref}", f"saved {path}"]
+            self.say(f"secret saved to {path}")
+            return
+        if kind == "image":
+            if len(parts) != 1:
+                m.error = "use: REGISTRY/REPOSITORY:TAG"
+                return
+            res = services.check_image(parts[0])
+            if not res.get("ok"):
+                m.error = res.get("error") or "registry check failed"
+                return
+            self.modal = None
+            st["error"] = None
+            digest = res.get("digest") or "(digest not shown)"
+            st["result"] = [f"✓ image found: {parts[0]}", f"digest: {digest}",
+                            res.get("command") or ""]
+            self.say(f"image found — {digest}")
+            return
+
+    # ---- external editor
+
+    def _editor_shell(self, path):
+        cmd = config_mod.editor_command() + [os.path.abspath(os.path.expanduser(path))]
+        return " ".join(shlex.quote(x) for x in cmd)
+
+    def open_external(self, path, reload=None):
+        path = os.path.abspath(os.path.expanduser(path or ""))
+        if not path or not os.path.isfile(path):
+            self.say(f"file not found: {path or '(empty)'}")
+            return False
+        if self.run_shell is None:
+            self.say("external editor is not available in this session")
+            return False
+        self.run_shell(self._editor_shell(path))
+        self.needs_clear = True
+        if reload is not None:
+            reload()
+        self.say(f"opened {os.path.basename(path)} in the external editor")
+        return True
+
+    def edit_current_externally(self):
+        if self.helm_mode:
+            self.say("use the Helm keys to edit charts; external editor works on saved YAML manifests")
+            return
+        if self.screen != SCREEN_GENERATE:
+            if self.crd is None:
+                self.say("nothing open to edit")
+                return
+            self.open_generate()
+        gen = self.gen
+        if gen is None:
+            return
+        if getattr(gen, "node_export", False):
+            self.say("node configuration files are saved directly — press Enter, then edit the saved file from the library")
+            return
+        if not self._write_gen_file():
+            return
+        path = os.path.abspath(os.path.expanduser(gen.path_input))
+        if self.run_shell is None:
+            self.say("external editor is not available in this session")
+            return
+        self.run_shell(self._editor_shell(path))
+        self.needs_clear = True
+        try:
+            self.edit_file(path)
+        except Exception as exc:
+            self.say(f"wrote {path}, but could not reload it: {exc}")
+            return
+        self.say(f"reloaded {os.path.basename(path)} after external edit")
+
+    # ---- watch mode
+
+    def toggle_watch(self):
+        supported = (SCREEN_CLUSTER, SCREEN_RESOURCES, SCREEN_EVENTS, SCREEN_QUOTA)
+        if self.screen not in supported:
+            self.say("watch mode works on Dashboard, Resources, Events, and Quotas")
+            return
+        self.watch = not bool(self.watch)
+        if self.watch:
+            self.watch_next = time.monotonic() + self.watch_interval
+            secs = int(self.watch_interval) if float(self.watch_interval).is_integer() else self.watch_interval
+            self.say(f"watch mode ON — refresh every {secs}s · press W to stop")
+        else:
+            self.say("watch mode OFF")
+
+    def tick(self):
+        if not self.watch:
+            return
+        if self.screen not in (SCREEN_CLUSTER, SCREEN_RESOURCES,
+                               SCREEN_EVENTS, SCREEN_QUOTA):
+            self.watch = False
+            return
+        now = time.monotonic()
+        if now < self.watch_next:
+            return
+        self.watch_next = now + self.watch_interval
+        if self.screen == SCREEN_CLUSTER:
+            scroll = self.cluster_scroll
+            self.open_cluster()
+            self.cluster_scroll = scroll
+        elif self.screen == SCREEN_RESOURCES:
+            self._reload_resources()
+        elif self.screen == SCREEN_EVENTS:
+            st = self.events_state or {}
+            sel = st.get("sel", 0)
+            search = st.get("search") or ""
+            self.open_events(st.get("namespace") or "", search=search)
+            self.events_state["sel"] = min(sel, max(0, len(self.events_state.get("visible") or []) - 1))
+        elif self.screen == SCREEN_QUOTA:
+            st = self.quota_state or {}
+            old_sel = st.get("sel", 0)
+            ns = st.get("namespace") or ""
+            self.open_quota()
+            self.quota_state["namespace"] = ns
+            visible = [r for r in self.quota_state.get("rows") or []
+                       if not ns or r.get("namespace") == ns]
+            self.quota_state["sel"] = min(old_sel, max(0, len(visible) - 1))
 
     # ---- generate screen
 
@@ -1151,6 +1498,12 @@ class App:
             "title": f"✓ Applied to {label}" if res.ok else "✗ Apply failed — see reason below",
             "path": path, "output": out, "ok": res.ok, "action": "apply",
         }, back)
+        if res.ok and self.config.get("auto_wait_ready"):
+            refs = applyops.parse_resources_file(path)
+            if refs:
+                self.open_wait_ready(path, back=back, refs=refs, auto=False)
+        if not res.ok:
+            services.notify(f"Apply failed on {label}", out, config=self.config)
 
     def _commit_pending_apply(self):
         p = self.pending_apply
@@ -1554,6 +1907,13 @@ class App:
             self.drift_key(key)
         elif self.screen == SCREEN_DELETEIMPACT:
             self.deleteimpact_key(key)
+        elif self.screen == SCREEN_PORTFORWARDS:
+            self.portforwards_key(key)
+        elif self.screen == SCREEN_SERVICES:
+            if self.modal is not None:
+                self._handle_modal_key(key)
+            else:
+                self.services_key(key)
         if self.modal is not None and isinstance(self.modal, TextModal) and self.helm_mode:
             self._update_autocomplete(self.modal)
         if self.modal is not None and isinstance(self.modal, ListModal):
@@ -1832,6 +2192,17 @@ class App:
             nxt, _ = text_key(self, m, key)
             self.modal = nxt
             return
+        if m is not None and getattr(m, "service_prompt", False):
+            if key == ESC:
+                self.modal = None
+                return
+            if key == ENTER:
+                self._commit_service_prompt()
+                return
+            from .editors import text_key
+            nxt, _ = text_key(self, m, key)
+            self.modal = nxt
+            return
         if m is not None and (getattr(m, "image_add", False)
                               or getattr(m, "image_mirrors", False)
                               or getattr(m, "image_credentials", False)
@@ -1939,6 +2310,10 @@ class App:
             self.open_stacks()
         elif typ == "drift":
             self.open_drift()
+        elif typ == "portforwards":
+            self.open_portforwards()
+        elif typ == "services":
+            self.open_services()
 
     def _menu_back(self, typ):
         self.screen = SCREEN_MENU
@@ -2025,6 +2400,10 @@ class App:
             self.open_stacks()
         elif key == "g":
             self.open_drift()
+        elif key == "P":
+            self.open_portforwards()
+        elif key == "S":
+            self.open_services()
         elif key == ENTER:
             entries = self.menu_entries()
             if self.menu_sel < len(entries):
@@ -2145,6 +2524,11 @@ class App:
                 entries.append(("stacks",))
             if q in "drift folder compare live saved manifests changed diff":
                 entries.append(("drift",))
+            if q in "port-forward port forwards tunnel background manager processes":
+                entries.append(("portforwards",))
+            if q in ("services service git hosting object storage s3 secret manager "
+                     "keycloak vault registry image check integrations"):
+                entries.append(("services",))
             for gname, (glabel, _items) in MENU_GROUPS.items():
                 if q in f"{gname} {glabel} group section":
                     entries.append(("group", gname))
@@ -2212,6 +2596,9 @@ class App:
             return
         elif key == "Y":
             self.open_copy_formats()
+            return
+        elif key in ("E", "e"):
+            self.edit_current_externally()
             return
         elif key == "g":
             if self.helm_mode:
@@ -2604,6 +2991,9 @@ class App:
                 self.open_copy_formats(text=gen.preview,
                                        path=gen.path_input)
             return
+        if key == "E":
+            self.edit_current_externally()
+            return
         gen = self.gen
         if not gen:
             return
@@ -2748,6 +3138,9 @@ class App:
             return
         if key == "f":
             self.toggle_wide()
+            return
+        if key == "W":
+            self.toggle_watch()
             return
         if key == "r":
             self.open_cluster()
@@ -3075,6 +3468,9 @@ class App:
             output = applyops.with_explanation(output, "Why the Helm apply failed")
         changelog.log_entry(label, "helm-apply", self.helm_dir, output, res.ok,
                             release=rel, namespace=namespace)
+        if not res.ok:
+            services.notify(f"Helm apply failed: {rel} on {label}", output,
+                            config=self.config)
         self._finish_done({
             "title": title, "path": self.helm_dir, "output": output,
             "ok": res.ok, "action": "helm apply",
@@ -3137,6 +3533,9 @@ class App:
                 st["error"] = err
             return
         st["confirm"] = None
+        if key == "e":
+            self.open_external(row["path"], reload=self.open_library)
+            return
         if key == ENTER:
             try:
                 self.edit_file(row["path"])
@@ -3254,6 +3653,12 @@ class App:
         namespace = st.get("namespace") or ""
         if key == "f":
             self.toggle_wide()
+            return
+        if key == "W":
+            self.toggle_watch()
+            return
+        if key == "P":
+            self.open_portforwards(back=SCREEN_RESOURCES)
             return
         if key in (ESC, "q"):
             if getattr(self, "resources_back", SCREEN_MENU) == SCREEN_CLUSTER:
@@ -3498,6 +3903,14 @@ class App:
             self.kube_context or None, tgt.get("kind"), tgt.get("name"),
             tgt.get("namespace"), local, remote)
         history.add(cmd)
+        if res.get("pid"):
+            portforward.add({
+                "pid": res.get("pid"), "context": self.kube_context or "",
+                "kind": tgt.get("kind"), "name": tgt.get("name"),
+                "namespace": tgt.get("namespace") or "",
+                "local": local, "remote": remote, "command": cmd,
+                "log": res.get("log") or "",
+            })
         self.modal = None
         self.say(f"port-forward started (pid {res.get('pid')}) — {cmd}")
 
@@ -3559,6 +3972,9 @@ class App:
         n = max(len(events), 1)
         if key == "f":
             self.toggle_wide()
+            return
+        if key == "W":
+            self.toggle_watch()
             return
         if key in (ESC, "q"):
             if key == ESC and (st.get("search") or ""):
@@ -4763,6 +5179,9 @@ class App:
             st["result"] = res
             st["status"] = ("ready" if res.get("ok") else
                             ("timeout" if res.get("timed_out") else "not ready"))
+            if not res.get("ok"):
+                services.notify(f"Wait for ready failed: {st.get('path') or ''}",
+                                f"status: {st['status']}", config=self.config)
             self.say("all resources are Ready" if res.get("ok") else "wait ended — not all resources are Ready")
             return
         if key == UP:

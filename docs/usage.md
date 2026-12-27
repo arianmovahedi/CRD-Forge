@@ -24,6 +24,12 @@ With no command, `crdforge` opens the interactive TUI menu.
 | `crdforge doctor [--context NAME]` | Check the local setup, context, cluster access, and permissions. |
 | `crdforge redact FILE [--out FILE]` | Print a manifest with Secret `data` and `stringData` values masked. |
 | `crdforge drift [DIR] [--context NAME]` | Compare saved manifests in a folder with the live cluster. |
+| `crdforge services status` | Show ready tools and settings for the four services. |
+| `crdforge services git-export [DIR] [--out DIR] [--name NAME]` | Write saved manifests, `kustomization.yaml`, and an Argo CD Application. |
+| `crdforge services git-push [DIR] [--message MSG] [--remote NAME] [--branch NAME]` | Commit and push a Git repository folder. |
+| `crdforge services upload FILE [--dest DEST] [--tool NAME]` | Upload a file to object storage. |
+| `crdforge services import-secret PROVIDER REF [--name NAME] [--namespace NS] [--out FILE]` | Fetch a secret and write a Kubernetes Secret manifest. |
+| `crdforge services check-image IMAGE [--tool NAME]` | Check an image in its registry. |
 | `crdforge helm render DIR [--release NAME]` | Render a downloaded Helm chart with `helm template` and list manifests. |
 | `crdforge --version` | Print the version. |
 | `crdforge --help` | Show the command list. Each subcommand also has `--help`. |
@@ -50,7 +56,7 @@ stdout is not a terminal, it prints the selected page as plain text.
 The web page has TUI-style pages, short animated terminal demos, and live
 interactive examples: a mini TUI backed by real schemas and the emitter, a
 config editor, a kubectl command builder, a Helm template playground, and kind
-search over all 361 bundled kinds. The same page is at `http://127.0.0.1:<web_port>/`.
+search over all 369 bundled kinds. The same page is at `http://127.0.0.1:<web_port>/`.
 
 ## Docker
 
@@ -237,7 +243,26 @@ the browser (or Helm), `g` returns to the Generate screen when it exists, and
 | Cluster resources | `I` | Run the delete impact check for the selected row. |
 
 Stacks are saved in `.stacks.json` next to `config.toml`. Folder drift scans
-the files in `save_dir` and never changes the cluster.
+the files in `save_dir`, or `drift_dir` when it is set, and never changes the
+cluster.
+
+### Watch mode, port forwards, external editor, and services
+
+| Screen | Key | Action |
+| --- | --- | --- |
+| Dashboard / Resources / Events / Quotas | `W` | Toggle watch mode (refresh every 2 seconds). |
+| Root menu / Resources | `P` | Open the port-forward manager. |
+| Port-forward manager | `d` / `x` | Stop the selected background port-forward. |
+| Port-forward manager | `c` / `C` | Copy its command / clear stopped entries. |
+| Manifest library | `e` | Open the selected file in the external editor. |
+| Browser / Generate | `E` | Save and edit the current manifest externally; reload after edit. |
+| Root menu / System → Services (`S`) | `g` | Export a GitOps bundle from `save_dir`. |
+| Services (`S`) | `u` / `i` / `c` | Upload a file / import a Secret / check an image. |
+
+Port-forwards are saved in `.portforwards.json`. Services use installed CLIs
+and standard environment values: `CRDFORGE_STORAGE_DEST` or `S3_BUCKET` for
+uploads, and `notify_webhook` for failure notices. Copy keys work the same
+way: `E` is the external editor and `e` is the library editor shortcut.
 
 `crdforge doctor` checks the setup from the shell. `crdforge redact FILE`
 prints masked Secret YAML. `crdforge drift [DIR]` prints the folder drift
@@ -246,7 +271,7 @@ list.
 ### CLI Tools builders
 
 Open **CLI Tools** on the root menu, then pick a builder: `kubectl`, `cilium`,
-`vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `crictl`, `etcdctl`, or `helm`. All builders share one wizard and return to the
+`vault`, `cnpg`, `argo`, `longhornctl`, `velero`, `ctr`, `crictl`, `etcdctl`, `helm`, `kind`, `jq`, `yq`, or `kubeadm`. All builders share one wizard and return to the
 CLI Tools list when you quit.
 
 The `kubectl` wizard steps are action, kind, name, flags, extra arguments (or

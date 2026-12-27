@@ -2525,5 +2525,61 @@
     "api_version": "bind9.config.k8s.io/v1",
     "blurb": "BIND 9 DNS server options and zones with DNS records for local clusters",
     "file": "bind9.config.k8s.io_bind9configurations.yaml"
+  },
+  {
+    "key": "keycloak",
+    "label": "Keycloak",
+    "api_version": "keycloak.org/v2alpha1",
+    "blurb": "Keycloak identity and access management server",
+    "file": "keycloak.org_keycloaks.yaml"
+  },
+  {
+    "key": "keycloakrealmimport",
+    "label": "KeycloakRealmImport",
+    "api_version": "keycloak.org/v2alpha1",
+    "blurb": "Import a realm, clients, users, and roles into Keycloak",
+    "file": "keycloak.org_keycloakrealmimports.yaml"
+  },
+  {
+    "key": "sealedsecret",
+    "label": "SealedSecret",
+    "api_version": "bitnami.com/v1alpha1",
+    "blurb": "Encrypted Secret safe to store in Git (decrypted by the controller)",
+    "file": "bitnami.com_sealedsecrets.yaml"
+  },
+  {
+    "key": "perconaxtradbcluster",
+    "label": "PerconaXtraDBCluster",
+    "api_version": "pxc.percona.com/v1",
+    "blurb": "Percona XtraDB Cluster (MySQL) high-availability database",
+    "file": "pxc.percona.com_perconaxtradbclusters.yaml"
+  },
+  {
+    "key": "perconaservermongodb",
+    "label": "PerconaServerMongoDB",
+    "api_version": "psmdb.percona.com/v1",
+    "blurb": "Percona Server for MongoDB replica set or sharded cluster",
+    "file": "psmdb.percona.com_perconaservermongodbs.yaml"
+  },
+  {
+    "key": "perconapgcluster",
+    "label": "PerconaPGCluster",
+    "api_version": "pgv2.percona.com/v2",
+    "blurb": "Percona Operator for PostgreSQL cluster",
+    "file": "pgv2.percona.com_perconapgclusters.yaml"
+  },
+  {
+    "key": "redisfailover",
+    "label": "RedisFailover",
+    "api_version": "databases.spotahome.com/v1",
+    "blurb": "Redis with Sentinel high availability (Spotahome operator)",
+    "file": "databases.spotahome.com_redisfailovers.yaml"
+  },
+  {
+    "key": "clickhouseinstallation",
+    "label": "ClickHouseInstallation",
+    "api_version": "clickhouse.altinity.com/v1",
+    "blurb": "ClickHouse cluster managed by the Altinity operator",
+    "file": "clickhouse.altinity.com_clickhouseinstallations.yaml"
   }
 ]

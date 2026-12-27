@@ -13,8 +13,9 @@ from unittest import mock
 from crdforge_py import (app as appmod, backup, clitools, cluster, config,
                          copyformats, diagram, doctor, drift, helm as helmmod,
                          history, imagepull, impact, keyhelp,
-                         lint as lintmod, manifestlib, nodeconfig, quota, redact,
-                         render, schema, secret, security, stacks, validate)
+                         lint as lintmod, manifestlib, nodeconfig, portforward,
+                         quota, redact, render, schema, secret, security, services,
+                         stacks, validate)
 from crdforge_py import kubectl as k
 from crdforge_py.keys import BACKSPACE, DOWN, ENTER, ESC, F1, TAB, UP
 from tests.base import BaseCase
@@ -1298,12 +1299,12 @@ class RootMenuGroupTests(BaseCase):
         a.menu_sel = 2
         a.on_key(ENTER)
         self.assertEqual(a.menu_entries(), [
-            ("area", "cli"), ("contexts",), ("history",), ("changelog",),
-            ("imagepull",), ("stacks",), ("drift",)])
+            ("area", "cli"), ("contexts",), ("portforwards",), ("history",),
+            ("changelog",), ("imagepull",), ("stacks",), ("drift",)])
         a.on_key(ESC)
         a.menu_sel = 3
         a.on_key(ENTER)
-        self.assertEqual(a.menu_entries(), [("backups",), ("diagram",), ("plugins",), ("profiles",)])
+        self.assertEqual(a.menu_entries(), [("backups",), ("diagram",), ("plugins",), ("profiles",), ("services",)])
 
 
 class DashboardGaugeTests(BaseCase):
@@ -3640,3 +3641,267 @@ class MoreFeatureDocsTests(unittest.TestCase):
         for term in ("stacks.py", "copyformats.py", "redact.py", "drift.py",
                      "quota.py", "impact.py", "doctor.py"):
             self.assertIn(term, mods)
+
+
+class NewBatchFeatureTests(BaseCase):
+    def test_config_keys_and_defaults(self):
+        keys = ("default_namespace", "editor", "auto_wait_ready", "drift_dir",
+                "command_timeout", "notify_webhook", "backup_keep",
+                "redact_on_export", "kubeconfig", "argocd_repo_url",
+                "argocd_project", "argocd_path")
+        for key in keys:
+            self.assertIn(key, config.DEFAULTS)
+            self.assertIn(key, config.DOCS)
+        self.assertEqual(config.DEFAULTS["command_timeout"], 30)
+        self.assertTrue(config.DEFAULTS["redact_on_export"])
+        self.assertEqual(config.DEFAULTS["argocd_project"], "default")
+        self.write("config.toml",
+                   'default_namespace = "prod"\neditor = "true"\n'
+                   'auto_wait_ready = true\ndrift_dir = "drift"\n'
+                   'command_timeout = 99999\nbackup_keep = 0\n'
+                   'redact_on_export = false\nkubeconfig = "/tmp/kc"\n'
+                   'argocd_repo_url = "https://git.example/app.git"\n'
+                   'argocd_path = "clusters/prod"\n')
+        cfg = config.load()
+        self.assertEqual(cfg["default_namespace"], "prod")
+        self.assertTrue(cfg["auto_wait_ready"])
+        self.assertEqual(cfg["command_timeout"], 3600)
+        self.assertEqual(cfg["backup_keep"], 1)
+        self.assertFalse(cfg["redact_on_export"])
+        self.assertEqual(config.editor_command(), ["true"])
+
+    def test_default_namespace_fills_new_namespaced_kind(self):
+        config.set_values({"default_namespace": "prod"})
+        a = self.new_app()
+        a.select_crd("configmap")
+        self.assertEqual(a.values["metadata"]["namespace"], "prod")
+
+    def test_new_bundled_crds_and_scope(self):
+        expected = {
+            "keycloak": ("Keycloak", "keycloak.org/v2alpha1", "Namespaced"),
+            "keycloakrealmimport": ("KeycloakRealmImport", "keycloak.org/v2alpha1", "Namespaced"),
+            "sealedsecret": ("SealedSecret", "bitnami.com/v1alpha1", "Namespaced"),
+            "perconaxtradbcluster": ("PerconaXtraDBCluster", "pxc.percona.com/v1", "Namespaced"),
+            "perconaservermongodb": ("PerconaServerMongoDB", "psmdb.percona.com/v1", "Namespaced"),
+            "perconapgcluster": ("PerconaPGCluster", "pgv2.percona.com/v2", "Namespaced"),
+            "redisfailover": ("RedisFailover", "databases.spotahome.com/v1", "Namespaced"),
+            "clickhouseinstallation": ("ClickHouseInstallation", "clickhouse.altinity.com/v1", "Namespaced"),
+        }
+        for key, (kind, api, scope) in expected.items():
+            crd = schema.load_crd(key)
+            self.assertEqual((crd.kind, crd.api_version, crd.scope), (kind, api, scope))
+
+    def test_new_cli_builder_commands(self):
+        s = clitools.make_state("kind")
+        s.pick_action("create_cluster")
+        s.set_flag("name", k._flag_text("dev"))
+        self.assertEqual(k.command_text(s), "kind create cluster --name dev")
+        s = clitools.make_state("jq")
+        s.pick_action("filter")
+        s.set_flag("filter", k._flag_text(".items[] | .metadata.name"))
+        s.set_flag("raw", k._bool(True))
+        self.assertEqual(k.command_text(s), "jq '.items[] | .metadata.name' -r")
+        s = clitools.make_state("yq")
+        s.pick_action("eval")
+        s.set_flag("expression", k._flag_text(".spec.replicas"))
+        s.set_flag("file", k._flag_text("deploy.yaml"))
+        self.assertEqual(k.command_text(s), "yq eval .spec.replicas deploy.yaml")
+        s = clitools.make_state("kubeadm")
+        s.pick_action("init")
+        s.set_flag("pod_cidr", k._flag_text("10.244.0.0/16"))
+        self.assertEqual(k.command_text(s), "kubeadm init --pod-network-cidr 10.244.0.0/16")
+
+    def test_menu_no_longer_shows_kubectl_builder_for_other_entries(self):
+        render.init_colors()
+        a = self.new_app()
+        for page, entry_type in (("tools", ("changelog",)), ("cluster", ("finalizers",))):
+            a.screen = appmod.SCREEN_MENU
+            a.menu_page = page
+            a.menu_sel = a.menu_entries().index(entry_type)
+            screen = StubScreen()
+            render.draw(screen, a)
+            out = screen.text()
+            self.assertNotIn("kubectl command builder", out)
+        a.menu_page = "tools"
+        a.menu_sel = a.menu_entries().index(("changelog",))
+        screen = StubScreen()
+        render.draw(screen, a)
+        self.assertIn("Local change log", screen.text())
+
+    def test_watch_mode_ticks_and_stops(self):
+        a = self.new_app()
+        a.kube_context = "prod"
+        with mock.patch.object(cluster, "list_resources",
+                               return_value={"rows": [{"name": "p1", "namespace": "default",
+                                                       "status": "Running", "detail": ""}]}), \
+                mock.patch.object(cluster, "list_namespaces",
+                                  return_value={"namespaces": ["default"]}):
+            a.open_resources("pods")
+        with mock.patch.object(cluster, "list_resources",
+                               return_value={"rows": [], "error": None}) as lr:
+            a.on_key("W")
+            self.assertTrue(a.watch)
+            self.assertIn("watch mode ON", a.message)
+            a.watch_next = 0
+            a.tick()
+            self.assertTrue(lr.called)
+            self.assertEqual(a.screen, appmod.SCREEN_RESOURCES)
+            a.on_key("W")
+            self.assertFalse(a.watch)
+        a.on_key(ESC)
+        a.watch = True
+        a.tick()
+        self.assertFalse(a.watch)
+
+    def test_portforward_manager_and_registration(self):
+        from crdforge_py import portforward
+        portforward.add({"pid": 999999, "kind": "service", "name": "web",
+                         "namespace": "shop", "context": "prod",
+                         "local": 8080, "remote": 80,
+                         "command": "kubectl port-forward service/web 8080:80 -n shop"})
+        entries = portforward.list_entries()
+        self.assertEqual(len(entries), 1)
+        self.assertIn("service/web", portforward.label(entries[0]))
+        a = self.new_app()
+        a.open_portforwards()
+        render.init_colors()
+        screen = StubScreen()
+        render.draw(screen, a)
+        self.assertIn("Port-forward manager", screen.text())
+        self.assertIn("service/web", screen.text())
+        with mock.patch("crdforge_py.portforward.stop", return_value=(True, None)) as stop:
+            a.on_key("d")
+        stop.assert_called_once_with(999999)
+        self.assertIn("stopped port-forward", a.message)
+        a.on_key(ESC)
+        self.assertEqual(a.screen, appmod.SCREEN_MENU)
+
+    def test_external_editor_command_and_library_key(self):
+        path = self.write("cm.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n")
+        config.set_values({"editor": "true", "save_dir": self.tmp})
+        a = self.new_app()
+        calls = []
+        a.run_shell = lambda cmd: calls.append(cmd)
+        a.open_library()
+        a.on_key("e")
+        self.assertEqual(len(calls), 1)
+        self.assertIn("true", calls[0])
+        self.assertIn("cm.yaml", calls[0])
+        self.assertEqual(a.screen, appmod.SCREEN_LIBRARY)
+
+    def test_services_gitops_bundle_redacts_and_uses_argocd_config(self):
+        from crdforge_py import services
+        self.write("secret.yaml",
+                   "apiVersion: v1\nkind: Secret\nmetadata:\n  name: db\n"
+                   "  namespace: prod\ntype: Opaque\ndata:\n  password: c2VjcmV0\n")
+        cfg = {"argocd_repo_url": "https://git.example/app.git",
+               "argocd_project": "platform", "argocd_path": "clusters/prod",
+               "redact_on_export": True}
+        res = services.gitops_bundle(self.tmp, out_dir=os.path.join(self.tmp, "bundle"),
+                                     app_name="db-app", config=cfg)
+        self.assertTrue(res["ok"], res.get("error"))
+        self.assertTrue(res["redacted"])
+        self.assertIn("kustomization.yaml", res["files"])
+        self.assertIn("application.yaml", res["files"])
+        self.assertIn("******", self.read(os.path.join(self.tmp, "bundle", "secret.yaml")))
+        self.assertNotIn("c2VjcmV0", self.read(os.path.join(self.tmp, "bundle", "secret.yaml")))
+        app_yaml = self.read(os.path.join(self.tmp, "bundle", "application.yaml"))
+        self.assertIn("https://git.example/app.git", app_yaml)
+        self.assertIn("project: platform", app_yaml)
+        self.assertIn("path: /clusters/prod", app_yaml)
+        self.assertIn("name: db-app", app_yaml)
+
+    def test_services_upload_secret_and_registry_helpers(self):
+        from crdforge_py import services
+        self.assertEqual(services.storage_command("/tmp/a", "s3://b/a", tool="aws"),
+                         ["aws", "s3", "cp", "/tmp/a", "s3://b/a"])
+        self.assertEqual(services.storage_command("a", "b/c", tool="mc"),
+                         ["mc", "cp", "a", "b/c"])
+        self.assertEqual(services.parse_secret_output("vault",
+                         '{"data":{"data":{"user":"alice","pass":"x"}}}'),
+                         {"user": "alice", "pass": "x"})
+        self.assertEqual(services.secret_fetch_command("aws", "my/secret")[:3],
+                         ["aws", "secretsmanager", "get-secret-value"])
+        self.assertEqual(services.secret_fetch_command("azure", "kv/app")[:3],
+                         ["az", "keyvault", "secret"])
+        self.assertEqual(services.secret_fetch_command("onepassword", "item1")[:2], ["op", "item"])
+        with mock.patch.object(services, "_run",
+                               return_value={"ok": True, "out": "Digest: sha256:abc\n",
+                                             "err": "", "code": 0, "missing": False,
+                                             "command": "skopeo inspect docker://x:1"}):
+            res = services.check_image("x:1", tool="skopeo")
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["digest"], "sha256:abc")
+        with mock.patch.object(services, "_run",
+                               return_value={"ok": True, "out": '{"a":"b"}',
+                                             "err": "", "code": 0, "missing": False,
+                                             "command": "vault kv get -format=json secret/x"}):
+            imp = services.import_secret("vault", "secret/x", name="my-secret",
+                                         namespace="prod")
+        self.assertTrue(imp["ok"])
+        self.assertIn("name: my-secret", imp["manifest"])
+        self.assertIn("namespace: prod", imp["manifest"])
+        self.assertIn("Yg==", imp["manifest"])
+
+    def test_backup_retention_keeps_newest(self):
+        old = []
+        for i in range(4):
+            path = os.path.join(self.tmp, "backups", f"crdforge-backup-2026010{i}-000000.tar.gz")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as fh:
+                fh.write(b"x")
+            os.utime(path, (1000 + i, 1000 + i))
+            old.append(path)
+        config.set_values({"backup_keep": 3})
+        res = backup.create_backup(os.path.join(self.tmp, "backups"),
+                                   extra_files={"a.txt": "hi"})
+        self.assertTrue(res["ok"])
+        keep = config.DEFAULTS["backup_keep"]
+        rows = backup.list_backups(os.path.join(self.tmp, "backups"))
+        self.assertLessEqual(len(rows), keep)
+        self.assertTrue(os.path.isfile(res["path"]))
+        self.assertFalse(os.path.exists(old[0]))
+
+    def test_auto_wait_ready_opens_wait_screen(self):
+        config.set_values({"auto_wait_ready": True})
+        path = self.write("cm.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n")
+        a = self.new_app()
+        a.kube_context = "prod"
+        with mock.patch.object(cluster, "apply_manifest",
+                               return_value=cluster.RunResult(True, "configmap/cm configured")), \
+                mock.patch.object(a, "open_wait_ready") as wait, \
+                mock.patch.object(cluster, "check_ready",
+                                  return_value={"ok": True, "items": []}):
+            a._apply_now(path, appmod.SCREEN_LIBRARY, "prod")
+        self.assertTrue(wait.called)
+        self.assertEqual(wait.call_args[1]["back"], appmod.SCREEN_LIBRARY)
+
+    def test_notify_skips_without_webhook(self):
+        from crdforge_py import services
+        res = services.notify("title", "detail", config={"notify_webhook": ""})
+        self.assertFalse(res["ok"])
+        self.assertTrue(res["skipped"])
+
+    def test_services_screen_and_cli(self):
+        from click.testing import CliRunner
+        from crdforge_py import cli, services
+        a = self.new_app()
+        a.open_services()
+        render.init_colors()
+        screen = StubScreen()
+        render.draw(screen, a)
+        self.assertIn("Services", screen.text())
+        self.assertIn("Git hosting", screen.text())
+        runner = CliRunner()
+        with mock.patch.object(services, "status",
+                               return_value=[{"key": "git", "label": "Git hosting",
+                                              "ready": True, "detail": "git found"}]):
+            res = runner.invoke(cli.cli, ["services", "status"])
+        self.assertEqual(res.exit_code, 0)
+        self.assertIn("Git hosting", res.output)
+        with mock.patch.object(services, "import_secret",
+                               return_value={"ok": True, "manifest": "kind: Secret\n",
+                                             "error": None, "command": "x"}):
+            res = runner.invoke(cli.cli, ["services", "import-secret", "vault", "secret/x"])
+        self.assertEqual(res.exit_code, 0)
+        self.assertIn("kind: Secret", res.output)

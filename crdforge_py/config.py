@@ -40,6 +40,18 @@ DEFAULTS = {
     "report_dir": "reports",
     "changelog_size": 200,
     "wait_timeout": 60,
+    "default_namespace": "",
+    "editor": "",
+    "auto_wait_ready": False,
+    "drift_dir": "",
+    "command_timeout": 30,
+    "notify_webhook": "",
+    "backup_keep": 20,
+    "redact_on_export": True,
+    "kubeconfig": "",
+    "argocd_repo_url": "",
+    "argocd_project": "default",
+    "argocd_path": ".",
 }
 
 # key -> (type, min, max, description)
@@ -94,6 +106,30 @@ DOCS = {
                       "number of apply entries kept in the local change log"),
     "wait_timeout": ("int", 1, 3600,
                      "seconds to wait for resources to become Ready after apply"),
+    "default_namespace": ("str", None, None,
+                          "namespace filled into metadata.namespace for new namespaced objects ('' = none)"),
+    "editor": ("str", None, None,
+               "command used to open a saved file in an external editor ('' = VISUAL/EDITOR)"),
+    "auto_wait_ready": ("bool", None, None,
+                        "open the Wait for ready screen automatically after a successful apply"),
+    "drift_dir": ("str", None, None,
+                  "folder used by the drift view ('' = save_dir)"),
+    "command_timeout": ("int", 1, 3600,
+                        "default timeout in seconds for kubectl and helm calls"),
+    "notify_webhook": ("str", None, None,
+                       "webhook URL for failure notices (Slack, Teams, Discord, or generic JSON)"),
+    "backup_keep": ("int", 1, 1000,
+                    "number of backup archives to keep in backup_dir"),
+    "redact_on_export": ("bool", None, None,
+                         "mask Secret values in exported bundles and reports"),
+    "kubeconfig": ("str", None, None,
+                   "path to a kubeconfig file ('' = default KUBECONFIG)"),
+    "argocd_repo_url": ("str", None, None,
+                        "default Git repository URL for Argo CD export"),
+    "argocd_project": ("str", None, None,
+                       "default Argo CD project for exported Applications"),
+    "argocd_path": ("str", None, None,
+                    "default path inside the Git repository for Argo CD export"),
 }
 
 _current = dict(DEFAULTS)
@@ -274,24 +310,29 @@ def ensure_file() -> str:
     return path
 
 
+def editor_command() -> list:
+    """Return the external editor command prefix (without the file path)."""
+    editor = str(_current.get("editor") or "").strip()
+    if not editor:
+        editor = (os.environ.get("VISUAL") or os.environ.get("EDITOR") or "").strip()
+    if editor:
+        try:
+            return shlex.split(editor)
+        except ValueError:
+            return [editor]
+    if sys.platform == "win32":
+        return ["notepad"]
+    for cand in ("nano", "vi", "vim"):
+        exe = shutil.which(cand)
+        if exe:
+            return [exe]
+    return ["vi"]
+
+
 def edit() -> None:
     """Open config.toml in the user's editor, creating it first if needed."""
     path = ensure_file()
-    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
-    if editor:
-        cmd = shlex.split(editor) + [path]
-    else:
-        if sys.platform == "win32":
-            cmd = ["notepad", path]
-        else:
-            cmd = None
-            for cand in ("nano", "vi", "vim"):
-                exe = shutil.which(cand)
-                if exe:
-                    cmd = [exe, path]
-                    break
-            if cmd is None:
-                cmd = ["vi", path]
+    cmd = editor_command() + [path]
     try:
         subprocess.call(cmd)
     except OSError as e:

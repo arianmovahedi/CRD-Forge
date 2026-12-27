@@ -28,7 +28,7 @@ commands and workflows.
 | File | Layer | Covers |
 | --- | --- | --- |
 | `tests/base.py` | helper | Temp config, temp files, App key helpers |
-| `tests/test_schema.py` | unit | Registry (361 kinds/28 sections), archive match, new ecosystem and Kubeadm schemas, parsing, `FieldKind` |
+| `tests/test_schema.py` | unit | Registry (369 kinds/33 sections), archive match, new ecosystem and Kubeadm schemas, parsing, `FieldKind` |
 | `tests/test_emit.py` | unit | YAML emitter, quoting, wrapping, validation |
 | `tests/test_config.py` | unit | `config.toml` load, clamp, dump, errors |
 | `tests/test_import.py` | unit | Manifest import, multi-document, errors |

@@ -32,6 +32,8 @@ Each file in `crdforge_py/` has a page here.
 | [`plan.py`](plan.md) | Apply plan preview and object diff helpers. |
 | [`netpol.py`](netpol.md) | NetworkPolicy builder and YAML preview. |
 | [`plugins.py`](plugins.md) | Local YAML/JSON/Python plugin action loader. |
+| [`portforward.py`](portforward.md) | Tracks background port-forward processes and stops them. |
+| [`services.py`](services.md) | GitOps export, git push, object uploads, secret import, registry checks, and webhook notices. |
 | [`profiles.py`](profiles.md) | Shareable config profiles. |
 | [`report.py`](report.md) | Cluster report export (Markdown/HTML). |
 | [`secret.py`](secret.md) | Secret types and key help, field Secret hints, base64 helper, and decoded Secret view. |

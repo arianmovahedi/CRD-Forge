@@ -59,8 +59,8 @@ class RenderTests(BaseCase):
         self.assertIn("F1 all keys", out)
         a.on_key(ENTER)
         out = self.draw(a)
-        self.assertIn("361 kinds", out)
-        self.assertIn("28 ecosystems", out)
+        self.assertIn("369 kinds", out)
+        self.assertIn("33 ecosystems", out)
         self.assertIn("Saved manifest library", out)
 
     def test_menu_search_and_sections_render(self):
@@ -138,6 +138,10 @@ class RenderTests(BaseCase):
             "crictl": ("version", "crictl version"),
             "etcdctl": ("version", "etcdctl version"),
             "helm": ("version", "helm version"),
+            "kind": ("version", "kind version"),
+            "jq": ("custom", "jq .a"),
+            "yq": ("read", "yq eval .metadata.name"),
+            "kubeadm": ("version", "kubeadm version"),
         }
         for i, key in enumerate(clitools.TOOL_KEYS):
             a.menu_sel = i
@@ -151,6 +155,10 @@ class RenderTests(BaseCase):
             action, command = samples[key]
             state = a.kubectl
             state.pick_action(action)
+            if key == "jq":
+                state.custom_tail = ".a"
+            elif key == "yq":
+                state.set_flag("expression", k._flag_text(".metadata.name"))
             if key == "vault":
                 state.set_flag("path", k._flag_text("secret/app"))
             elif key == "cnpg":

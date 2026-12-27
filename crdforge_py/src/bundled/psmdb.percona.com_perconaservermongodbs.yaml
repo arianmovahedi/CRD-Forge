@@ -1,0 +1,109 @@
+# crdforge bundled schema for PerconaServerMongoDB
+{
+  "apiVersion": "apiextensions.k8s.io/v1",
+  "kind": "CustomResourceDefinition",
+  "metadata": {
+    "name": "perconaservermongodbs.psmdb.percona.com"
+  },
+  "spec": {
+    "group": "psmdb.percona.com",
+    "names": {
+      "kind": "PerconaServerMongoDB",
+      "listKind": "PerconaServerMongoDBList",
+      "plural": "perconaservermongodbs",
+      "singular": "perconaservermongodb"
+    },
+    "scope": "Namespaced",
+    "versions": [
+      {
+        "name": "v1",
+        "served": true,
+        "storage": true,
+        "schema": {
+          "openAPIV3Schema": {
+            "type": "object",
+            "description": "PerconaServerMongoDB is a managed MongoDB cluster.",
+            "properties": {
+              "apiVersion": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "spec": {
+                "type": "object",
+                "properties": {
+                  "crVersion": {
+                    "type": "string",
+                    "description": "Operator version for this cluster"
+                  },
+                  "secretsName": {
+                    "type": "string",
+                    "description": "Name of the Secret with system passwords"
+                  },
+                  "size": {
+                    "type": "integer",
+                    "description": "Number of database pods",
+                    "default": 3
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "MongoDB image"
+                  },
+                  "replsets": {
+                    "type": "array",
+                    "description": "Replica sets",
+                    "items": {
+                      "type": "object",
+                      "description": "Replica set definition",
+                      "x-kubernetes-preserve-unknown-fields": true
+                    }
+                  },
+                  "sharding": {
+                    "type": "object",
+                    "description": "Sharding configuration",
+                    "x-kubernetes-preserve-unknown-fields": true
+                  },
+                  "backup": {
+                    "type": "object",
+                    "description": "Backup settings and storage",
+                    "x-kubernetes-preserve-unknown-fields": true
+                  },
+                  "pmm": {
+                    "type": "object",
+                    "description": "Percona Monitoring and Management settings",
+                    "x-kubernetes-preserve-unknown-fields": true
+                  },
+                  "pause": {
+                    "type": "boolean",
+                    "description": "Pause the cluster"
+                  },
+                  "unmanaged": {
+                    "type": "boolean",
+                    "description": "Do not let the operator manage the cluster"
+                  },
+                  "updateStrategy": {
+                    "type": "string",
+                    "description": "Update strategy",
+                    "enum": [
+                      "SmartUpdate",
+                      "RollingUpdate",
+                      "OnDelete",
+                      "Never"
+                    ]
+                  }
+                },
+                "required": [
+                  "size"
+                ]
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

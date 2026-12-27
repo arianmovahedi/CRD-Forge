@@ -6,7 +6,7 @@ package.
 
 ## `registry.json`
 
-A JSON list of 361 entries. Each entry has:
+A JSON list of 369 entries. Each entry has:
 
 | Field | Meaning |
 | --- | --- |
@@ -20,11 +20,11 @@ The order in the file controls the order inside each menu section. Sections
 are derived in `schema.py` from API version text, so adding an entry in a
 known group puts it in the right section.
 
-Coverage includes 28 sections: CloudNativePG, HashiCorp Vault, Native
+Coverage includes 33 sections: CloudNativePG, HashiCorp Vault, Native
 Kubernetes, Gateway API, Capsule, KEDA, cert-manager, ArgoCD, Argo Rollouts,
 Kyverno, Prometheus Operator, Jaeger, Velero, Rook Ceph, Elastic (ECK), Grafana
 Operator, Loki Operator, OpenTelemetry, Cilium, Traefik, Istio, Strimzi Kafka,
-KubeVirt, MetalLB, External Secrets Operator, and Kubeadm.
+KubeVirt, MetalLB, External Secrets Operator, Kubeadm, Longhorn, Node Configurations, Keycloak Operator, Sealed Secrets, Percona Operators, Redis Operator, and ClickHouse Operator.
 
 ## `bundled.tar.gz`
 

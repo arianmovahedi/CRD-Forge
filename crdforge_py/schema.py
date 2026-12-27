@@ -116,6 +116,7 @@ class Crd:
     api_version: str
     description: str
     root: Directive
+    scope: str = "Namespaced"
 
 
 @dataclass
@@ -188,6 +189,16 @@ def section(api_version):
         return "Capsule (multi-tenant Kubernetes)"
     if "keda" in api_version:
         return "KEDA (event-driven autoscaler)"
+    if "keycloak.org" in api_version:
+        return "Keycloak Operator"
+    if "bitnami.com" in api_version:
+        return "Sealed Secrets"
+    if "pxc.percona.com" in api_version or "psmdb.percona.com" in api_version or "pgv2.percona.com" in api_version:
+        return "Percona Operators"
+    if "databases.spotahome.com" in api_version:
+        return "Redis Operator"
+    if "clickhouse.altinity.com" in api_version:
+        return "ClickHouse Operator"
     if "cert-manager" in api_version:
         return "cert-manager"
     if "monitoring.coreos.com" in api_version:
@@ -392,11 +403,13 @@ def parse_crd(key, source):
             children.append(_directive_from_node(str(name), node, _is_required(root_schema, name)))
 
     api_version = version if not group else f"{group}/{version}"
+    scope = _str_at(spec.get("scope")) or "Namespaced"
     return Crd(
         key=key,
         kind=kind,
         api_version=api_version,
         description=description,
+        scope=scope,
         root=Directive(
             name="",
             description=description,

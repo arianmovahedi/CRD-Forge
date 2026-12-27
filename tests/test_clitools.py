@@ -28,7 +28,8 @@ class SpecTests(unittest.TestCase):
     def test_tool_keys_and_metadata(self):
         self.assertEqual(clitools.TOOL_KEYS,
                          ["kubectl", "cilium", "vault", "cnpg", "argo",
-                          "longhorn", "velero", "ctr", "crictl", "etcdctl", "helm"])
+                          "longhorn", "velero", "ctr", "crictl", "etcdctl", "helm",
+                          "kind", "jq", "yq", "kubeadm"])
         for key in clitools.TOOL_KEYS:
             meta = clitools.TOOL_META[key]
             self.assertTrue(meta["label"])
@@ -38,7 +39,7 @@ class SpecTests(unittest.TestCase):
             self.assertTrue(clitools.tool_title(key))
 
     def test_specs_define_actions_pipelines_and_flags(self):
-        for tool in ("cilium", "vault", "cnpg", "argo", "longhorn", "velero", "ctr", "crictl", "etcdctl", "helm"):
+        for tool in ("cilium", "vault", "cnpg", "argo", "longhorn", "velero", "ctr", "crictl", "etcdctl", "helm", "kind", "jq", "yq", "kubeadm"):
             spec = clitools.SPECS[tool]
             self.assertTrue(spec.actions)
             for action in spec.actions:

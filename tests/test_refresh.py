@@ -78,6 +78,9 @@ class RefreshTests(BaseCase):
             "systemd.config.k8s.io_", "chrony.config.k8s.io_",
             "etcd.config.k8s.io_", "haproxy.config.k8s.io_",
             "bind9.config.k8s.io_",
+            "keycloak.org_", "bitnami.com_", "pxc.percona.com_",
+            "psmdb.percona.com_", "pgv2.percona.com_",
+            "databases.spotahome.com_", "clickhouse.altinity.com_",
         )
         missing = [
             entry.file for entry in schema.BUNDLED

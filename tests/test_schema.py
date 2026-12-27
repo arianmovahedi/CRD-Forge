@@ -101,7 +101,7 @@ class FieldKindTests(unittest.TestCase):
 
 class RegistryTests(unittest.TestCase):
     def test_registry_has_bundled_entries(self):
-        self.assertEqual(len(schema.BUNDLED), 361)
+        self.assertEqual(len(schema.BUNDLED), 369)
         keys = [b.key for b in schema.BUNDLED]
         self.assertEqual(len(keys), len(set(keys)))
         files = [b.file for b in schema.BUNDLED]
@@ -118,7 +118,7 @@ class RegistryTests(unittest.TestCase):
         with tarfile.open(os.path.join(here, "bundled.tar.gz"), "r:gz") as tf:
             names = {name for name in tf.getnames() if not name.endswith("/")}
         self.assertEqual(names, {b.file for b in schema.BUNDLED})
-        self.assertEqual(len(names), 361)
+        self.assertEqual(len(names), 369)
 
     def test_sections_cover_every_bundled_kind(self):
         covered = []
@@ -137,9 +137,10 @@ class RegistryTests(unittest.TestCase):
             "Loki Operator", "OpenTelemetry", "Cilium", "Traefik", "Istio",
             "Strimzi Kafka", "KubeVirt", "MetalLB",
             "External Secrets Operator", "Kubeadm", "Longhorn",
-            "Node Configurations",
+            "Node Configurations", "Keycloak Operator", "Sealed Secrets",
+            "Percona Operators", "Redis Operator", "ClickHouse Operator",
         ])
-        self.assertEqual(len(names), 28)
+        self.assertEqual(len(names), 33)
 
     def test_section_of_known_api_versions(self):
         self.assertEqual(schema.section("postgresql.cnpg.io/v1"), "CloudNativePG")
@@ -147,6 +148,11 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(schema.section("ceph.rook.io/v1"), "Rook Ceph")
         self.assertEqual(schema.section("cilium.io/v2"), "Cilium")
         self.assertEqual(schema.section("traefik.io/v1alpha1"), "Traefik")
+        self.assertEqual(schema.section("keycloak.org/v2alpha1"), "Keycloak Operator")
+        self.assertEqual(schema.section("bitnami.com/v1alpha1"), "Sealed Secrets")
+        self.assertEqual(schema.section("pxc.percona.com/v1"), "Percona Operators")
+        self.assertEqual(schema.section("databases.spotahome.com/v1"), "Redis Operator")
+        self.assertEqual(schema.section("clickhouse.altinity.com/v1"), "ClickHouse Operator")
         self.assertEqual(schema.section("networking.istio.io/v1"), "Istio")
         self.assertEqual(schema.section("kafka.strimzi.io/v1"), "Strimzi Kafka")
         self.assertEqual(schema.section("kubevirt.io/v1"), "KubeVirt")

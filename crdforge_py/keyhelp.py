@@ -46,6 +46,8 @@ SCREEN_TITLES = {
     "quota": "Namespace quotas",
     "drift": "Folder drift",
     "deleteimpact": "Delete impact",
+    "portforwards": "Port-forward manager",
+    "services": "Services",
     "keys": "Key bindings",
 }
 
@@ -96,6 +98,8 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("Q", "Q", "namespace quota view"),
             ("a", "a", "saved stacks and bundles"),
             ("g", "g", "folder drift view"),
+            ("P", "P", "port-forward manager"),
+            ("S", "S", "services: Git, object storage, secrets, registry"),
             ("f", "f", "toggle full/centered layout"),
             ("q", "q", "quit"),
         ]))
@@ -119,6 +123,7 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("U", "U", "redo"),
             ("y", "y", "copy the selected value"),
             ("Y", "Y", "copy the manifest in other formats (or with secrets masked)"),
+            ("E", "E / e", "save and edit the current manifest in the external editor"),
             ("p", "p", "paste the copied value"),
             ("i", "i", "import a live object from the cluster"),
             ("c", "c", "toggle documentation comments"),
@@ -163,6 +168,7 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("P", "P", "apply plan preview"),
             ("M", "M", "deployment diagram"),
             ("Y", "Y", "copy the manifest in other formats (or with secrets masked)"),
+            ("E", "E", "save and edit the file in the external editor"),
             (ESC, "Esc", "back to the editor"),
         ]))
         groups.append(("File path", [
@@ -224,6 +230,7 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             (DOWN, "↓", "scroll down"),
             (PAGEUP, "PgUp", "scroll up 10 lines"),
             (PAGEDOWN, "PgDn", "scroll down 10 lines"),
+            ("W", "W", "toggle auto-refresh watch mode"),
             ("r", "r", "refresh the dashboard"),
             ("c", "c", "cluster contexts"),
             ("l", "l", "log reader"),
@@ -273,6 +280,7 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("v", "v", "saved versions of the selected manifest"),
             ("C", "C", "compare saved manifest with the live object (choose side)"),
             ("s", "s", "add the selected manifest to a saved stack"),
+            ("e", "e", "open the selected manifest in the external editor"),
             ("r", "r", "reload the library"),
             ("f", "f", "toggle full/centered layout"),
             ("q", "q", "back"),
@@ -288,6 +296,7 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             (LEFT, "←", "previous resource kind"),
             (RIGHT, "→", "next resource kind"),
             ("n", "n", "cycle namespace"),
+            ("W", "W", "toggle auto-refresh watch mode"),
             ("r", "r", "refresh the list"),
         ]))
         groups.append(("Actions", [
@@ -302,6 +311,7 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("R", "R", "restart the selected workload"),
             ("s", "s", "scale the selected workload"),
             ("p", "p", "port-forward the selected pod or service"),
+            ("P", "P", "open the port-forward manager"),
             ("f", "f", "toggle full/centered layout"),
             ("q", "q", "back"),
             (ESC, "Esc", "back"),
@@ -315,6 +325,7 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("/", "/", "search events (type, reason, object, namespace, message)"),
             ("c", "c", "clear the event search"),
             ("n", "n", "cycle namespace"),
+            ("W", "W", "toggle auto-refresh watch mode"),
             ("r", "r", "refresh events"),
             ("f", "f", "toggle full/centered layout"),
             ("q", "q", "back"),
@@ -594,6 +605,7 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             (UP, "↑", "select previous quota"),
             (DOWN, "↓", "select next quota"),
             ("n", "n", "cycle namespace filter"),
+            ("W", "W", "toggle auto-refresh watch mode"),
             ("r", "r", "refresh quotas"),
             ("f", "f", "toggle full/centered layout"),
             ("q", "q", "back"),
@@ -620,6 +632,32 @@ def bindings(screen, helm_mode=False, secret=False, question=True):
             ("f", "f", "toggle full/centered layout"),
             ("q", "q", "back to the resource list"),
             (ESC, "Esc", "back to the resource list"),
+        ]))
+    elif screen == "portforwards":
+        groups.append(("Port-forward manager", [
+            (UP, "↑", "select previous port-forward"),
+            (DOWN, "↓", "select next port-forward"),
+            ("d", "d", "stop the selected port-forward"),
+            ("x", "x", "stop the selected port-forward"),
+            ("c", "c", "copy the kubectl port-forward command"),
+            ("C", "C", "clear stopped entries from the list"),
+            ("r", "r", "reload the list"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"),
+            (ESC, "Esc", "back"),
+        ]))
+    elif screen == "services":
+        groups.append(("Services", [
+            (UP, "↑", "select previous service"),
+            (DOWN, "↓", "select next service"),
+            ("g", "g", "write a GitOps bundle (manifests, kustomization, Argo CD Application)"),
+            ("u", "u", "upload a file to object storage"),
+            ("i", "i", "import a Secret from a secret manager"),
+            ("c", "c", "check an image in its registry"),
+            ("r", "r", "refresh service status"),
+            ("f", "f", "toggle full/centered layout"),
+            ("q", "q", "back"),
+            (ESC, "Esc", "back"),
         ]))
     elif screen == "keys":
         groups.append(("Key help", [

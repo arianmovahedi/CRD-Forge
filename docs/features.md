@@ -2,16 +2,17 @@
 
 ## Bundled schema browser
 
-`registry.json` lists 361 kinds. Each entry has a key, display label, API
+`registry.json` lists 369 kinds. Each entry has a key, display label, API
 version, short description, and CRD file name. The CRD YAML files are packed
 in `bundled.tar.gz` inside the package.
 
-Kinds are grouped into 28 sections: CloudNativePG, HashiCorp Vault, Native
+Kinds are grouped into 33 sections: CloudNativePG, HashiCorp Vault, Native
 Kubernetes, Gateway API, Capsule, KEDA, cert-manager, ArgoCD, Argo Rollouts,
 Kyverno, Prometheus Operator, Jaeger, Velero, Rook Ceph, Elastic (ECK), Grafana
 Operator, Loki Operator, OpenTelemetry, Cilium, Traefik, Istio, Strimzi Kafka,
-KubeVirt, MetalLB, External Secrets Operator, Longhorn, Kubeadm, and Node
-Configurations. Sections are found
+KubeVirt, MetalLB, External Secrets Operator, Longhorn, Kubeadm, Node
+Configurations, Keycloak Operator, Sealed Secrets, Percona Operators, Redis
+Operator, and ClickHouse Operator. Sections are found
 by API version patterns plus a small key override table for Argo Rollouts
 kinds.
 
@@ -35,7 +36,7 @@ The root menu groups entries into **Manifests** (CRDs, Helm, saved manifest
 library, import), **Cluster** (dashboard, resources, events, logs), **Tools**
 (CLI Tools, contexts, history, image puller), and **System** (backups,
 deployment diagram). Old shortcuts such as `x l i h b e d p` still work.
-The CRDs area lists the 28 ecosystems; entering one lists its kinds.
+The CRDs area lists the 33 ecosystems; entering one lists its kinds.
 Menu search matches kinds, ecosystems, tools, screens, and the Helm builder.
 Press `F1` anywhere (or `?` when not typing) for the scrollable key-binding
 helper. Pick a binding and press `Enter` to run it. The browser supports path search, for example `.spec.instances` or
@@ -215,6 +216,39 @@ lines or `key=@/path/to/file` lines. The helper base64-encodes the values into
   version, config file and folder, `kubectl` and `helm` on PATH, the selected
   context, cluster reachability, `list pods` permission, and `save_dir`. It
   prints `[OK]`, `[WARN]`, or `[FAIL]` with a fix hint and exits 1 on a fail.
+
+- **Auto-refresh watch mode** — press `W` on the Cluster dashboard,
+  Cluster resources, Cluster events, or Namespace quotas screen. crdforge
+  refreshes that screen every 2 seconds and shows `WATCH ON` in the title and
+  footer. Press `W` again to stop. Watch mode turns off when you leave the
+  screen.
+- **Port-forward manager** — press `P` on the root menu or on the resources
+  screen (or open **Tools → Port forwards**). It lists every background
+  port-forward saved in `.portforwards.json` next to `config.toml`, with
+  running/stopped state, PID, target, ports, command, and log path. `d` or `x`
+  stops the selected process, `c` copies its command, and `C` removes stopped
+  entries.
+- **Open in external editor** — library `e`, browser `E` or `e`, and Generate `E`. crdforge
+  saves the current manifest when needed, pauses the TUI, runs the command in
+  `editor` (or `VISUAL`/`EDITOR`), then reloads the YAML when the editor exits.
+- **Services** — press `S` (or open **System → Services**) to see ready tools
+  for Git hosting, object storage, secret managers, and container registries.
+  `g` writes a GitOps bundle (saved manifests, `kustomization.yaml`, and an
+  Argo CD `application.yaml`) using `argocd_repo_url`, `argocd_project`, and
+  `argocd_path`. `u` uploads a file with `aws`/`mc`/`rclone`/`gsutil`/`azcopy`.
+  `i` imports a Secret from Vault, AWS Secrets Manager, Azure Key Vault, or
+  1Password and saves a Secret manifest. `c` checks an image with
+  `skopeo`/`crane`/`docker`. The same actions exist as `crdforge services ...`.
+- **New CRDs** — Keycloak Operator (`Keycloak`, `KeycloakRealmImport`), Sealed
+  Secrets (`SealedSecret`), Percona Operators (`PerconaXtraDBCluster`,
+  `PerconaServerMongoDB`, `PerconaPGCluster`), Redis Operator
+  (`RedisFailover`), and ClickHouse Operator (`ClickHouseInstallation`).
+- **New CLI builders** — `kind`, `jq`, `yq`, and `kubeadm` join the CLI Tools
+  list. The count is now 15 builders.
+- **New config keys** — `default_namespace`, `editor`, `auto_wait_ready`,
+  `drift_dir`, `command_timeout`, `notify_webhook`, `backup_keep`,
+  `redact_on_export`, `kubeconfig`, `argocd_repo_url`, `argocd_project`, and
+  `argocd_path`. See [configuration.md](configuration.md).
 - **Backups** — `b` opens the Backups screen. It archives saved manifests,
   node config files, the Helm chart, diagrams, and the current open manifest.
   Restore with `x` into a new timestamped folder.

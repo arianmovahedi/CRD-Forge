@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 import yaml
 
-from . import applyops, impact, quota
+from . import applyops, config as config_mod, impact, portforward, quota
 
 
 @dataclass
@@ -30,9 +30,29 @@ class RunResult:
     missing: bool = False
 
 
-def _run(binary, args, timeout=25):
+def _configured_timeout():
     try:
-        p = subprocess.run([binary] + list(args), capture_output=True, text=True,
+        value = int(config_mod.get("command_timeout") or 30)
+    except (TypeError, ValueError):
+        value = 30
+    return max(1, value)
+
+
+def _kubeconfig_args():
+    path = str(config_mod.get("kubeconfig") or "").strip()
+    if not path:
+        return []
+    return ["--kubeconfig", os.path.expanduser(path)]
+
+
+def _run(binary, args, timeout=None):
+    if timeout is None:
+        timeout = _configured_timeout()
+    args = list(args)
+    if binary in ("kubectl", "helm") and "--kubeconfig" not in args:
+        args = _kubeconfig_args() + args
+    try:
+        p = subprocess.run([binary] + args, capture_output=True, text=True,
                            timeout=timeout)
     except FileNotFoundError:
         return RunResult(False, "", f"{binary} is not installed or not on PATH",
@@ -45,7 +65,7 @@ def _run(binary, args, timeout=25):
     return RunResult(p.returncode == 0, p.stdout or "", err, p.returncode)
 
 
-def run(args, timeout=25):
+def run(args, timeout=None):
     """Run kubectl with args -> RunResult."""
     return _run("kubectl", args, timeout)
 
@@ -1004,7 +1024,8 @@ def summarize_logs(text):
 
 def port_forward_command(context, kind, name, namespace, local_port, remote_port):
     """Build the kubectl port-forward argv list."""
-    args = ["port-forward", f"{kind}/{name}", f"{local_port}:{remote_port}"]
+    args = _kubeconfig_args() + ["port-forward", f"{kind}/{name}",
+                                 f"{local_port}:{remote_port}"]
     if namespace:
         args += ["-n", namespace]
     args += _ctx_args(context)
@@ -1037,6 +1058,11 @@ def start_port_forward(context, kind, name, namespace, local_port, remote_port):
     except OSError as exc:
         return {"ok": False, "pid": None, "command": command, "log": log,
                 "error": str(exc)}
+    portforward.add({
+        "pid": proc.pid, "context": context or "", "kind": kind,
+        "name": name, "namespace": namespace or "", "local": local_port,
+        "remote": remote_port, "command": command, "log": log,
+    })
     return {"ok": True, "pid": proc.pid, "command": command, "log": log,
             "error": None}
 

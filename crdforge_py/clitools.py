@@ -1290,6 +1290,178 @@ def _helm_actions():
     ]
 
 
+# ---- kind -----------------------------------------------------------------
+
+def _kind_actions():
+    return [
+        (_action("create_cluster", "create cluster", "create a local kind cluster", "create cluster"), [
+            _text("name", "--name", "cluster name (default kind)", required=True),
+            _text("image", "--image", "node image, e.g. kindest/node:v1.32.0"),
+            _text("config", "--config", "path to a kind cluster config file"),
+            _text("wait", "--wait", "wait timeout before giving up, e.g. 120s"),
+            _toggle("retain", "--retain", "keep the nodes when cluster creation fails"),
+        ]),
+        (_action("delete_clusters", "delete clusters", "delete one or more kind clusters", "delete clusters"), [
+            _pos("names", "<name…>", "cluster names to delete", tokens=True),
+            _toggle("all", "--all", "delete all kind clusters"),
+        ]),
+        (_action("get_clusters", "get clusters", "list kind clusters", "get clusters"), []),
+        (_action("export_logs", "export logs", "export cluster logs into a folder", "export logs"), [
+            _pos("dir", "<dir>", "output folder for the log archive", required=True),
+            _text("name", "--name", "cluster name (default kind)"),
+            _text("nodes", "--nodes", "comma-separated node names"),
+            _text("since", "--since", "only logs newer than this duration, e.g. 10m"),
+        ]),
+        (_action("load_docker_image", "load docker-image", "load a local container image into the cluster nodes", "load docker-image"), [
+            _pos("image", "<image>", "local Docker image reference", required=True),
+            _text("name", "--name", "cluster name (default kind)"),
+            _text("nodes", "--nodes", "comma-separated node names"),
+        ]),
+        (_action("build_node_image", "build node-image", "build a node image from Kubernetes source or binaries", "build node-image"), [
+            _text("image", "--image", "node image name to build"),
+            _text("kube-root", "--kube-root", "path to the Kubernetes source tree"),
+            _text("type", "--type", "build type, e.g. release or source"),
+        ]),
+        (_action("get_nodes", "get nodes", "list the nodes of a kind cluster", "get nodes"), [
+            _text("name", "--name", "cluster name (default kind)"),
+        ]),
+        (_action("version", "version", "print the kind CLI version", "version"), []),
+        (_action("completion", "completion", "print shell completion code", "completion"), [
+            _choice("shell", "<shell>", "shell type", ["bash", "zsh", "fish", "powershell"]),
+        ]),
+        (_action("custom", "custom…", "type any kind command tail", ""), []),
+    ]
+
+
+# ---- jq -------------------------------------------------------------------
+
+def _jq_actions():
+    flags = [
+        _pos("filter", "<filter>", "jq filter, e.g. .items[] | .metadata.name", required=True),
+        _pos("file", "<file>", "input JSON file (empty reads stdin)"),
+        _toggle("raw", "-r", "output raw strings without quotes"),
+        _toggle("compact", "-c", "compact output instead of pretty printing"),
+        _toggle("sort_keys", "-S", "sort object keys"),
+        _toggle("exit_status", "-e", "set the exit code from the last output value"),
+        _toggle("slurp", "-s", "read all inputs into one array"),
+        _toggle("null_input", "-n", "use null as the single input"),
+        _toggle("raw_input", "-R", "read each line as a raw string"),
+        _toggle("tab", "--tab", "indent with tabs"),
+        _text("indent", "--indent", "indent with N spaces"),
+    ]
+    return [
+        (_action("filter", "filter", "run a jq filter on JSON input", ""), flags),
+        (_action("raw_filter", "raw output", "run a jq filter and print raw strings", "-r"), [
+            _pos("filter", "<filter>", "jq filter", required=True),
+            _pos("file", "<file>", "input JSON file"),
+        ]),
+        (_action("compact_filter", "compact JSON", "run a jq filter and print compact JSON", "-c"), [
+            _pos("filter", "<filter>", "jq filter", required=True),
+            _pos("file", "<file>", "input JSON file"),
+        ]),
+        (_action("keys_filter", "sorted keys", "print the sorted keys of the input object", "-S"), [
+            _pos("filter", "<filter>", "jq filter, e.g. keys", required=True),
+            _pos("file", "<file>", "input JSON file"),
+        ]),
+        (_action("custom", "custom…", "type any jq command tail", ""), []),
+    ]
+
+
+# ---- yq -------------------------------------------------------------------
+
+def _yq_common():
+    return [
+        _pos("file", "<file>", "input YAML file (empty reads stdin)"),
+        _toggle("inplace", "-i", "edit the file in place"),
+        _choice("output", "-o", "output format", ["yaml", "json", "xml", "props", "csv", "tsv"], equals=True),
+        _toggle("pretty", "-P", "pretty print output"),
+        _toggle("no_doc", "--no-doc", "do not print document separators"),
+        _toggle("null_input", "-n", "use null as the input"),
+        _toggle("unwrap", "-r", "print scalar values without quotes"),
+        _text("indent", "-I", "indent width, e.g. 2"),
+    ]
+
+
+def _yq_actions():
+    return [
+        (_action("eval", "eval", "evaluate a yq expression on YAML", "eval"), [
+            _pos("expression", "<expression>", "yq expression, e.g. .spec.replicas", required=True),
+        ] + _yq_common()),
+        (_action("eval_all", "eval-all", "evaluate an expression across all YAML documents", "eval-all"), [
+            _pos("expression", "<expression>", "yq expression applied to every document", required=True),
+        ] + _yq_common()),
+        (_action("read", "read a path", "print one value at a path", "eval"), [
+            _pos("expression", "<expression>", "path or expression, e.g. .metadata.name", required=True),
+            _pos("file", "<file>", "input YAML file (empty reads stdin)"),
+        ]),
+        (_action("custom", "custom…", "type any yq command tail", ""), []),
+    ]
+
+
+# ---- kubeadm --------------------------------------------------------------
+
+def _kubeadm_common():
+    return [
+        _text("cri_socket", "--cri-socket", "container runtime socket, e.g. unix:///run/containerd/containerd.sock"),
+        _text("ignore_preflight", "--ignore-preflight-errors", "comma-separated checks to ignore, e.g. Swap"),
+    ]
+
+
+def _kubeadm_actions():
+    common = _kubeadm_common
+    return [
+        (_action("init", "init", "bootstrap a Kubernetes control-plane node", "init"), common() + [
+            _text("endpoint", "--control-plane-endpoint", "shared endpoint for HA control planes"),
+            _text("pod_cidr", "--pod-network-cidr", "pod network CIDR, e.g. 10.244.0.0/16"),
+            _text("version", "--kubernetes-version", "Kubernetes version, e.g. 1.32.0"),
+            _text("advertise", "--apiserver-advertise-address", "API server bind address"),
+            _text("token", "--token", "bootstrap token (generated when empty)"),
+            _toggle("upload_certs", "--upload-certs", "upload control-plane certificates to the cluster"),
+            _text("image_repo", "--image-repository", "registry for control-plane images"),
+        ]),
+        (_action("join", "join", "join a worker or control-plane node to the cluster", "join"), common() + [
+            _text("token", "--token", "bootstrap token from kubeadm token create", required=True),
+            _text("ca_cert_hash", "--discovery-token-ca-cert-hash", "CA certificate hash from the join output", required=True),
+            _toggle("control_plane", "--control-plane", "join as an additional control-plane node"),
+            _text("cert_key", "--certificate-key", "certificate key for control-plane join"),
+            _text("advertise", "--apiserver-advertise-address", "API server bind address"),
+            _text("node_name", "--node-name", "override the node name"),
+        ]),
+        (_action("token_create", "token create", "create a bootstrap token and print the join command", "token create"), [
+            _text("ttl", "--ttl", "token time to live, e.g. 24h"),
+            _toggle("print_join", "--print-join-command", "print the full kubeadm join command"),
+            _text("description", "--description", "token description"),
+        ]),
+        (_action("token_list", "token list", "list bootstrap tokens", "token list"), []),
+        (_action("token_delete", "token delete", "delete a bootstrap token", "token delete"), [
+            _pos("token", "<token>", "token ID or full token", required=True),
+        ]),
+        (_action("reset", "reset", "remove this node from the cluster", "reset"), common() + [
+            _toggle("force", "--force", "do not ask for confirmation"),
+            _text("certificates", "--certificates", "certificate cleanup option, e.g. all"),
+        ]),
+        (_action("upgrade_plan", "upgrade plan", "show the available Kubernetes upgrade", "upgrade plan"), common() + [
+            _text("version", "--kubernetes-version", "target Kubernetes version, e.g. 1.33.0"),
+        ]),
+        (_action("upgrade_apply", "upgrade apply", "upgrade a control-plane node", "upgrade apply"), common() + [
+            _text("version", "--kubernetes-version", "target Kubernetes version"),
+            _toggle("force", "--force", "allow unstable upgrades"),
+            _toggle("etcd_upgrade", "--etcd-upgrade", "upgrade etcd"),
+        ]),
+        (_action("certs_check", "certs check-expiration", "show certificate expiry for this node", "certs check-expiration"), []),
+        (_action("certs_renew", "certs renew", "renew node certificates", "certs renew"), [
+            _toggle("all", "all", "renew all certificates"),
+            _toggle("force", "--force", "renew even when not near expiry"),
+        ]),
+        (_action("config_images", "config images list", "list the images needed by this kubeadm version", "config images list"), [
+            _text("version", "--kubernetes-version", "Kubernetes version"),
+            _text("image_repo", "--image-repository", "registry to use for image names"),
+        ]),
+        (_action("version", "version", "print the kubeadm version", "version"), []),
+        (_action("custom", "custom…", "type any kubeadm command tail", ""), []),
+    ]
+
+
 SPECS = {
     "cilium": _collect(
         "cilium", "cilium command builder", "cilium", _cilium_actions(),
@@ -1367,10 +1539,38 @@ SPECS = {
         "helm",
         custom_ids=("custom",),
     ),
+    "kind": _collect(
+        "kind", "kind command builder", "kind", _kind_actions(),
+        "Build kind CLI commands for local clusters, nodes, logs, images, and versions.",
+        "create · delete · get clusters · export logs · load docker-image · build · version",
+        "kind",
+        custom_ids=("custom",),
+    ),
+    "jq": _collect(
+        "jq", "jq command builder", "jq", _jq_actions(),
+        "Build jq JSON filter commands with raw, compact, sort, slurp, and input flags.",
+        "filter · raw · compact · sort keys · slurp · null input · raw input",
+        "jq",
+        custom_ids=("custom",),
+    ),
+    "yq": _collect(
+        "yq", "yq command builder", "yq", _yq_actions(),
+        "Build yq YAML/JSON/XML expression commands with in-place and output flags.",
+        "eval · eval-all · read · in-place · output format · pretty",
+        "yq",
+        custom_ids=("custom",),
+    ),
+    "kubeadm": _collect(
+        "kubeadm", "kubeadm command builder", "kubeadm", _kubeadm_actions(),
+        "Build kubeadm commands for init, join, tokens, reset, upgrades, and certificates.",
+        "init · join · token · reset · upgrade plan/apply · certs · config images · version",
+        "kubeadm",
+        custom_ids=("custom",),
+    ),
 }
 
 TOOL_KEYS = ["kubectl", "cilium", "vault", "cnpg", "argo", "longhorn", "velero",
-             "ctr", "crictl", "etcdctl", "helm"]
+             "ctr", "crictl", "etcdctl", "helm", "kind", "jq", "yq", "kubeadm"]
 TOOL_META = {
     "kubectl": {
         "label": "kubectl",
@@ -1437,6 +1637,30 @@ TOOL_META = {
         "command": "helm",
         "blurb": SPECS["helm"].blurb,
         "search": "helm helmfile command builder repo install upgrade rollback status template lint package pull " + SPECS["helm"].blurb,
+    },
+    "kind": {
+        "label": "kind",
+        "command": "kind",
+        "blurb": SPECS["kind"].blurb,
+        "search": "kind local cluster docker test create delete nodes logs " + SPECS["kind"].blurb,
+    },
+    "jq": {
+        "label": "jq",
+        "command": "jq",
+        "blurb": SPECS["jq"].blurb,
+        "search": "jq json filter query raw compact slurp keys " + SPECS["jq"].blurb,
+    },
+    "yq": {
+        "label": "yq",
+        "command": "yq",
+        "blurb": SPECS["yq"].blurb,
+        "search": "yq yaml json expression eval in-place read " + SPECS["yq"].blurb,
+    },
+    "kubeadm": {
+        "label": "kubeadm",
+        "command": "kubeadm",
+        "blurb": SPECS["kubeadm"].blurb,
+        "search": "kubeadm init join token reset upgrade certs images bootstrap node " + SPECS["kubeadm"].blurb,
     },
 }
 

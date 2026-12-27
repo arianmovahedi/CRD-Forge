@@ -81,9 +81,9 @@ The root menu has three entries: `CRDs` (area), `Helm chart builder`, and
 `CLI Tools` (area). `menu_page` tracks the current level:
 
 - `root` — the three top-level areas.
-- `crds` — the 28 ecosystems from `schema.sections()`.
+- `crds` — the 33 ecosystems from `schema.sections()`.
 - `section` — kinds inside the selected ecosystem (`menu_section`).
-- `cli` — the five CLI tool builders.
+- `cli` — the fifteen CLI tool builders.
 
 `menu_entries()` returns tagged entries (`area`, `section`, `kind`, `helm`,
 `tool`) for drawing and activation. Search from non-section pages matches all
@@ -174,7 +174,7 @@ The web server also exposes live package functions:
 - `/api/emit` calls `emit.render_docs()` with the requested values, comments,
   `indent`, and `wrap` (under a lock because emitter format globals are shared).
 - `/api/render-template` calls `helm.expand_helm()`.
-- `/api/kinds` filters `schema.BUNDLED` (361 total) and returns the 26
+- `/api/kinds` filters `schema.BUNDLED` (369 total) and returns the 33
   section names.
 - `/api/config` returns the active config and TOML; `/api/path` builds a save
   path.

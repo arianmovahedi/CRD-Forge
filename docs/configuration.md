@@ -51,6 +51,18 @@ and defaults, opens it, then loads it again and reports TOML errors.
 | `report_dir` | string | `"reports"` | Folder for exported Markdown/HTML cluster reports. |
 | `changelog_size` | integer, 10–5000 | `200` | Maximum number of entries kept in the local apply change log (`.changelog.json` next to `config.toml`). |
 | `wait_timeout` | integer, 1–3600 | `60` | Seconds to poll for applied resources to become Ready on the Wait screen (`w` on the Done screen). |
+| `default_namespace` | string | `""` | Namespace filled into `metadata.namespace` when you open a new namespaced kind (`""` means no default). |
+| `editor` | string | `""` | Command for the external editor (`""` uses `VISUAL`, then `EDITOR`). |
+| `auto_wait_ready` | boolean | `false` | Open the Wait for ready screen automatically after a successful apply. |
+| `drift_dir` | string | `""` | Folder for the drift view (`""` uses `save_dir`). |
+| `command_timeout` | integer, 1–3600 | `30` | Default timeout in seconds for kubectl and helm calls that do not set their own timeout. |
+| `notify_webhook` | string | `""` | Webhook URL for failure notices (Slack, Teams, Discord, or generic JSON). |
+| `backup_keep` | integer, 1–1000 | `20` | Number of backup archives to keep in `backup_dir`. Older `crdforge-backup-*` files are removed. |
+| `redact_on_export` | boolean | `true` | Mask Secret values in exported GitOps bundles and reports. |
+| `kubeconfig` | string | `""` | Path to a kubeconfig file (`""` uses the standard `KUBECONFIG` behavior). |
+| `argocd_repo_url` | string | `""` | Default Git repository URL for Argo CD export and copy format. |
+| `argocd_project` | string | `"default"` | Default Argo CD project for exported Applications. |
+| `argocd_path` | string | `"."` | Default path inside the Git repository for Argo CD export. |
 
 ## Default file
 
@@ -141,6 +153,44 @@ changelog_size = 200
 # seconds to wait for resources to become Ready after apply
 # range: 1..3600
 wait_timeout = 60
+
+# namespace filled into new namespaced objects
+default_namespace = ""
+
+# command used for the external editor ('' = VISUAL/EDITOR)
+editor = ""
+
+# open Wait for ready after a successful apply
+auto_wait_ready = false
+
+# folder for the drift view ('' = save_dir)
+drift_dir = ""
+
+# default timeout in seconds for kubectl and helm calls
+# range: 1..3600
+command_timeout = 30
+
+# webhook URL for failure notices
+notify_webhook = ""
+
+# number of backup archives to keep
+# range: 1..1000
+backup_keep = 20
+
+# mask Secret values in exported bundles and reports
+redact_on_export = true
+
+# path to a kubeconfig file ('' = default KUBECONFIG)
+kubeconfig = ""
+
+# default Git repository URL for Argo CD export
+argocd_repo_url = ""
+
+# default Argo CD project for exported Applications
+argocd_project = "default"
+
+# default path inside the Git repository for Argo CD export
+argocd_path = "."
 ```
 
 ## Behavior notes
@@ -205,3 +255,4 @@ wait_timeout = 60
   for one run. In Docker, `CRDFORGE_WEB_PORT` sets the docs port.
 - The docs web server binds to `127.0.0.1` unless `--host` says otherwise.
   Use `--host 0.0.0.0` in a container so the published port can reach it.
+

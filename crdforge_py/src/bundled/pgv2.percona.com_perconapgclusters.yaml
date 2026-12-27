@@ -1,0 +1,94 @@
+# crdforge bundled schema for PerconaPGCluster
+{
+  "apiVersion": "apiextensions.k8s.io/v1",
+  "kind": "CustomResourceDefinition",
+  "metadata": {
+    "name": "perconapgclusters.pgv2.percona.com"
+  },
+  "spec": {
+    "group": "pgv2.percona.com",
+    "names": {
+      "kind": "PerconaPGCluster",
+      "listKind": "PerconaPGClusterList",
+      "plural": "perconapgclusters",
+      "singular": "perconapgcluster"
+    },
+    "scope": "Namespaced",
+    "versions": [
+      {
+        "name": "v2",
+        "served": true,
+        "storage": true,
+        "schema": {
+          "openAPIV3Schema": {
+            "type": "object",
+            "description": "PerconaPGCluster is a managed PostgreSQL cluster.",
+            "properties": {
+              "apiVersion": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "object"
+              },
+              "spec": {
+                "type": "object",
+                "properties": {
+                  "crVersion": {
+                    "type": "string",
+                    "description": "Operator version for this cluster"
+                  },
+                  "secretsName": {
+                    "type": "string",
+                    "description": "Name of the Secret with system passwords"
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "PostgreSQL image"
+                  },
+                  "instances": {
+                    "type": "array",
+                    "description": "PostgreSQL instance groups",
+                    "items": {
+                      "type": "object",
+                      "description": "Instance group definition",
+                      "x-kubernetes-preserve-unknown-fields": true
+                    }
+                  },
+                  "proxy": {
+                    "type": "object",
+                    "description": "pgBouncer proxy settings",
+                    "x-kubernetes-preserve-unknown-fields": true
+                  },
+                  "backups": {
+                    "type": "object",
+                    "description": "Backup schedules and storage",
+                    "x-kubernetes-preserve-unknown-fields": true
+                  },
+                  "pmm": {
+                    "type": "object",
+                    "description": "Percona Monitoring and Management settings",
+                    "x-kubernetes-preserve-unknown-fields": true
+                  },
+                  "pause": {
+                    "type": "boolean",
+                    "description": "Pause the cluster"
+                  },
+                  "unmanaged": {
+                    "type": "boolean",
+                    "description": "Do not let the operator manage the cluster"
+                  }
+                },
+                "required": [
+                  "instances"
+                ]
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

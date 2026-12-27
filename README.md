@@ -13,8 +13,8 @@ repo root: `crdforge_py/`, `pyproject.toml`, `docs/`, and the Docker files.
 
 ## Features
 
-- Browse 361 bundled CRD, native Kubernetes, and configuration types, grouped
-  into 28 sections.
+- Browse 369 bundled CRD, native Kubernetes, and configuration types, grouped
+  into 33 sections.
 - Kubeadm configuration section: `InitConfiguration`, `JoinConfiguration`,
   `ClusterConfiguration`, `ResetConfiguration`, `UpgradeConfiguration`,
   `Cluster` (kind), `KubeProxyConfiguration`, `KubeSchedulerConfiguration`,

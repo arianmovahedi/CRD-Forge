@@ -52,6 +52,7 @@ def run_inner(edit_file, edit_chart=None):
     try:
         while not app.quit:
             app.expire_message()
+            app.tick()
             render.draw(screen, app)
             screen.refresh()
             raw = reader.poll(0.1)

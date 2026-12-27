@@ -8,6 +8,8 @@ import shutil
 import tarfile
 import time
 
+from . import config as config_mod
+
 _SKIP_DIRS = {"__pycache__", ".git", ".hg", ".svn", "node_modules"}
 _SAVED_EXTS = (".yaml", ".yml", ".json", ".toml", ".conf", ".cfg",
                ".service", ".conflist", ".list", ".repo")
@@ -130,7 +132,9 @@ def create_backup(backup_dir, sources=(), extra_files=None, meta=None):
             info.mtime = int(time.time())
             tf.addfile(info, io.BytesIO(data))
             files.append("backup.json")
-        return {"ok": True, "path": path, "files": files, "error": None}
+        removed = prune_backups(backup_dir)
+        return {"ok": True, "path": path, "files": files, "error": None,
+                "removed": removed}
     except (OSError, tarfile.TarError) as exc:
         try:
             if os.path.exists(path):
@@ -138,6 +142,26 @@ def create_backup(backup_dir, sources=(), extra_files=None, meta=None):
         except OSError:
             pass
         return {"ok": False, "path": None, "files": [], "error": str(exc)}
+
+
+def prune_backups(backup_dir, keep=None):
+    """Delete the oldest backup archives so at most ``keep`` remain."""
+    if keep is None:
+        try:
+            keep = int(config_mod.get("backup_keep") or 20)
+        except (TypeError, ValueError):
+            keep = 20
+    keep = max(1, int(keep))
+    rows = [r for r in list_backups(backup_dir)
+            if str(r.get("name") or "").startswith("crdforge-backup-")]
+    removed = []
+    for row in rows[keep:]:
+        try:
+            os.remove(row["path"])
+            removed.append(row["path"])
+        except OSError:
+            continue
+    return removed
 
 
 def list_backups(backup_dir):

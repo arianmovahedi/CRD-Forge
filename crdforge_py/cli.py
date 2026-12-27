@@ -232,7 +232,8 @@ def redact(file, out):
 def drift(directory, context):
     """Compare saved manifests in a folder with the live cluster."""
     from . import drift as driftmod
-    directory = directory or config_mod.load_safe().get("save_dir", ".")
+    cfg = config_mod.load_safe()
+    directory = directory or cfg.get("drift_dir") or cfg.get("save_dir", ".")
     res = driftmod.scan(context, directory)
     rows = res.get("rows") or []
     if not rows:
@@ -244,6 +245,111 @@ def drift(directory, context):
     click.echo("")
     click.echo(f"{counts.get('in-sync', 0)} in sync, {counts.get('changed', 0)} changed, "
                f"{counts.get('missing', 0)} missing, {counts.get('error', 0)} error(s)")
+
+
+
+@cli.group()
+def services():
+    """Optional service integrations: Git hosting, object storage, secrets, registry."""
+    pass
+
+
+@services.command("status")
+def services_status():
+    """Show which service tools and settings are ready."""
+    from . import services as servicesmod
+    for row in servicesmod.status():
+        mark = "READY" if row.get("ready") else "NOT READY"
+        click.echo(f"{row.get('label', ''):<20} {mark:<9} {row.get('detail', '')}")
+
+
+@services.command("git-export")
+@click.argument("directory", required=False, type=click.Path(path_type=str))
+@click.option("--out", default=None, type=click.Path(path_type=str),
+              help="Output folder (default: DIRECTORY/gitops)")
+@click.option("--name", default="crdforge-app", show_default=True,
+              help="Argo CD Application name")
+def services_git_export(directory, out, name):
+    """Write saved manifests, kustomization.yaml, and an Argo CD Application."""
+    from . import services as servicesmod
+    cfg = config_mod.load_safe()
+    directory = directory or cfg.get("save_dir", ".")
+    res = servicesmod.gitops_bundle(directory, out_dir=out, app_name=name, config=cfg)
+    if not res.get("ok"):
+        raise click.ClickException(res.get("error") or "GitOps export failed")
+    click.echo(f"wrote GitOps bundle to {res['directory']} ({len(res.get('files') or [])} files)")
+    for path in res.get("files") or []:
+        click.echo(f"  {path}")
+    click.echo("Secret values masked: " + ("yes" if res.get("redacted") else "no"))
+
+
+@services.command("git-push")
+@click.argument("directory", required=False, default=".", type=click.Path(path_type=str))
+@click.option("--message", default=None, help="Commit message")
+@click.option("--remote", default="origin", show_default=True, help="Git remote")
+@click.option("--branch", default=None, help="Branch to push")
+def services_git_push(directory, message, remote, branch):
+    """Commit and push a Git repository folder."""
+    from . import services as servicesmod
+    res = servicesmod.git_push(directory, message=message, remote=remote, branch=branch)
+    if not res.get("ok"):
+        raise click.ClickException(res.get("error") or "git push failed")
+    click.echo(res.get("output") or "pushed")
+
+
+@services.command("upload")
+@click.argument("file", type=click.Path(path_type=str))
+@click.option("--dest", default=None, help="Destination URL or bucket path")
+@click.option("--tool", default=None, help="Storage CLI to use: aws, mc, rclone, gsutil, azcopy")
+def services_upload(file, dest, tool):
+    """Upload one file to object storage with an installed CLI."""
+    from . import services as servicesmod
+    res = servicesmod.upload_file(file, dest=dest, tool=tool)
+    if not res.get("ok"):
+        raise click.ClickException(res.get("error") or "upload failed")
+    click.echo(res.get("output") or res.get("command") or "uploaded")
+
+
+@services.command("import-secret")
+@click.argument("provider", type=click.Choice(["vault", "aws", "azure", "onepassword"]))
+@click.argument("ref")
+@click.option("--name", default=None, help="Kubernetes Secret name")
+@click.option("--namespace", default=None, help="Kubernetes namespace")
+@click.option("--type", "secret_type", default="Opaque", show_default=True,
+              help="Kubernetes Secret type")
+@click.option("--out", default=None, type=click.Path(path_type=str),
+              help="Write YAML to this file instead of stdout")
+def services_import_secret(provider, ref, name, namespace, secret_type, out):
+    """Read a secret from a manager and write a Kubernetes Secret manifest."""
+    from . import services as servicesmod
+    import os
+    res = servicesmod.import_secret(provider, ref, name=name, namespace=namespace,
+                                    secret_type=secret_type)
+    if not res.get("ok"):
+        raise click.ClickException(res.get("error") or "secret import failed")
+    if out:
+        parent = os.path.dirname(os.path.abspath(out))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(out, "w", encoding="utf-8") as fh:
+            fh.write(res["manifest"])
+        click.echo(f"wrote {out}")
+    else:
+        click.echo(res["manifest"], nl=False)
+
+
+@services.command("check-image")
+@click.argument("image")
+@click.option("--tool", default=None, help="Registry CLI to use: skopeo, crane, docker")
+def services_check_image(image, tool):
+    """Check that an image exists in its registry."""
+    from . import services as servicesmod
+    res = servicesmod.check_image(image, tool=tool)
+    if not res.get("ok"):
+        raise click.ClickException(res.get("error") or "registry check failed")
+    click.echo(f"OK {image}")
+    if res.get("digest"):
+        click.echo(f"digest: {res['digest']}")
 
 
 def main():

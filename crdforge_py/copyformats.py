@@ -52,14 +52,17 @@ def kustomization(docs, path=None):
     return yaml.safe_dump(data, sort_keys=False, default_flow_style=False)
 
 
-def argocd_application(docs, path=None, name=None, namespace=None):
+def argocd_application(docs, path=None, name=None, namespace=None,
+                       repo_url=None, project=None, target_path=None):
     """Return an Argo CD Application that points at the manifest folder."""
     docs = [d for d in (docs or []) if isinstance(d, dict)]
     first = _meta(docs[0]) if docs else {}
     app_name = name or (str(first.get("name") or "") + "-app"
                         if first.get("name") else "my-app")
     dest_ns = namespace or str(first.get("namespace") or "") or "default"
-    if path:
+    if target_path:
+        source_path = target_path
+    elif path:
         source_path = os.path.dirname(path) or "."
     else:
         source_path = "."
@@ -68,9 +71,9 @@ def argocd_application(docs, path=None, name=None, namespace=None):
         "kind": "Application",
         "metadata": {"name": app_name, "namespace": "argocd"},
         "spec": {
-            "project": "default",
+            "project": project or "default",
             "source": {
-                "repoURL": "https://git.example.com/REPLACE_ME.git",
+                "repoURL": repo_url or "https://git.example.com/REPLACE_ME.git",
                 "targetRevision": "HEAD",
                 "path": source_path,
             },
@@ -84,7 +87,8 @@ def argocd_application(docs, path=None, name=None, namespace=None):
     return yaml.safe_dump(data, sort_keys=False, default_flow_style=False)
 
 
-def build(fmt, docs, path=None, context=None, name=None, namespace=None):
+def build(fmt, docs, path=None, context=None, name=None, namespace=None,
+          repo_url=None, project=None, target_path=None):
     """Return copy text for ``fmt`` or raise ``ValueError``."""
     docs = [d for d in (docs or []) if d is not None]
     if fmt == "yaml":
@@ -96,5 +100,7 @@ def build(fmt, docs, path=None, context=None, name=None, namespace=None):
     if fmt == "kustomize":
         return kustomization(docs, path=path)
     if fmt == "argocd":
-        return argocd_application(docs, path=path, name=name, namespace=namespace)
+        return argocd_application(docs, path=path, name=name, namespace=namespace,
+                                  repo_url=repo_url, project=project,
+                                  target_path=target_path)
     raise ValueError(f"unknown copy format: {fmt}")
