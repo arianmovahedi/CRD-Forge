@@ -523,9 +523,14 @@ RAW_PAGES += [
 
         ```sh
         crdforge edit FILE
+        crdforge edit chart CHART_DIR
+        crdforge edit helm CHART_DIR
+        crdforge helm edit CHART_DIR
         ```
 
         `FILE` is a path to a YAML manifest or a multi-document YAML file.
+        `CHART_DIR` is an existing Helm chart directory. All three Helm chart
+        forms load the chart in the Helm screen.
 
         ## Behavior
 
@@ -546,6 +551,8 @@ RAW_PAGES += [
         ```sh
         crdforge edit db.yaml
         crdforge edit multi.yaml
+        crdforge edit chart ./web-chart
+        crdforge helm edit ./web-chart
         ```
 
         ## Error cases

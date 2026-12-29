@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crdforge manifest editor</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  body { margin: 0; padding: 18px; background: #0b1219; color: #e6edf3; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; flex: 1; }
+  a, button { color: #79c0ff; }
+  button { padding: 6px 12px; border: 0; border-radius: 6px; background: #2f81f7; color: white; cursor: pointer; }
+  button.secondary { background: #263545; color: #c9d5df; }
+  input, select { padding: 6px 8px; background: #111a24; color: #e6edf3; border: 1px solid #2a3a4a; border-radius: 5px; }
+  .layout { display: grid; grid-template-columns: 240px 1fr; gap: 12px; }
+  .panel { background: #111a24; border: 1px solid #22303e; border-radius: 8px; padding: 10px; }
+  #files { list-style: none; padding: 0; margin: 8px 0 0; max-height: 65vh; overflow: auto; }
+  #files li { padding: 5px 6px; border-bottom: 1px solid #1e2a36; cursor: pointer; word-break: break-all; }
+  #files li:hover { background: #1a2836; }
+  #text { width: 100%; height: 62vh; box-sizing: border-box; background: #0b1219; color: #e6edf3; border: 1px solid #2a3a4a; border-radius: 8px; padding: 10px; font: inherit; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+  #status { min-height: 18px; color: #9fb0c0; margin-top: 6px; white-space: pre-wrap; }
+  #docs { margin-top: 6px; color: #9fb0c0; font-size: 12px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>crdforge manifest editor</h1>
+  <a href="/">docs</a>
+  <a href="/dashboard">dashboard</a>
+  <a href="/config">config</a>
+  <a href="/openapi">OpenAPI</a>
+  <button class="secondary" id="logout">logout</button>
+</header>
+<div class="row">
+  <select id="scope"><option value="">my workspace</option></select>
+  <input id="path" placeholder="folder/file.yaml" size="32">
+  <select id="kind"><option value="">insert CRD kind…</option></select>
+  <button class="secondary" id="insert">insert skeleton</button>
+  <button class="secondary" id="validate">validate</button>
+  <button id="save">save</button>
+  <label><input type="checkbox" id="submit"> submit for approval</label>
+  <input id="message" placeholder="change message" size="24">
+</div>
+<div class="layout">
+  <div class="panel">
+    <strong>files</strong>
+    <ul id="files"></ul>
+  </div>
+  <div class="panel">
+    <textarea id="text" spellcheck="false" placeholder="# kind: ConfigMap&#10;# metadata:&#10;#   name: demo"></textarea>
+    <div id="status"></div>
+    <div id="docs"></div>
+  </div>
+</div>
+<script>
+const statusEl = document.getElementById("status");
+const docsEl = document.getElementById("docs");
+const filesEl = document.getElementById("files");
+let me = {};
+function show(s) { statusEl.textContent = s; }
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || data.error || ("HTTP " + res.status));
+  return data;
+}
+function post(path, body) {
+  return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+}
+function group() { return document.getElementById("scope").value; }
+function qs(extra) {
+  const p = new URLSearchParams();
+  if (group()) p.set("group", group());
+  for (const [k, v] of Object.entries(extra || {})) if (v) p.set(k, v);
+  const s = p.toString();
+  return s ? "?" + s : "";
+}
+async function loadFiles() {
+  const data = await api("/api/manifests" + qs());
+  filesEl.innerHTML = "";
+  for (const f of data.files || []) {
+    const li = document.createElement("li");
+    li.textContent = f.path;
+    li.onclick = () => openFile(f.path);
+    filesEl.appendChild(li);
+  }
+  if (!(data.files || []).length) filesEl.innerHTML = "<li>no manifests yet</li>";
+}
+async function openFile(path) {
+  try {
+    const data = await api("/api/manifests/file" + qs({ path }));
+    document.getElementById("path").value = data.path;
+    document.getElementById("text").value = data.text || "";
+    renderValidation(data.validation);
+    show("opened " + data.path);
+  } catch (err) { show("error: " + err.message); }
+}
+function renderValidation(v) {
+  if (!v) { docsEl.textContent = ""; return; }
+  if (!v.ok) { docsEl.textContent = "invalid: " + (v.error || "unknown"); return; }
+  docsEl.textContent = (v.documents || []).map(d => `#${d.index} ${d.kind || "?"} ${d.name || ""} namespace=${d.namespace || "-"}`).join("\n");
+}
+async function loadKinds() {
+  try {
+    const data = await api("/api/kinds");
+    const sel = document.getElementById("kind");
+    for (const k of data.kinds || []) {
+      const opt = document.createElement("option");
+      opt.value = k.key; opt.textContent = k.label + " (" + k.key + ")";
+      sel.appendChild(opt);
+    }
+  } catch (_) {}
+}
+document.getElementById("insert").onclick = async () => {
+  const key = document.getElementById("kind").value;
+  if (!key) return;
+  try {
+    const data = await post("/api/emit", { key, values: {} });
+    document.getElementById("text").value = data.yaml || "";
+    show("inserted skeleton for " + key);
+  } catch (err) { show("error: " + err.message); }
+};
+document.getElementById("validate").onclick = async () => {
+  try {
+    const v = await post("/api/manifests/validate", { text: document.getElementById("text").value });
+    renderValidation(v);
+    show(v.ok ? "valid (" + v.count + " document(s))" : "invalid");
+  } catch (err) { show("error: " + err.message); }
+};
+document.getElementById("save").onclick = async () => {
+  const path = document.getElementById("path").value.trim();
+  if (!path) { show("enter a file path"); return; }
+  show("saving…");
+  try {
+    const data = await api("/api/manifests/file", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        path, group: group(), text: document.getElementById("text").value,
+        submit_approval: document.getElementById("submit").checked,
+        message: document.getElementById("message").value,
+      }),
+    });
+    renderValidation(data.validation);
+    show("saved " + data.path + (data.approval ? " · approval " + data.approval.id : ""));
+    loadFiles();
+  } catch (err) { show("error: " + err.message); }
+};
+document.getElementById("scope").onchange = loadFiles;
+document.getElementById("logout").onclick = async () => {
+  await fetch("/api/logout", { method: "POST" });
+  location.href = "/login";
+};
+(async () => {
+  try {
+    me = await fetch("/api/me").then(r => r.json()).catch(() => ({}));
+    const sel = document.getElementById("scope");
+    for (const g of me.groups || []) {
+      const opt = document.createElement("option");
+      opt.value = g; opt.textContent = "group: " + g;
+      sel.appendChild(opt);
+    }
+  } catch (_) {}
+  await loadKinds();
+  await loadFiles();
+})();
+</script>
+</body>
+</html>

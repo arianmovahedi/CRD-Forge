@@ -459,7 +459,9 @@ def provision_user(identity, config=None, provider=None):
     groups = identity.get("groups") or []
     added = []
     if groups and bool(cfg.get("sso_sync_groups", True)):
-        added = auth.sync_groups(username, groups, actor=provider)
+        from . import groupmap
+        added = groupmap.sync_user_groups(username, groups, config=cfg,
+                                          actor=provider)
     try:
         audit.log(f"sso.{provider}.login", username,
                   ("email=" + email + " " if email else "") +

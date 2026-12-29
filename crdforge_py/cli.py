@@ -28,14 +28,17 @@ def edit(file):
     """Edit an existing manifest or Helm chart in the TUI.
 
     Use 'crdforge edit FILE' for a manifest, or
-    'crdforge edit chart DIR' for a Helm chart directory.
+    'crdforge edit chart DIR' (also 'crdforge edit helm DIR' or
+    'crdforge helm edit DIR') for a Helm chart directory.
     """
-    if len(file) == 2 and file[0] == "chart":
+    if len(file) == 2 and file[0] in ("chart", "helm"):
         tui.run_with_chart(file[1])
     elif len(file) == 1:
         tui.run_with_file(file[0])
     else:
-        raise click.UsageError("usage: crdforge edit FILE | crdforge edit chart CHART_DIR")
+        raise click.UsageError(
+            "usage: crdforge edit FILE | crdforge edit chart CHART_DIR | "
+            "crdforge edit helm CHART_DIR")
 
 
 @cli.command()
@@ -115,6 +118,13 @@ def helm_init(out, name):
     """Scaffold a Helm-style chart directory."""
     root = helmmod.init_chart(out, name)
     click.echo(f"created {root}")
+
+
+@helm.command("edit")
+@click.argument("chart_dir", type=click.Path(path_type=str))
+def helm_edit(chart_dir):
+    """Load an existing Helm chart in the TUI (alias for 'crdforge edit chart')."""
+    tui.run_with_chart(chart_dir)
 
 
 @cli.group(invoke_without_command=True)
@@ -1463,6 +1473,60 @@ def quota_check(group_name, directory, as_json):
         raise SystemExit(1)
 
 
+@quota.command("manifest")
+@click.argument("group_name")
+@click.argument("namespace")
+@click.option("--name", default="crdforge-team-quota", show_default=True,
+              help="ResourceQuota object name")
+@click.option("--cpu", default="", help="Override CPU limit")
+@click.option("--memory", default="", help="Override memory limit")
+@click.option("--storage", default="", help="Override storage limit")
+@click.option("--out", default=None, type=click.Path(path_type=str),
+              help="Write the manifest to this file")
+def quota_manifest(group_name, namespace, name, cpu, memory, storage, out):
+    """Print the linked Kubernetes ResourceQuota YAML for one namespace."""
+    from . import teamquota
+    try:
+        text = teamquota.resource_quota_manifest(
+            group_name, namespace, name=name, cpu=cpu, memory=memory,
+            storage=storage)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    if out:
+        with open(out, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        click.echo(f"wrote {out}")
+    else:
+        click.echo(text, nl=False)
+
+
+@quota.command("cluster")
+@click.argument("group_name")
+@click.option("--context", default=None, help="kubeconfig context")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON")
+def quota_cluster(group_name, context, as_json):
+    """Show live ResourceQuota rows linked to a team by label."""
+    from . import teamquota
+    import json as jsonmod
+    try:
+        result = teamquota.cluster_usage(group_name, context=context)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    if as_json:
+        click.echo(jsonmod.dumps(result, indent=2))
+        return
+    if result.get("error"):
+        raise click.ClickException(result["error"])
+    rows = result.get("rows") or []
+    if not rows:
+        click.echo("no cluster ResourceQuota rows with label crdforge.io/team=" + result["group"])
+        return
+    for row in rows:
+        click.echo(f"{row['namespace']}/{row['name']}  worst={row.get('worst')}%  level={row.get('level')}")
+        for entry in row.get("entries") or []:
+            click.echo(f"  {entry['resource']}: {entry['used']} / {entry['hard']} ({entry['percent']}%)")
+
+
 # ---- global search ---------------------------------------------------------
 
 @cli.command("search")
@@ -1538,10 +1602,13 @@ def version_diff(old_id, new_id, as_json):
         click.echo(result["text"])
 
 
-@cli.command("sso")
+@cli.group("sso", invoke_without_command=True)
 @click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON")
-def sso_cmd(as_json):
-    """Show OIDC and SAML login status and callback URLs."""
+@click.pass_context
+def sso_cmd(ctx, as_json):
+    """Show SSO status, or manage SSO group mapping rules."""
+    if ctx.invoked_subcommand is not None:
+        return
     from . import sso
     import json as jsonmod
     cfg = config_mod.load_safe()
@@ -1557,6 +1624,455 @@ def sso_cmd(as_json):
             click.echo("oidc callback: " + status["oidc_redirect_uri"])
         if status.get("saml_acs_url"):
             click.echo("saml ACS: " + status["saml_acs_url"])
+
+
+@sso_cmd.group("group-map")
+def sso_group_map():
+    """Manage SSO claim to local group mapping rules."""
+    pass
+
+
+@sso_group_map.command("add")
+@click.argument("claim")
+@click.argument("group_name")
+@click.option("--auto-create", is_flag=True, default=False,
+              help="Create the local group when it does not exist")
+@click.option("--disabled", is_flag=True, default=False, help="Save rule as disabled")
+def sso_group_map_add(claim, group_name, auto_create, disabled):
+    """Add or update one SSO group mapping rule."""
+    from . import groupmap
+    try:
+        row = groupmap.add_rule(claim, group_name, auto_create=auto_create,
+                                enabled=not disabled)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"{row['id']}  {row['claim']} -> {row['group']} "
+               f"auto_create={row['auto_create']} enabled={row['enabled']}")
+
+
+@sso_group_map.command("list")
+def sso_group_map_list():
+    """List SSO group mapping rules."""
+    from . import groupmap
+    rows = groupmap.list_rules()
+    if not rows:
+        click.echo("no SSO group mapping rules")
+        return
+    for row in rows:
+        click.echo(f"{row['id']}  {row['claim']} -> {row['group']} "
+                   f"auto_create={row['auto_create']} enabled={row['enabled']}")
+
+
+@sso_group_map.command("remove")
+@click.argument("rule_id")
+def sso_group_map_remove(rule_id):
+    """Remove one SSO group mapping rule."""
+    from . import groupmap
+    if not groupmap.remove_rule(rule_id):
+        raise click.ClickException(f"rule not found: {rule_id}")
+    click.echo(f"removed {rule_id}")
+
+
+# ---- MFA for local accounts ------------------------------------------------
+
+@user.command("mfa-setup")
+@click.argument("username")
+def user_mfa_setup(username):
+    """Start MFA setup for a local user and print the secret and recovery codes."""
+    from . import mfa
+    try:
+        row = mfa.setup_mfa(username)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"secret: {row['secret']}")
+    click.echo(f"uri: {row['uri']}")
+    click.echo("recovery codes: " + ", ".join(row["recovery_codes"]))
+    click.echo(f"confirm with: crdforge user mfa-confirm {username} CODE")
+
+
+@user.command("mfa-confirm")
+@click.argument("username")
+@click.argument("code")
+def user_mfa_confirm(username, code):
+    """Confirm one TOTP code and enable MFA."""
+    from . import mfa
+    try:
+        mfa.confirm_mfa(username, code)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"MFA enabled for {username}")
+
+
+@user.command("mfa-disable")
+@click.argument("username")
+def user_mfa_disable(username):
+    """Disable and remove MFA for a user."""
+    from . import mfa
+    if not mfa.disable_mfa(username):
+        raise click.ClickException(f"MFA is not configured for {username}")
+    click.echo(f"MFA disabled for {username}")
+
+
+@user.command("mfa-status")
+@click.argument("username")
+def user_mfa_status(username):
+    """Show MFA status for a user."""
+    from . import mfa
+    row = mfa.status(username)
+    click.echo(f"configured: {row['configured']}")
+    click.echo(f"enabled: {row['enabled']}")
+    click.echo(f"recovery codes left: {row['recovery_codes_left']}")
+
+
+@user.command("mfa-reset")
+@click.argument("username")
+def user_mfa_reset(username):
+    """Reset MFA for a user (same as mfa-disable)."""
+    from . import mfa
+    if not mfa.reset_mfa(username, actor="admin-cli"):
+        raise click.ClickException(f"MFA is not configured for {username}")
+    click.echo(f"MFA reset for {username}")
+
+
+# ---- namespace requests ----------------------------------------------------
+
+@cli.group("namespace")
+def namespace_group():
+    """Request, approve, and provision team namespaces."""
+    pass
+
+
+@namespace_group.command("request")
+@click.argument("group_name")
+@click.argument("namespace")
+@click.option("--cluster", default="", help="Target cluster context")
+@click.option("--requester", default="cli", help="Requester username")
+@click.option("--reason", default="", help="Request reason")
+@click.option("--cpu", default="", help="CPU limit for this namespace")
+@click.option("--memory", default="", help="Memory limit for this namespace")
+@click.option("--storage", default="", help="Storage limit for this namespace")
+def namespace_request(group_name, namespace, cluster, requester, reason,
+                      cpu, memory, storage):
+    """Submit a namespace request for a team."""
+    from . import namespaces
+    try:
+        row = namespaces.request_namespace(
+            group_name, namespace, cluster_name=cluster, requester=requester,
+            reason=reason, cpu=cpu, memory=memory, storage=storage)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(namespaces.format_request(row))
+
+
+@namespace_group.command("list")
+@click.option("--status", default=None, help="Filter by status")
+@click.option("--group", "group_name", default=None, help="Filter by group")
+def namespace_list(status, group_name):
+    """List namespace requests."""
+    from . import namespaces
+    rows = namespaces.list_requests(status=status, group=group_name)
+    if not rows:
+        click.echo("no namespace requests")
+        return
+    for row in rows:
+        click.echo(namespaces.format_request(row))
+
+
+@namespace_group.command("show")
+@click.argument("req_id")
+def namespace_show(req_id):
+    """Show one namespace request."""
+    from . import namespaces
+    row = namespaces.get_request(req_id)
+    if row is None:
+        raise click.ClickException(f"namespace request not found: {req_id}")
+    for key in ("id", "status", "group", "namespace", "cluster", "requester",
+                "reviewer", "reason", "note", "cpu", "memory", "storage",
+                "manifest_path"):
+        click.echo(f"{key}: {row.get(key, '')}")
+
+
+@namespace_group.command("approve")
+@click.argument("req_id")
+@click.option("--reviewer", default="cli", help="Reviewer name")
+@click.option("--note", default="", help="Review note")
+def namespace_approve(req_id, reviewer, note):
+    """Approve a namespace request."""
+    from . import namespaces
+    try:
+        row = namespaces.approve_request(req_id, reviewer=reviewer, note=note)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(namespaces.format_request(row))
+
+
+@namespace_group.command("reject")
+@click.argument("req_id")
+@click.option("--reviewer", default="cli", help="Reviewer name")
+@click.option("--note", default="", help="Reason")
+def namespace_reject(req_id, reviewer, note):
+    """Reject a namespace request."""
+    from . import namespaces
+    try:
+        row = namespaces.reject_request(req_id, reviewer=reviewer, note=note)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(namespaces.format_request(row))
+
+
+@namespace_group.command("provision")
+@click.argument("req_id")
+@click.option("--context", default=None, help="kubeconfig context for apply")
+@click.option("--apply", is_flag=True, default=False,
+              help="Run kubectl apply after writing the manifest")
+def namespace_provision(req_id, context, apply):
+    """Write the Namespace and ResourceQuota manifest for an approved request."""
+    from . import namespaces
+    try:
+        row = namespaces.provision_request(req_id, context=context, apply=apply)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"{row['id']} provisioned {row['group']}/{row['namespace']}")
+    click.echo(f"manifest: {row['manifest_path']}")
+    if row.get("applied") is not None:
+        click.echo(f"applied: {row['applied']}")
+
+
+# ---- team dashboard --------------------------------------------------------
+
+@cli.command("dashboard")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON")
+@click.option("--scan", is_flag=True, default=False,
+              help="Run a fresh drift scan for each team workspace")
+@click.option("--context", default=None, help="kubeconfig context for drift scans")
+def dashboard_cmd(as_json, scan, context):
+    """Show team quota use, pending approvals, and drift."""
+    from . import dashboard
+    import json as jsonmod
+    if scan:
+        from . import workspaces
+        for group in workspaces.list_groups():
+            try:
+                dashboard.scan_team_drift(group["name"], context=context)
+            except ValueError:
+                pass
+    data = dashboard.team_dashboard()
+    if as_json:
+        click.echo(jsonmod.dumps(data, indent=2))
+    else:
+        click.echo(dashboard.format_dashboard(data))
+
+
+# ---- cluster and namespace permissions ------------------------------------
+
+@cli.group()
+def permission():
+    """Set cluster and namespace access rules for users and groups."""
+    pass
+
+
+@permission.command("set")
+@click.option("--user", "subject", default=None, help="Username")
+@click.option("--group", "group_subject", default=None, help="Group name")
+@click.option("--cluster", default="*", show_default=True, help="Cluster context or *")
+@click.option("--namespace", default="*", show_default=True, help="Namespace or *")
+@click.option("--access", type=click.Choice(["read", "write", "apply", "approve", "admin"]),
+              default="read", show_default=True)
+def permission_set(subject, group_subject, cluster, namespace, access):
+    """Create or update one cluster/namespace permission rule."""
+    from . import permissions
+    if bool(subject) == bool(group_subject):
+        raise click.ClickException("use exactly one of --user or --group")
+    kind = "user" if subject else "group"
+    name = subject or group_subject
+    try:
+        row = permissions.set_permission(name, cluster=cluster, namespace=namespace,
+                                         access=access, subject_type=kind)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"{row['id']}  {row['subject_type']}:{row['subject']} "
+               f"cluster={row['cluster']} namespace={row['namespace']} access={row['access']}")
+
+
+@permission.command("list")
+@click.option("--user", "subject", default=None, help="Filter by username")
+@click.option("--group", "group_subject", default=None, help="Filter by group")
+def permission_list(subject, group_subject):
+    """List cluster/namespace permission rules."""
+    from . import permissions
+    rows = permissions.list_permissions(subject=subject, subject_type="user" if subject else None)
+    if group_subject:
+        rows = permissions.list_permissions(subject=group_subject, subject_type="group")
+    click.echo(permissions.format_rules(rows))
+
+
+@permission.command("remove")
+@click.argument("permission_id")
+def permission_remove(permission_id):
+    """Remove one permission rule."""
+    from . import permissions
+    if not permissions.remove_permission(permission_id):
+        raise click.ClickException(f"permission not found: {permission_id}")
+    click.echo(f"removed {permission_id}")
+
+
+@permission.command("check")
+@click.argument("username")
+@click.option("--cluster", default=None, help="Cluster context")
+@click.option("--namespace", default=None, help="Namespace")
+@click.option("--access", default="read", help="Needed access level")
+def permission_check(username, cluster, namespace, access):
+    """Check whether a user can access a cluster/namespace."""
+    from . import permissions
+    try:
+        ok = permissions.check(username, cluster=cluster, namespace=namespace,
+                               access=access)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    if ok:
+        click.echo("allowed")
+    else:
+        click.echo("denied")
+        raise SystemExit(1)
+
+
+# ---- database migrations and backups --------------------------------------
+
+@cli.group("db")
+def db_group():
+    """Run database migrations and backup or restore the database."""
+    pass
+
+
+@db_group.command("upgrade")
+@click.option("--revision", default="head", show_default=True, help="Target revision")
+def db_upgrade(revision):
+    """Upgrade database tables with Alembic."""
+    from . import migrationlib
+    try:
+        click.echo(migrationlib.upgrade(revision=revision))
+    except Exception as exc:
+        raise click.ClickException(str(exc))
+
+
+@db_group.command("current")
+@click.option("--history", "show_history", is_flag=True, default=False,
+              help="Show migration history instead")
+def db_current(show_history):
+    """Show the current Alembic revision."""
+    from . import migrationlib
+    try:
+        text = migrationlib.history() if show_history else migrationlib.current()
+    except Exception as exc:
+        raise click.ClickException(str(exc))
+    click.echo(text or "no revision")
+
+
+@db_group.command("backup")
+@click.option("--dir", "backup_dir", default=None, type=click.Path(path_type=str),
+              help="Backup folder (default: backup_dir)")
+def db_backup_cmd(backup_dir):
+    """Back up the SQLite or PostgreSQL database."""
+    from . import dbbackup
+    res = dbbackup.backup_database(backup_dir=backup_dir)
+    if not res.get("ok"):
+        raise click.ClickException(res.get("error") or "backup failed")
+    click.echo(f"{res['backend']} backup: {res['path']} ({res['bytes']} bytes)")
+
+
+@db_group.command("backups")
+@click.option("--dir", "backup_dir", default=None, type=click.Path(path_type=str))
+def db_backups_cmd(backup_dir):
+    """List database backups."""
+    from . import dbbackup
+    rows = dbbackup.list_database_backups(backup_dir=backup_dir)
+    if not rows:
+        click.echo("no database backups")
+        return
+    for row in rows:
+        click.echo(f"{row['name']}  {row['size']} bytes  {row['path']}")
+
+
+@db_group.command("restore")
+@click.argument("archive", type=click.Path(path_type=str))
+@click.option("--target", default=None, help="Target database path or name")
+def db_restore(archive, target):
+    """Restore a database backup. A safety copy is made first."""
+    from . import dbbackup
+    res = dbbackup.restore_database(archive, target=target)
+    if not res.get("ok"):
+        raise click.ClickException(res.get("error") or "restore failed")
+    click.echo(f"restored {res['backend']} database: {res['path']}")
+    if res.get("safety_backup"):
+        click.echo(f"safety backup: {res['safety_backup']}")
+
+
+@db_group.command("restore-test")
+@click.argument("archive", type=click.Path(path_type=str))
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON")
+def db_restore_test(archive, as_json):
+    """Restore a backup into a temp folder and check it."""
+    from . import dbbackup
+    import json as jsonmod
+    res = dbbackup.test_restore_database(archive)
+    if as_json:
+        click.echo(jsonmod.dumps(res, indent=2))
+    elif res.get("ok"):
+        click.echo(f"restore test ok: {res.get('bytes', 0)} bytes, "
+                   f"users={res.get('users', 0)} groups={res.get('groups', 0)}")
+    else:
+        click.echo(f"restore test failed: {res.get('error')}")
+    if not res.get("ok"):
+        raise SystemExit(1)
+
+
+@cli.group("backup")
+def backup_group():
+    """Run or inspect scheduled database and file backups."""
+    pass
+
+
+@backup_group.command("run")
+@click.option("--scheduled-only", is_flag=True, default=False,
+              help="Run only when the schedule is due")
+def backup_run(scheduled_only):
+    """Run one database and file backup now."""
+    from . import backupsched
+    res = backupsched.run_scheduled(force=not scheduled_only)
+    if res.get("skipped"):
+        click.echo(f"skipped: {res.get('reason')}")
+        return
+    if not res.get("ok"):
+        raise click.ClickException("; ".join(res.get("errors") or ["backup failed"]))
+    click.echo(f"database: {(res.get('database') or {}).get('path')}")
+    click.echo(f"files: {(res.get('files') or {}).get('path')}")
+
+
+@backup_group.command("status")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON")
+def backup_status(as_json):
+    """Show scheduled backup settings and the last run."""
+    from . import backupsched
+    import json as jsonmod
+    data = backupsched.status()
+    if as_json:
+        click.echo(jsonmod.dumps(data, indent=2))
+    else:
+        click.echo(backupsched.format_status(data))
+
+
+@backup_group.command("list")
+def backup_list():
+    """List file backup archives."""
+    from . import backup as backupmod
+    from . import config as cfgmod
+    directory = str(cfgmod.load_safe().get("backup_dir") or "backups")
+    rows = backupmod.list_backups(directory)
+    if not rows:
+        click.echo("no file backups")
+        return
+    for row in rows:
+        click.echo(f"{row['name']}  {row['size']} bytes  {row['path']}")
 
 
 def main():

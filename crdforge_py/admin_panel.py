@@ -10,10 +10,12 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from . import (admin_token, api_tokens, approvals, audit, auth, config as config_mod,
-               db, metrics, presets, roles, search as search_mod, teamquota,
+               dashboard, db, groupmap, mfa, metrics, namespaces, openapi_page,
+               permissions, presets, roles, search as search_mod, teamquota,
                templates as templates_mod, versions, workspaces)
 from .models import (ApiToken, ApplyVersion, AuditLog, ChangeRequest,
-                     ManifestNote, TeamQuota, Template, UserConfig)
+                     ManifestNote, NamespaceRequest, TeamQuota, Template,
+                     UserConfig)
 
 app = FastAPI(title="crdforge admin panel", docs_url=None, redoc_url=None)
 COOKIE = "crdforge_admin"
@@ -123,6 +125,9 @@ def overview_data():
         tokens_count = _count_for(session, ApiToken, ApiToken.revoked_at == 0)
         quotas_count = _count_for(session, TeamQuota)
         versions_count = _count_for(session, ApplyVersion)
+        namespace_requests = _count_for(session, NamespaceRequest)
+        namespace_pending = _count_for(
+            session, NamespaceRequest, NamespaceRequest.status == "pending")
     backups = []
     backup_dir = str(config_mod.load_safe().get("backup_dir") or "")
     if backup_dir and os.path.isdir(backup_dir):
@@ -137,6 +142,8 @@ def overview_data():
             "role_presets": len(presets.list_presets()),
             "api_tokens": tokens_count, "team_quotas": quotas_count,
             "apply_versions": versions_count, "backups": len(backups),
+            "namespace_requests": namespace_requests,
+            "namespace_pending": namespace_pending,
         },
         "users": users, "groups": groups,
         "roles": [{"key": key, "label": label} for key, label, _desc in roles.options()],
@@ -679,6 +686,222 @@ def api_versions_diff(request: Request, old: str = "", new: str = ""):
                          "diff": result["diff"], "text": result["text"]})
 
 
+@app.get("/openapi")
+def openapi_page_route(request: Request = None):
+    if not _authorized(request):
+        return RedirectResponse("/login", status_code=302)
+    return HTMLResponse(openapi_page.openapi_html(app, "crdforge admin API"))
+
+
+@app.get("/api/dashboard")
+def api_dashboard(request: Request, scan: bool = False, context: str = ""):
+    if not _authorized(request):
+        return _deny()
+    if scan:
+        for group in workspaces.list_groups():
+            try:
+                dashboard.scan_team_drift(group["name"], context=context or None)
+            except ValueError:
+                pass
+    return JSONResponse(dashboard.team_dashboard())
+
+
+class PermissionBody(BaseModel):
+    subject: str
+    subject_type: str = "user"
+    cluster: str = "*"
+    namespace: str = "*"
+    access: str = "read"
+
+
+@app.get("/api/permissions")
+def api_permissions(request: Request, subject: str = "", subject_type: str = ""):
+    if not _authorized(request):
+        return _deny()
+    return JSONResponse({"permissions": permissions.list_permissions(
+        subject=subject or None, subject_type=subject_type or None)})
+
+
+@app.post("/api/permissions")
+def api_set_permission(body: PermissionBody, request: Request):
+    if not _authorized(request):
+        return _deny()
+    try:
+        row = permissions.set_permission(
+            body.subject, cluster=body.cluster, namespace=body.namespace,
+            access=body.access, subject_type=body.subject_type,
+            actor="admin-panel")
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "permission": row})
+
+
+@app.delete("/api/permissions/{permission_id}")
+def api_delete_permission(permission_id: str, request: Request):
+    if not _authorized(request):
+        return _deny()
+    if not permissions.remove_permission(permission_id, actor="admin-panel"):
+        return JSONResponse({"error": "permission not found"}, status_code=404)
+    return JSONResponse({"ok": True})
+
+
+class AdminNamespaceBody(BaseModel):
+    group: str
+    namespace: str
+    cluster: str = ""
+    reason: str = ""
+    requester: str = "admin-panel"
+    cpu: str = ""
+    memory: str = ""
+    storage: str = ""
+
+
+@app.get("/api/namespaces")
+def api_namespaces(request: Request, status: str = "", group: str = ""):
+    if not _authorized(request):
+        return _deny()
+    return JSONResponse({"requests": namespaces.list_requests(
+        status=status or None, group=group or None)})
+
+
+@app.post("/api/namespaces")
+def api_request_namespace(body: AdminNamespaceBody, request: Request):
+    if not _authorized(request):
+        return _deny()
+    try:
+        row = namespaces.request_namespace(
+            body.group, body.namespace, cluster_name=body.cluster,
+            requester=body.requester or "admin-panel", reason=body.reason,
+            cpu=body.cpu, memory=body.memory, storage=body.storage,
+            actor="admin-panel", check_permission=False)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "request": row})
+
+
+@app.post("/api/namespaces/{req_id}/approve")
+def api_approve_namespace(req_id: str, body: Optional[dict] = None,
+                           request: Request = None):
+    if not _authorized(request):
+        return _deny()
+    data = body if isinstance(body, dict) else {}
+    try:
+        row = namespaces.approve_request(
+            req_id, reviewer=str(data.get("reviewer") or "admin-panel"),
+            note=str(data.get("note") or ""), actor="admin-panel")
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "request": row})
+
+
+@app.post("/api/namespaces/{req_id}/reject")
+def api_reject_namespace(req_id: str, body: Optional[dict] = None,
+                          request: Request = None):
+    if not _authorized(request):
+        return _deny()
+    data = body if isinstance(body, dict) else {}
+    try:
+        row = namespaces.reject_request(
+            req_id, reviewer=str(data.get("reviewer") or "admin-panel"),
+            note=str(data.get("note") or ""), actor="admin-panel")
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "request": row})
+
+
+@app.post("/api/namespaces/{req_id}/provision")
+def api_provision_namespace(req_id: str, body: Optional[dict] = None,
+                            request: Request = None):
+    if not _authorized(request):
+        return _deny()
+    data = body if isinstance(body, dict) else {}
+    try:
+        row = namespaces.provision_request(
+            req_id, context=str(data.get("context") or "") or None,
+            apply=bool(data.get("apply")), actor="admin-panel")
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "request": row})
+
+
+@app.get("/api/quotas/{group}/manifest")
+def api_quota_manifest(group: str, request: Request, namespace: str = "default",
+                       name: str = "crdforge-team-quota"):
+    if not _authorized(request):
+        return _deny()
+    try:
+        text = teamquota.resource_quota_manifest(group, namespace, name=name)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
+    return JSONResponse({"ok": True, "group": group, "namespace": namespace,
+                         "name": name, "yaml": text})
+
+
+@app.get("/api/quotas/{group}/cluster")
+def api_quota_cluster(group: str, request: Request, context: str = ""):
+    if not _authorized(request):
+        return _deny()
+    try:
+        result = teamquota.cluster_usage(group, context=context or None)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
+    return JSONResponse({"ok": not result.get("error"), "result": result})
+
+
+class SsoGroupRuleBody(BaseModel):
+    claim: str
+    group: str
+    auto_create: bool = False
+    enabled: bool = True
+
+
+@app.get("/api/sso/groups")
+def api_sso_group_rules(request: Request):
+    if not _authorized(request):
+        return _deny()
+    return JSONResponse({"rules": groupmap.list_rules()})
+
+
+@app.post("/api/sso/groups")
+def api_add_sso_group_rule(body: SsoGroupRuleBody, request: Request):
+    if not _authorized(request):
+        return _deny()
+    try:
+        row = groupmap.add_rule(body.claim, body.group,
+                                auto_create=body.auto_create,
+                                enabled=body.enabled, actor="admin-panel")
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "rule": row})
+
+
+@app.delete("/api/sso/groups/{rule_id}")
+def api_delete_sso_group_rule(rule_id: str, request: Request):
+    if not _authorized(request):
+        return _deny()
+    if not groupmap.remove_rule(rule_id, actor="admin-panel"):
+        return JSONResponse({"error": "rule not found"}, status_code=404)
+    return JSONResponse({"ok": True})
+
+
+@app.get("/api/users/{username}/mfa")
+def api_user_mfa(username: str, request: Request):
+    if not _authorized(request):
+        return _deny()
+    return JSONResponse(mfa.status(username))
+
+
+@app.delete("/api/users/{username}/mfa")
+def api_reset_user_mfa(username: str, request: Request):
+    if not _authorized(request):
+        return _deny()
+    ok = mfa.reset_mfa(username, actor="admin-panel")
+    if not ok:
+        return JSONResponse({"error": "MFA is not configured for this user"},
+                            status_code=404)
+    return JSONResponse({"ok": True})
+
+
 LOGIN_HTML = """<!doctype html><meta charset="utf-8">
 <title>crdforge admin login</title>
 <style>body{background:#080b10;color:#9df;font:14px monospace;padding:40px}
@@ -711,7 +934,7 @@ padding:5px 9px;cursor:pointer} a{color:#7fd6ff}
 .row{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0}
 </style>
 <h1>crdforge admin panel</h1>
-<div class="bar">root token session · <button onclick="load()">refresh</button>
+<div class="bar">root token session · <a href="/openapi">OpenAPI</a> · <button onclick="load()">refresh</button>
 <button onclick="logout()">logout</button> · <span id="ts"></span></div>
 
 <h2>create user</h2>
@@ -770,6 +993,8 @@ padding:5px 9px;cursor:pointer} a{color:#7fd6ff}
 </div>
 <div id="tokens-out"></div>
 
+<h2>team dashboard</h2><div id="dashboard-out"></div>
+
 <h2>team quotas</h2>
 <div class="row">
 <input id="q-group" placeholder="group" size="14">
@@ -813,7 +1038,11 @@ document.getElementById('groups-out').innerHTML=table(['name','description','mem
  (['actions', g=>'<button onclick="deleteGroup(\\''+esc(g.name)+'\\')">delete</button>'])],
  d.groups.map(g=>({...g,sections:(g.sections||[]).join(', '),tools:(g.tools||[]).join(', ')})));
 document.getElementById('ts').textContent=new Date().toLocaleTimeString();
-await Promise.all([loadApprovals(),loadTokens(),loadQuotas(),loadVersions()]);
+await Promise.all([loadApprovals(),loadTokens(),loadQuotas(),loadVersions(),loadDashboard()]);
+}
+async function loadDashboard(){const d=await api('/api/dashboard');
+const rows=(d.teams||[]).map(t=>({group:t.group,pending_approvals:t.pending_approvals,quota_ok:t.quota_ok?'yes':'over',quota_worst_percent:t.quota_worst_percent,checks:(t.quota.checks||[]).map(c=>c.message).join('; '),drift:t.drift?('changed='+t.drift.changed+' missing='+t.drift.missing+' error='+t.drift.error):'not scanned'}));
+document.getElementById('dashboard-out').innerHTML=table(['group','pending_approvals','quota_ok','quota_worst_percent','checks','drift'],rows);
 }
 async function loadApprovals(){const d=await api('/api/approvals');
 document.getElementById('approvals-out').innerHTML=table(['id','status','requester','group','path','message',
@@ -876,6 +1105,11 @@ def panel(request: Request):
     return HTMLResponse(PANEL_HTML)
 
 
+@app.get("/panel/openapi-link", include_in_schema=False)
+def openapi_link():
+    return RedirectResponse("/openapi", status_code=302)
+
+
 def run(host=None, port=None, print_token=True):
     import uvicorn
     cfg = config_mod.load_safe()
@@ -886,4 +1120,9 @@ def run(host=None, port=None, print_token=True):
         print(f"Admin panel: http://{h}:{p}", flush=True)
         print(f"Admin root token: {token}", flush=True)
         print("Rotate with: crdforge admin token --rotate", flush=True)
+    try:
+        from . import backupsched
+        backupsched.start_scheduler()
+    except Exception:
+        pass
     uvicorn.run(app, host=h, port=p, log_level="warning")

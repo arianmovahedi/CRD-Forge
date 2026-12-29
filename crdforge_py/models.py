@@ -173,3 +173,83 @@ class TeamQuota(Base):
     storage: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     namespaces: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     updated_at: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class NamespaceRequest(Base):
+    __tablename__ = "namespace_requests"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    group_name: Mapped[str] = mapped_column(String, nullable=False, default="", server_default="")
+    namespace: Mapped[str] = mapped_column(String, nullable=False)
+    cluster: Mapped[str] = mapped_column(String, nullable=False, default="", server_default="")
+    cpu: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    memory: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    storage: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    status: Mapped[str] = mapped_column(String, nullable=False, default="pending", server_default="pending")
+    requester: Mapped[str] = mapped_column(String, nullable=False, default="", server_default="")
+    reviewer: Mapped[str] = mapped_column(String, nullable=False, default="", server_default="")
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    manifest: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    manifest_path: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    created_at: Mapped[float] = mapped_column(Float, nullable=False)
+    updated_at: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class UserMfa(Base):
+    __tablename__ = "user_mfa"
+
+    username: Mapped[str] = mapped_column(String, primary_key=True)
+    secret: Mapped[str] = mapped_column(String, nullable=False)
+    enabled: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    created_at: Mapped[float] = mapped_column(Float, nullable=False)
+    updated_at: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class MfaRecoveryCode(Base):
+    __tablename__ = "mfa_recovery_codes"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    username: Mapped[str] = mapped_column(String, nullable=False)
+    code_hash: Mapped[str] = mapped_column(String, nullable=False)
+    used_at: Mapped[float] = mapped_column(Float, nullable=False, default=0, server_default="0")
+    created_at: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class ScopePermission(Base):
+    __tablename__ = "scope_permissions"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    subject_type: Mapped[str] = mapped_column(String, nullable=False, default="user", server_default="user")
+    subject: Mapped[str] = mapped_column(String, nullable=False)
+    cluster: Mapped[str] = mapped_column(String, nullable=False, default="*", server_default="*")
+    namespace: Mapped[str] = mapped_column(String, nullable=False, default="*", server_default="*")
+    access: Mapped[str] = mapped_column(String, nullable=False, default="read", server_default="read")
+    created_at: Mapped[float] = mapped_column(Float, nullable=False)
+    updated_at: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class SsoGroupRule(Base):
+    __tablename__ = "sso_group_rules"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    claim: Mapped[str] = mapped_column(String, nullable=False)
+    group_name: Mapped[str] = mapped_column(String, nullable=False)
+    auto_create: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    enabled: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    created_at: Mapped[float] = mapped_column(Float, nullable=False)
+    updated_at: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class TeamDrift(Base):
+    __tablename__ = "team_drift"
+
+    group_name: Mapped[str] = mapped_column(String, primary_key=True)
+    context: Mapped[str] = mapped_column(String, nullable=False, default="", server_default="")
+    directory: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    changed: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    in_sync: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    missing: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    error: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    rows: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    scanned_at: Mapped[float] = mapped_column(Float, nullable=False, default=0, server_default="0")

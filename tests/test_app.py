@@ -690,7 +690,7 @@ class AppHelmTests(BaseCase):
         self.assertIn("host: example.com", a.helm_values)
         self.assertIn("_helpers.tpl", a.helm_tpl_files)
         # the ConfigMap template renders through Helm because of {{ }}
-        self.assertEqual(len(a.staged), 1)
+        self.assertEqual(len(a.staged), 2)
         crd, values = a.staged[0]
         self.assertEqual(crd.kind, "ConfigMap")
         self.assertEqual(values["metadata"]["name"], "example.com")
@@ -699,7 +699,9 @@ class AppHelmTests(BaseCase):
         self.assertEqual(a.helm_doc_names[key], "app.yaml")
         self.assertIn("{{ .Values.host }}", a.helm_raw[key])
         self.assertIn("loaded chart", a.message)
-        # tests/ and unsupported template are skipped
+        # tests/ is skipped, and unknown kinds are kept as generic resources
+        self.assertEqual(a.staged[1][0].kind, "Other")
+        self.assertTrue(a.helm_doc_names[id(a.staged[1][1])] == "unknown.yaml")
 
     def test_edit_chart_errors(self):
         a = self.new_app()

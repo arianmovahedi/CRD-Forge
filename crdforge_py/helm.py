@@ -140,6 +140,18 @@ def init_chart(out: str, name: str = "crdforge-chart") -> str:
     return scaffold_chart(root, name)
 
 
+def placeholder_yaml(text: str) -> str:
+    """Replace Helm template actions with placeholders for YAML parsing."""
+    lines = []
+    for line in str(text or "").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("{{") and stripped.endswith("}}") and "\n" not in stripped:
+            continue
+        lines.append(line)
+    joined = "\n".join(lines) + "\n"
+    return re.sub(r"\{\{.*?\}\}", "placeholder", joined, flags=re.S)
+
+
 def load_tpl_files(chart_dir: str) -> dict:
     out = {}
     tdir = os.path.join(chart_dir, "templates")
@@ -807,6 +819,7 @@ def write_chart(out_dir, docs, values_text, chart_name=None,
             fn = name if name.endswith(".tpl") else name + ".tpl"
             with open(os.path.join(tdir, fn), "w", encoding="utf-8") as fh:
                 fh.write(body)
+    written = {}
     for i, (crd, values) in enumerate(docs):
         if raw_texts and i < len(raw_texts) and raw_texts[i]:
             text = raw_texts[i]
@@ -819,6 +832,13 @@ def write_chart(out_dir, docs, values_text, chart_name=None,
         rel = fallback
         if doc_names and i < len(doc_names):
             rel = _safe_doc_name(doc_names[i], fallback)
+        if rel in written:
+            if text.strip() == written[rel].strip():
+                continue
+            if text.strip() in written[rel]:
+                continue
+            text = written[rel].rstrip("\n") + "\n---\n" + text.lstrip("\n")
+        written[rel] = text
         dest = os.path.join(tdir, rel)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         with open(dest, "w", encoding="utf-8") as fh:

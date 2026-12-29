@@ -47,6 +47,9 @@ DEFAULTS = {
     "command_timeout": 30,
     "notify_webhook": "",
     "backup_keep": 20,
+    "backup_schedule_hours": 0,
+    "backup_include_db": True,
+    "backup_include_files": True,
     "redact_on_export": True,
     "kubeconfig": "",
     "argocd_repo_url": "",
@@ -122,6 +125,9 @@ DEFAULTS = {
     "sso_default_role": "developer",
     "sso_allowed_domains": "",
     "sso_sync_groups": True,
+    "sso_group_auto_create": False,
+    "sso_group_map": "",
+    "mfa_issuer": "crdforge",
 }
 
 # key -> (type, min, max, description)
@@ -190,6 +196,12 @@ DOCS = {
                        "webhook URL for failure notices (Slack, Teams, Discord, or generic JSON)"),
     "backup_keep": ("int", 1, 1000,
                     "number of backup archives to keep in backup_dir"),
+    "backup_schedule_hours": ("int", 0, 8760,
+                              "hours between scheduled database and file backups (0 = off)"),
+    "backup_include_db": ("bool", None, None,
+                          "include a database backup in scheduled backups"),
+    "backup_include_files": ("bool", None, None,
+                             "include manifest and chart file archives in scheduled backups"),
     "redact_on_export": ("bool", None, None,
                          "mask Secret values in exported bundles and reports"),
     "kubeconfig": ("str", None, None,
@@ -340,6 +352,12 @@ DOCS = {
                             "comma-separated email domains allowed for SSO login"),
     "sso_sync_groups": ("bool", None, None,
                         "add SSO users to local groups that match their SSO groups"),
+    "sso_group_auto_create": ("bool", None, None,
+                              "create missing local groups from SSO claims"),
+    "sso_group_map": ("str", None, None,
+                      "SSO group mapping rules as claim=group pairs separated by commas"),
+    "mfa_issuer": ("str", None, None,
+                   "issuer label shown in authenticator apps for local MFA"),
 }
 
 _current = dict(DEFAULTS)
@@ -511,6 +529,12 @@ _ENV_MAP = {
     "CRDFORGE_SSO_DEFAULT_ROLE": "sso_default_role",
     "CRDFORGE_SSO_ALLOWED_DOMAINS": "sso_allowed_domains",
     "CRDFORGE_SSO_SYNC_GROUPS": "sso_sync_groups",
+    "CRDFORGE_SSO_GROUP_AUTO_CREATE": "sso_group_auto_create",
+    "CRDFORGE_SSO_GROUP_MAP": "sso_group_map",
+    "CRDFORGE_MFA_ISSUER": "mfa_issuer",
+    "CRDFORGE_BACKUP_SCHEDULE_HOURS": "backup_schedule_hours",
+    "CRDFORGE_BACKUP_INCLUDE_DB": "backup_include_db",
+    "CRDFORGE_BACKUP_INCLUDE_FILES": "backup_include_files",
     "AWS_ACCESS_KEY_ID": "storage_access_key",
     "AWS_SECRET_ACCESS_KEY": "storage_secret_key",
 }
@@ -518,7 +542,8 @@ _ENV_MAP = {
 _BOOL_KEYS = {
     "separation_of_duties", "oidc_enabled", "oidc_auto_create",
     "oidc_verify_signature", "saml_enabled", "saml_auto_create",
-    "saml_verify_signature", "sso_sync_groups",
+    "saml_verify_signature", "sso_sync_groups", "sso_group_auto_create",
+    "backup_include_db", "backup_include_files",
 }
 
 
@@ -527,7 +552,7 @@ def _apply_env(cfg: dict) -> dict:
         val = os.environ.get(env)
         if val is None or val == "":
             continue
-        if key in ("admin_port",):
+        if key in ("admin_port", "backup_schedule_hours"):
             try:
                 cfg[key] = int(val)
             except ValueError:

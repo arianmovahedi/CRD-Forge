@@ -595,6 +595,72 @@ external `database.url` for a managed database. All tables use SQLAlchemy
 ORM models in `models.py`. Modules use ORM sessions from `db.py`; the codebase
 has no raw SQL queries.
 
+## Web manifest editor, OpenAPI, and Python client
+
+Open `/editor` in the web app to list, validate, edit, and save YAML manifests
+in your home folder or a team group workspace. Save can also submit the
+manifest for approval. `/openapi` shows an offline page with every web API
+endpoint; the admin panel has its own `/openapi` page. The Python client is
+`crdforge_py.client.CrdforgeClient(base_url, token=api_token)`. It covers
+notes, templates, approvals, versions, manifests, namespaces, permissions,
+quotas, dashboard, and admin endpoints.
+
+## Namespace requests and quotas
+
+`crdforge namespace request GROUP NAMESPACE` creates a namespace request.
+`crdforge namespace approve ID` approves it, and `crdforge namespace
+provision ID` writes a `Namespace` and a linked Kubernetes `ResourceQuota`
+manifest into the team workspace. Add `--apply` to run `kubectl apply`.
+The `ResourceQuota` uses the team quota values (CPU, memory, storage) and has
+the label `crdforge.io/team: <group>`. `crdforge quota manifest GROUP
+NAMESPACE` prints the same ResourceQuota YAML, and `crdforge quota cluster
+GROUP` reads live ResourceQuota rows with that team label.
+
+## Team dashboard
+
+`crdforge dashboard` and the web `/dashboard` page show quota use, pending
+approvals, and drift per team. Use `--scan` (or the dashboard scan button) to
+run a fresh drift scan for every team workspace. The admin panel also has a
+team dashboard section and `/api/dashboard`.
+
+## Database migrations and backups
+
+Alembic migrations live in `crdforge_py/migrations/`. Use `crdforge db
+upgrade` to create or upgrade tables and `crdforge db current` to show the
+current revision. `crdforge db backup` creates a SQLite `.db` copy or a
+PostgreSQL `.dump` with `pg_dump`. `crdforge db restore-test FILE` restores a
+SQLite backup into a temp folder and checks it with ORM queries.
+`crdforge db restore FILE` restores the database and keeps a safety copy
+first. Scheduled backups use `backup_schedule_hours` (0 = off),
+`backup_include_db`, and `backup_include_files`. The web server and admin
+panel start the scheduler thread. `crdforge backup run` runs a backup now and
+`crdforge backup status` shows the schedule and last result.
+
+## MFA for local accounts
+
+Local users can add TOTP MFA (`crdforge user mfa-setup NAME`, then
+`crdforge user mfa-confirm NAME CODE`). Login asks for a TOTP code or one
+recovery code when MFA is enabled. `crdforge user mfa-disable` or reset
+removes MFA. The panel can reset MFA for a user. The web API also has
+`/api/me/mfa/setup`, `/api/me/mfa/confirm`, and `/api/me/mfa/disable`.
+
+## Permissions per cluster and namespace
+
+`crdforge permission set --user alice --cluster prod --namespace app --access
+write` adds a cluster and namespace rule. `--group` adds a rule for a group.
+Access levels are `read`, `write`, `apply`, `approve`, and `admin`. When a
+user has no rules, the role decides access. When rules exist, one rule must
+match the cluster, namespace, and access level. Manifest saves and namespace
+requests check these rules.
+
+## SSO group rules
+
+`sso_group_map` in config accepts `claim=group` pairs, separated by commas.
+The admin panel and `crdforge sso group-map add CLAIM GROUP` manage stored
+rules. A claim can end with `*`, for example `team-*` mapped to `team_*`.
+Set `sso_group_auto_create = true` or use `--auto-create` on a rule to create
+missing local groups on SSO login.
+
 ## Monitoring admin panel
 
 A separate admin panel runs in the same container on port `8090`. It has its

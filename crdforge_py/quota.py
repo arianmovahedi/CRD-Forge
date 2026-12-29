@@ -71,9 +71,12 @@ def row_from_quota(item):
             "resource": str(resource), "used": str(u), "hard": str(h),
             "percent": pct, "level": lvl,
         })
+    labels = meta.get("labels") if isinstance(meta.get("labels"), dict) else {}
     return {
         "namespace": str(meta.get("namespace") or ""),
         "name": str(meta.get("name") or ""),
+        "team": str(labels.get("crdforge.io/team") or ""),
+        "labels": {str(k): str(v) for k, v in labels.items()},
         "entries": entries,
         "worst": worst if known else None,
         "level": level(worst) if known else "unknown",

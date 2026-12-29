@@ -15,7 +15,8 @@ from sqlalchemy import delete, select
 from . import config as config_mod
 from . import db
 from . import roles
-from .models import (ApiToken, GroupMember, LoginSession, User, UserConfig)
+from .models import (ApiToken, GroupMember, LoginSession, MfaRecoveryCode,
+                     ScopePermission, User, UserConfig, UserMfa)
 
 
 def hash_password(password: str) -> str:
@@ -204,6 +205,12 @@ def remove_user(username, path=None, config=None):
         session.execute(delete(LoginSession).where(LoginSession.username == name))
         session.execute(delete(GroupMember).where(GroupMember.username == name))
         session.execute(delete(ApiToken).where(ApiToken.username == name))
+        session.execute(delete(UserMfa).where(UserMfa.username == name))
+        session.execute(delete(MfaRecoveryCode).where(
+            MfaRecoveryCode.username == name))
+        session.execute(delete(ScopePermission).where(
+            ScopePermission.subject_type == "user",
+            ScopePermission.subject == name))
     try:
         from . import audit
         audit.log("user.delete", name, "", path=path, config=config)

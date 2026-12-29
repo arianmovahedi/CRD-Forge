@@ -22,6 +22,10 @@
   <input id="username" name="username" autocomplete="username" required autofocus>
   <label for="password">Password</label>
   <input id="password" name="password" type="password" autocomplete="current-password" required>
+  <div id="mfa-box" style="display:none">
+    <label for="mfa-code">MFA code or recovery code</label>
+    <input id="mfa-code" name="mfa_code" autocomplete="one-time-code">
+  </div>
   <button type="submit">Log in</button>
   <div class="err" id="err"></div>
   <div id="sso" style="margin-top:14px"></div>
@@ -55,11 +59,19 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
     body: JSON.stringify({
       username: document.getElementById("username").value,
       password: document.getElementById("password").value,
+      mfa_code: document.getElementById("mfa-code").value,
     }),
   });
   if (!res.ok) {
     let msg = "login failed";
-    try { const j = await res.json(); msg = j.error || j.detail || msg; } catch (_) {}
+    try {
+      const j = await res.json();
+      msg = j.error || j.detail || msg;
+      if (j.mfa_required) {
+        document.getElementById("mfa-box").style.display = "block";
+        document.getElementById("mfa-code").focus();
+      }
+    } catch (_) {}
     err.textContent = msg;
     return;
   }

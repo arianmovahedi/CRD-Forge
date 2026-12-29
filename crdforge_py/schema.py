@@ -119,6 +119,40 @@ class Crd:
     scope: str = "Namespaced"
 
 
+def _kind_for_value(value):
+    if isinstance(value, dict):
+        return FieldKind.Object([
+            Directive(str(k), "", _kind_for_value(v), None, False)
+            for k, v in value.items()
+        ])
+    if isinstance(value, list):
+        item = _kind_for_value(value[0]) if value else FieldKind.FreeForm()
+        return FieldKind.Array(item)
+    if isinstance(value, bool):
+        return FieldKind.Boolean()
+    if isinstance(value, int):
+        return FieldKind.Integer()
+    if isinstance(value, float):
+        return FieldKind.Number()
+    if isinstance(value, str):
+        return FieldKind.Str()
+    return FieldKind.FreeForm()
+
+
+def generic_crd(api_version, kind, values=None):
+    """Build a simple schema for an unknown Kubernetes resource."""
+    children = [
+        Directive(str(k), "", _kind_for_value(v), None, False)
+        for k, v in (values or {}).items()
+    ]
+    root = Directive("", "Raw Kubernetes resource (no bundled schema).",
+                     FieldKind.Object(children), None, False)
+    return Crd(
+        key=f"generic:{api_version}:{kind}", kind=str(kind or "Resource"),
+        api_version=str(api_version or "v1"),
+        description="Raw Kubernetes resource (no bundled schema).", root=root)
+
+
 @dataclass
 class Bundled:
     key: str

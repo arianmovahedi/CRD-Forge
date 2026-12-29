@@ -12,7 +12,7 @@ With no command, `crdforge` opens the interactive TUI menu.
 | --- | --- |
 | `crdforge` | Open the TUI. |
 | `crdforge edit FILE` | Import a manifest and open it in the TUI. Writes back to the same path by default. |
-| `crdforge edit chart DIR` | Load an existing Helm chart into the Helm screen. Writes back to the same chart directory by default. |
+| `crdforge edit chart DIR` | Load an existing Helm chart into the Helm screen. Writes back to the same chart directory by default. Also works as `crdforge edit helm DIR` or `crdforge helm edit DIR`. |
 | `crdforge refresh [--out DIR]` | Re-download bundled CRD schemas. Default folder comes from `refresh_dir` in config. Maintainer task. |
 | `crdforge helm init [OUT] [--name NAME]` | Create an empty Helm chart folder. Default `OUT` is `.`, default name is `crdforge-chart`. |
 | `crdforge config` | Print the effective TOML configuration and its file path. |
@@ -411,6 +411,8 @@ and `kind` are regenerated from the schema, and `status` is dropped.
 
 ```sh
 crdforge edit chart path/to/chart
+crdforge edit helm path/to/chart
+crdforge helm edit path/to/chart
 ```
 
 The chart opens on the Helm screen with `Chart.yaml`, `values.yaml`, `.tpl`
@@ -506,5 +508,50 @@ crdforge search "ConfigMap" --type manifest,template,note,audit
 crdforge version list
 crdforge version diff ver-... ver-...
 crdforge sso
+
+# namespace requests and provisioned ResourceQuota manifests
+crdforge namespace request team-a app-ns --cluster prod --requester alice --reason "new app"
+crdforge namespace list
+crdforge namespace approve nsreq-... --reviewer bob
+crdforge namespace provision nsreq-... --apply
+crdforge quota manifest team-a app-ns
+crdforge quota cluster team-a --context prod
+
+# team dashboard, permissions, and SSO group rules
+crdforge dashboard --scan
+crdforge permission set --user alice --cluster prod --namespace app --access write
+crdforge permission set --group team-a --cluster dev --namespace '*' --access read
+crdforge permission check alice --cluster prod --namespace app --access write
+crdforge sso group-map add 'team-*' 'team_*' --auto-create
+crdforge sso group-map list
+
+# MFA for local accounts
+crdforge user mfa-setup alice
+crdforge user mfa-confirm alice 123456
+crdforge user mfa-status alice
+crdforge user mfa-disable alice
+
+# database migrations, backup, restore, and schedule
+crdforge db upgrade
+crdforge db current
+crdforge db backup
+crdforge db restore-test backups/crdforge-db-...db
+crdforge db restore backups/crdforge-db-...db
+crdforge backup run
+crdforge backup status
 ```
+
+Python client example for an API token:
+
+```python
+from crdforge_py.client import CrdforgeClient
+client = CrdforgeClient("http://localhost:8999", token="crdforge-api-...")
+print(client.me())
+client.submit_approval(manifest=open("app.yaml").read(), message="demo")
+```
+
+The web app also has `/editor` for manifest editing, `/dashboard` for team
+status, and `/openapi` for the API endpoint list. The admin panel has its own
+`/openapi` and `/api/dashboard` endpoints. The admin panel runs backups when
+`backup_schedule_hours` is greater than `0`.
 

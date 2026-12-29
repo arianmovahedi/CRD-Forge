@@ -16,6 +16,8 @@ from .schema import BUNDLED
 class Imported:
     crd_key: str
     values: dict
+    api_version: str = ""
+    kind: str = ""
 
 
 def import_file(path):
@@ -37,7 +39,7 @@ def _supported():
     return "\n  ".join(f"{b.label} ({b.api_version})" for b in BUNDLED)
 
 
-def import_str(text):
+def import_str(text, allow_unknown=False):
     docs = []
     try:
         loaded = list(yaml.safe_load_all(text))
@@ -66,7 +68,17 @@ def import_str(text):
             (b for b in BUNDLED if b.api_version == api_version and b.label == kind),
             None,
         )
+        values = {
+            k: v
+            for k, v in doc.items()
+            if k not in ("apiVersion", "kind", "status")
+        }
         if entry is None:
+            if allow_unknown:
+                docs.append(Imported(
+                    f"generic:{api_version}:{kind}", values,
+                    api_version=api_version, kind=kind))
+                continue
             supported = _supported()
             if n == 0:
                 raise ValueError(
@@ -77,12 +89,7 @@ def import_str(text):
                 f"Supported kinds:\n  {supported}"
             )
 
-        values = {
-            k: v
-            for k, v in doc.items()
-            if k not in ("apiVersion", "kind", "status")
-        }
-        docs.append(Imported(entry.key, values))
+        docs.append(Imported(entry.key, values, api_version=api_version, kind=kind))
 
     if not docs:
         raise ValueError("the file contains no YAML documents")

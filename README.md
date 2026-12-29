@@ -89,11 +89,17 @@ repo root: `crdforge_py/`, `pyproject.toml`, `docs/`, and the Docker files.
 - OIDC and SAML single sign-on on the web login page, separation of duties for approvals, and applied manifest version diffs that show who changed what.
 - Scoped long-lived API tokens for CI jobs with an expiry date, Prometheus metrics and a `/healthz` health endpoint for the web app and admin panel, per-team quotas, and global search over templates, manifests, notes, and audit.
 - Admin bulk actions for user disable/enable, group moves, and workspace reassignment. Every admin action has a CLI command and an admin panel endpoint.
+- OpenAPI pages at `/openapi` for the web and admin APIs, and a Python client SDK (`crdforge_py.client.CrdforgeClient`) for API tokens.
+- Web manifest editor at `/editor` with validation, save, version history, and approval submit. Namespace requests and provisioning write a `Namespace` plus a linked `ResourceQuota` (label `crdforge.io/team`), and the `/dashboard` page shows quota use, pending approvals, and drift per team.
+- Alembic database migrations (`crdforge db upgrade` / `current`), database backup, restore, and restore-test commands (`crdforge db backup|restore|restore-test`), and scheduled SQLite/PostgreSQL backups (`crdforge backup run|status`).
+- MFA (TOTP and recovery codes) for local accounts, cluster and namespace permission rules for users and groups (`crdforge permission`), and SSO group mapping rules with automatic local group creation (`crdforge sso group-map`).
+- Helm chart loading keeps every template, including unknown kinds and files with multiple documents. `crdforge edit chart DIR` also works as `crdforge edit helm DIR` and `crdforge helm edit DIR`.
 
 ## Install
 
 Requires Python 3.9+ on a Unix-like terminal (Linux or macOS). Runtime
-dependencies: `click`, `PyYAML`, `fastapi`, `uvicorn`, and `SQLAlchemy`.
+dependencies: `click`, `PyYAML`, `fastapi`, `uvicorn`, `SQLAlchemy`, and
+`alembic`.
 
 ```sh
 pip3 install --break-system-packages .

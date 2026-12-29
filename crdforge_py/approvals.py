@@ -46,12 +46,16 @@ def submit(path="", manifest="", message="", requester="", group="",
         session.add(ChangeRequest(
             id=req_id, path=file_path, manifest=text,
             message=str(message or ""),
-            group_name=str(group or "").strip().lower().replace(" ", "_"),
+            group_name=_group_key(group),
             requester=str(requester or actor or ""), status="pending",
             reviewer="", review_note="", created_at=now, updated_at=now))
     audit.log("approval.submit", req_id, f"{file_path} {message}".strip(),
               actor=actor or requester, config=config)
     return get_request(req_id, path=db_path, config=config)
+
+
+def _group_key(value):
+    return str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
 
 
 def get_request(req_id, path=None, config=None):
@@ -67,8 +71,7 @@ def list_requests(status=None, requester=None, group=None, path=None, config=Non
         if requester:
             query = query.where(ChangeRequest.requester == str(requester))
         if group:
-            query = query.where(
-                ChangeRequest.group_name == str(group).strip().lower().replace(" ", "_"))
+            query = query.where(ChangeRequest.group_name == _group_key(group))
         query = query.order_by(ChangeRequest.created_at.desc())
         rows = session.scalars(query).all()
         return [_row(r) for r in rows]

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crdforge team dashboard</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  body { margin: 0; padding: 22px; background: #0b1219; color: #e6edf3; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; flex: 1; }
+  a, button { color: #79c0ff; }
+  button { padding: 6px 12px; border: 0; border-radius: 6px; background: #2f81f7; color: white; cursor: pointer; }
+  button.secondary { background: #263545; color: #c9d5df; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #1e2a36; vertical-align: top; }
+  .warn { color: #ffcc66; } .bad { color: #ff7b72; } .ok { color: #5fe3a1; }
+  #summary { color: #9fb0c0; margin: 8px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>crdforge team dashboard</h1>
+  <a href="/">docs</a>
+  <a href="/editor">editor</a>
+  <a href="/config">config</a>
+  <a href="/openapi">OpenAPI</a>
+  <button class="secondary" id="scan">scan drift</button>
+  <button id="refresh">refresh</button>
+</header>
+<div id="summary"></div>
+<table id="teams">
+  <thead><tr><th>team</th><th>quota</th><th>quota checks</th><th>pending approvals</th><th>drift</th><th>last drift scan</th></tr></thead>
+  <tbody></tbody>
+</table>
+<div id="status"></div>
+<script>
+async function api(path) {
+  const res = await fetch(path);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || data.error || ("HTTP " + res.status));
+  return data;
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+async function load(scan) {
+  const status = document.getElementById("status");
+  status.textContent = scan ? "scanning drift…" : "";
+  try {
+    const data = await api("/api/dashboard" + (scan ? "?scan=1" : ""));
+    const t = data.totals || {};
+    document.getElementById("summary").textContent =
+      "teams=" + t.teams + " pending approvals=" + t.pending_approvals +
+      " quota over=" + t.quota_over + " drift teams=" + t.drift_teams;
+    const body = document.querySelector("#teams tbody");
+    body.innerHTML = "";
+    for (const team of data.teams || []) {
+      const tr = document.createElement("tr");
+      const checks = (team.quota.checks || []).map(c => c.message).join("\n");
+      const drift = team.drift ? ("changed=" + team.drift.changed + " missing=" + team.drift.missing +
+        " error=" + team.drift.error + " in-sync=" + team.drift.in_sync) : "not scanned";
+      const scanned = team.drift ? new Date(team.drift.scanned_at * 1000).toLocaleString() : "-";
+      tr.innerHTML = "<td>" + esc(team.group) + "</td>" +
+        '<td class="' + (team.quota_ok ? "ok" : "bad") + '">' + (team.quota_ok ? "OK" : "OVER") +
+        " (" + esc(team.quota_worst_percent) + "%)</td>" +
+        "<td><pre style=\"margin:0;white-space:pre-wrap\">" + esc(checks) + "</pre></td>" +
+        "<td>" + esc(team.pending_approvals) + "</td>" +
+        '<td class="' + (team.drift && (team.drift.changed + team.drift.missing + team.drift.error) > 0 ? "warn" : "") + '">' + esc(drift) + "</td>" +
+        "<td>" + esc(scanned) + "</td>";
+      body.appendChild(tr);
+    }
+    status.textContent = "updated " + new Date().toLocaleTimeString();
+  } catch (err) {
+    status.textContent = "error: " + err.message;
+  }
+}
+document.getElementById("refresh").onclick = () => load(false);
+document.getElementById("scan").onclick = () => load(true);
+load(false);
+</script>
+</body>
+</html>

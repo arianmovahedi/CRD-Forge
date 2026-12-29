@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 import uuid
 from contextlib import contextmanager
 
@@ -113,6 +114,16 @@ def session_scope(config=None, path=None):
         raise
     finally:
         session.close()
+
+
+def dispose(config=None, path=None):
+    """Close and remove cached engines for one database target."""
+    url = _target_url(config, path)
+    with _LOCK:
+        engine = _ENGINES.pop(url, None)
+        _FACTORIES.pop(url, None)
+    if engine is not None:
+        engine.dispose()
 
 
 def new_id(prefix="id"):

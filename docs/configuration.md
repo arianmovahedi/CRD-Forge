@@ -58,6 +58,9 @@ and defaults, opens it, then loads it again and reports TOML errors.
 | `command_timeout` | integer, 1–3600 | `30` | Default timeout in seconds for kubectl and helm calls that do not set their own timeout. |
 | `notify_webhook` | string | `""` | Webhook URL for failure notices (Slack, Teams, Discord, or generic JSON). |
 | `backup_keep` | integer, 1–1000 | `20` | Number of backup archives to keep in `backup_dir`. Older `crdforge-backup-*` files are removed. |
+| `backup_schedule_hours` | integer, 0–8760 | `0` | Hours between scheduled database and file backups. `0` disables the schedule. |
+| `backup_include_db` | bool | `true` | Include a database backup in scheduled backups. |
+| `backup_include_files` | bool | `true` | Include manifest and chart archives in scheduled backups. |
 | `redact_on_export` | boolean | `true` | Mask Secret values in exported GitOps bundles and reports. |
 | `kubeconfig` | string | `""` | Path to a kubeconfig file (`""` uses the standard `KUBECONFIG` behavior). |
 | `argocd_repo_url` | string | `""` | Default Git repository URL for Argo CD export and copy format. |
@@ -324,4 +327,7 @@ New keys in `config.toml`:
 - `oidc_enabled`, `oidc_issuer`, `oidc_client_id`, `oidc_client_secret`, `oidc_scopes`, `oidc_username_claim`, `oidc_groups_claim`, `oidc_redirect_uri`, `oidc_auto_create`, `oidc_verify_signature`: OIDC login settings.
 - `saml_enabled`, `saml_idp_entity_id`, `saml_sso_url`, `saml_cert_file`, `saml_sp_entity_id`, `saml_acs_url`, `saml_username_attr`, `saml_groups_attr`, `saml_auto_create`, `saml_verify_signature`: SAML login settings.
 - `sso_public_url`, `sso_default_role`, `sso_allowed_domains`, `sso_sync_groups`: shared SSO callback base URL, default role, allowed email domains, and group sync.
+- `sso_group_auto_create`: create missing local groups from SSO group claims (default `false`).
+- `sso_group_map`: SSO group mapping rules as `claim=group` pairs separated by commas.
+- `mfa_issuer`: issuer label shown in authenticator apps for local account MFA (default `crdforge`).
 

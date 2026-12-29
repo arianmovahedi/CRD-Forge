@@ -7,16 +7,19 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 import webbrowser
 
+import yaml
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
                                PlainTextResponse, RedirectResponse)
 from pydantic import BaseModel
 
-from . import (api_tokens, approvals, audit, auth, docdata, emit, helm,
-               metrics, notes, roles, schema, search as search_mod, sso,
-               templates as templates_mod, workspaces)
+from . import (api_tokens, approvals, audit, auth, dashboard, docdata, emit,
+               helm, mfa, metrics, namespaces, notes, openapi_page,
+               permissions, roles, schema, search as search_mod, sso,
+               templates as templates_mod, versions, workspaces)
 from . import config as config_mod
 
 _WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -273,6 +276,27 @@ async def saml_acs(request: Request):
     return _sso_login_response(identity, "saml")
 
 
+@app.get("/openapi")
+def openapi_page_route():
+    return HTMLResponse(openapi_page.openapi_html(app, "crdforge web API"))
+
+
+@app.get("/editor")
+def editor_page(request: Request = None):
+    if auth_required() and current_user(request) is None:
+        return RedirectResponse("/login")
+    return FileResponse(os.path.join(_WEB_DIR, "editor.html"),
+                        media_type="text/html; charset=utf-8")
+
+
+@app.get("/dashboard")
+def dashboard_page(request: Request = None):
+    if auth_required() and current_user(request) is None:
+        return RedirectResponse("/login")
+    return FileResponse(os.path.join(_WEB_DIR, "dashboard.html"),
+                        media_type="text/html; charset=utf-8")
+
+
 @app.get("/config")
 def config_page(request: Request = None):
     if auth_required() and current_user(request) is None:
@@ -361,6 +385,14 @@ def api_login(body: dict):
     user = auth.authenticate(username, password)
     if user is None:
         return JSONResponse({"error": "invalid username or password"}, status_code=401)
+    if mfa.is_enabled(username):
+        code = str(body.get("mfa_code") or body.get("code") or "").strip()
+        if not code:
+            return JSONResponse({"error": "MFA code required", "mfa_required": True},
+                                status_code=401)
+        if not mfa.verify_mfa(username, code, actor=username):
+            return JSONResponse({"error": "invalid MFA code", "mfa_required": True},
+                                status_code=401)
     token = auth.create_session(username)
     resp = JSONResponse({"ok": True, "user": user})
     resp.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax")
@@ -386,9 +418,50 @@ def api_me(request: Request = None):
         "role": (user or {}).get("role") if user else None,
         "role_label": roles.role_label((user or {}).get("role")) if user else None,
         "home": (user or {}).get("home") if user else None,
+        "mfa_enabled": mfa.is_enabled(user["username"]) if user else False,
         "groups": ([g["name"] for g in workspaces.user_groups(user["username"])]
                    if user else []),
     })
+
+
+@app.post("/api/me/mfa/setup")
+def api_mfa_setup(request: Request = None):
+    user = _require_request_access(request, scope="write")
+    if not user:
+        raise HTTPException(status_code=401, detail="login required")
+    try:
+        row = mfa.setup_mfa(user["username"],
+                            config=auth.load_user_config(user["username"]),
+                            actor=user["username"])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse({"ok": True, "mfa": row})
+
+
+@app.post("/api/me/mfa/confirm")
+def api_mfa_confirm(body: dict, request: Request = None):
+    user = _require_request_access(request, scope="write")
+    if not user:
+        raise HTTPException(status_code=401, detail="login required")
+    try:
+        mfa.confirm_mfa(user["username"], body.get("code") or "",
+                        config=auth.load_user_config(user["username"]),
+                        actor=user["username"])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse({"ok": True})
+
+
+@app.post("/api/me/mfa/disable")
+def api_mfa_disable(body: dict, request: Request = None):
+    user = _require_request_access(request, scope="write")
+    if not user:
+        raise HTTPException(status_code=401, detail="login required")
+    password = str(body.get("password") or "")
+    if not auth.verify_password(user["username"], password):
+        raise HTTPException(status_code=403, detail="invalid password")
+    ok = mfa.disable_mfa(user["username"], actor=user["username"])
+    return JSONResponse({"ok": ok})
 
 
 @app.get("/api/users")
@@ -736,6 +809,311 @@ def emit_path(save_dir, name):
     return os.path.normpath(os.path.join(base, fn))
 
 
+def _manifest_root(group, user):
+    if group:
+        info = workspaces.get_group(group)
+        if info is None:
+            raise HTTPException(status_code=404, detail="group not found")
+        if user and user.get("role") not in ("all", "cluster_admin"):
+            names = [g["name"] for g in workspaces.user_groups(user["username"])]
+            if info["name"] not in names:
+                raise HTTPException(status_code=403, detail="not a member of this group")
+        return info["workspace"], info["name"]
+    if user:
+        return auth.ensure_user_home(user["username"]), ""
+    cfg = config_mod.load_safe()
+    raw = str(cfg.get("save_dir") or ".").strip() or "."
+    return os.path.abspath(os.path.expanduser(raw)), ""
+
+
+def _safe_manifest_rel(path):
+    text = str(path or "").strip().replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    if not text or text.startswith("/") or ".." in text.split("/"):
+        raise HTTPException(status_code=400, detail="invalid manifest path")
+    return text
+
+
+def _manifest_target(root, rel):
+    target = os.path.abspath(os.path.join(root, rel))
+    base = os.path.abspath(root)
+    if target != base and not target.startswith(base + os.sep):
+        raise HTTPException(status_code=400, detail="invalid manifest path")
+    return target
+
+
+def _parse_manifest_text(text):
+    try:
+        docs = list(yaml.safe_load_all(str(text or "")))
+    except yaml.YAMLError as exc:
+        return {"ok": False, "error": f"invalid YAML: {exc}", "documents": [],
+                "count": 0}
+    docs = [d for d in docs if d is not None]
+    if not docs:
+        return {"ok": False, "error": "manifest is empty", "documents": [],
+                "count": 0}
+    items = []
+    for index, doc in enumerate(docs):
+        if not isinstance(doc, dict):
+            return {"ok": False,
+                    "error": f"document {index + 1} is not a mapping",
+                    "documents": [], "count": 0}
+        meta = doc.get("metadata") if isinstance(doc.get("metadata"), dict) else {}
+        docs_annotations = meta.get("annotations") if isinstance(
+            meta.get("annotations"), dict) else {}
+        items.append({
+            "index": index + 1,
+            "api_version": str(doc.get("apiVersion") or ""),
+            "kind": str(doc.get("kind") or ""),
+            "name": str(meta.get("name") or ""),
+            "namespace": str(meta.get("namespace") or ""),
+            "cluster": str(docs_annotations.get("crdforge.io/cluster") or ""),
+        })
+    return {"ok": True, "error": None, "documents": items, "count": len(items)}
+
+
+@app.get("/api/manifests")
+def api_list_manifests(group: str = "", request: Request = None):
+    user = _require_request_access(request, scope="read")
+    root, selected = _manifest_root(group, user)
+    os.makedirs(root, exist_ok=True)
+    files = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+        for name in sorted(filenames):
+            if not name.lower().endswith((".yaml", ".yml")):
+                continue
+            full = os.path.join(dirpath, name)
+            rel = os.path.relpath(full, root).replace("\\", "/")
+            try:
+                st = os.stat(full)
+            except OSError:
+                continue
+            files.append({"path": rel, "name": name, "size": st.st_size,
+                          "updated_at": st.st_mtime})
+    return JSONResponse({"ok": True, "root": root, "group": selected,
+                         "files": files})
+
+
+@app.get("/api/manifests/file")
+def api_read_manifest(path: str = "", group: str = "", request: Request = None):
+    _require_request_access(request, scope="read")
+    user = current_user(request)
+    root, _selected = _manifest_root(group, user)
+    rel = _safe_manifest_rel(path)
+    target = _manifest_target(root, rel)
+    if not os.path.isfile(target):
+        raise HTTPException(status_code=404, detail="manifest not found")
+    with open(target, encoding="utf-8") as fh:
+        text = fh.read()
+    return JSONResponse({"ok": True, "path": rel, "text": text,
+                         "validation": _parse_manifest_text(text)})
+
+
+class ManifestValidateBody(BaseModel):
+    text: str = ""
+
+
+@app.post("/api/manifests/validate")
+def api_validate_manifest(body: ManifestValidateBody, request: Request = None):
+    _require_request_access(request, scope="read")
+    return JSONResponse(_parse_manifest_text(body.text))
+
+
+class ManifestSaveBody(BaseModel):
+    path: str
+    text: str
+    group: str = ""
+    cluster: str = ""
+    submit_approval: bool = False
+    message: str = ""
+
+
+@app.put("/api/manifests/file")
+def api_save_manifest(body: ManifestSaveBody, request: Request = None):
+    user = _require_request_access(request, scope="write")
+    root, selected = _manifest_root(body.group, user)
+    rel = _safe_manifest_rel(body.path)
+    if not rel.lower().endswith((".yaml", ".yml")):
+        raise HTTPException(status_code=400, detail="manifest path must end in .yaml or .yml")
+    validation = _parse_manifest_text(body.text)
+    if not validation.get("ok"):
+        raise HTTPException(status_code=400, detail=validation.get("error"))
+    if user:
+        cfg = config_mod.load_safe()
+        default_cluster = str(body.cluster or cfg.get("kube_context") or "default").strip()
+        for doc in validation["documents"]:
+            cluster_name = doc.get("cluster") or default_cluster
+            ns = doc.get("namespace") or str(cfg.get("default_namespace") or "default").strip()
+            try:
+                permissions.require(
+                    user["username"], cluster=cluster_name, namespace=ns,
+                    access="write", role=user.get("role"))
+            except PermissionError as exc:
+                raise HTTPException(status_code=403, detail=str(exc))
+    target = _manifest_target(root, rel)
+    os.makedirs(os.path.dirname(target) or root, exist_ok=True)
+    with open(target, "w", encoding="utf-8") as fh:
+        fh.write(str(body.text))
+    actor = (user or {}).get("username") or "web"
+    try:
+        versions.record_manifest(target, body.text, actor=actor,
+                                 context=body.cluster or "web-editor",
+                                 detail=f"group={selected}")
+    except Exception:
+        pass
+    try:
+        audit.log("manifest.save", target, f"group={selected}", actor=actor)
+    except Exception:
+        pass
+    approval = None
+    if body.submit_approval:
+        try:
+            approval = approvals.submit(
+                path=target, manifest=body.text,
+                message=body.message or f"Save {rel}",
+                group=selected, requester=actor, actor=actor)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse({"ok": True, "path": rel, "saved": target,
+                         "validation": validation, "approval": approval})
+
+
+class NamespaceRequestBody(BaseModel):
+    group: str
+    namespace: str
+    cluster: str = ""
+    reason: str = ""
+    cpu: str = ""
+    memory: str = ""
+    storage: str = ""
+
+
+class NamespaceDecisionBody(BaseModel):
+    note: str = ""
+    reviewer: str = ""
+
+
+class NamespaceProvisionBody(BaseModel):
+    context: str = ""
+    apply: bool = False
+
+
+@app.get("/api/namespaces")
+def api_namespaces(status: str = "", group: str = "", request: Request = None):
+    user = _require_request_access(request, scope="read")
+    rows = namespaces.list_requests(status=status or None, group=group or None)
+    if user and user.get("role") not in ("all", "cluster_admin"):
+        allowed = {g["name"] for g in workspaces.user_groups(user["username"])}
+        rows = [r for r in rows if r.get("group") in allowed]
+    return JSONResponse({"requests": rows})
+
+
+@app.post("/api/namespaces")
+def api_request_namespace(body: NamespaceRequestBody, request: Request = None):
+    user = _require_request_access(request, scope="write")
+    actor = (user or {}).get("username") or "web"
+    if user and user.get("role") not in ("all", "cluster_admin"):
+        allowed = {g["name"] for g in workspaces.user_groups(user["username"])}
+        if body.group not in allowed:
+            raise HTTPException(status_code=403, detail="not a member of this group")
+    try:
+        row = namespaces.request_namespace(
+            body.group, body.namespace, cluster_name=body.cluster,
+            requester=actor, reason=body.reason, cpu=body.cpu,
+            memory=body.memory, storage=body.storage, actor=actor)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse({"ok": True, "request": row})
+
+
+@app.post("/api/namespaces/{req_id}/approve")
+def api_approve_namespace(req_id: str, body: NamespaceDecisionBody = None,
+                           request: Request = None):
+    user = _require_request_access(request, scope="approve")
+    reviewer = (body.reviewer if body else "") or (user or {}).get("username") or "web"
+    try:
+        row = namespaces.approve_request(
+            req_id, reviewer=reviewer, note=(body.note if body else ""),
+            actor=(user or {}).get("username") or reviewer)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse({"ok": True, "request": row})
+
+
+@app.post("/api/namespaces/{req_id}/reject")
+def api_reject_namespace(req_id: str, body: NamespaceDecisionBody = None,
+                          request: Request = None):
+    user = _require_request_access(request, scope="approve")
+    reviewer = (body.reviewer if body else "") or (user or {}).get("username") or "web"
+    try:
+        row = namespaces.reject_request(
+            req_id, reviewer=reviewer, note=(body.note if body else ""),
+            actor=(user or {}).get("username") or reviewer)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse({"ok": True, "request": row})
+
+
+@app.post("/api/namespaces/{req_id}/provision")
+def api_provision_namespace(req_id: str, body: NamespaceProvisionBody = None,
+                            request: Request = None):
+    user = _require_request_access(request, scope="apply")
+    try:
+        row = namespaces.provision_request(
+            req_id, context=(body.context if body else "") or None,
+            apply=bool(body.apply) if body else False,
+            actor=(user or {}).get("username") or "web")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse({"ok": True, "request": row})
+
+
+@app.get("/api/dashboard")
+def api_dashboard(request: Request = None, scan: bool = False,
+                  context: str = ""):
+    _require_request_access(request, scope="read")
+    if scan:
+        _require_request_access(request, scope="write")
+        for group in workspaces.list_groups():
+            try:
+                dashboard.scan_team_drift(group["name"], context=context or None)
+            except ValueError:
+                pass
+    return JSONResponse(dashboard.team_dashboard())
+
+
+@app.get("/api/quotas/{group}/manifest")
+def api_quota_manifest(group: str, namespace: str = "default",
+                       name: str = "crdforge-team-quota",
+                       request: Request = None):
+    _require_request_access(request, scope="read")
+    try:
+        from . import teamquota
+        text = teamquota.resource_quota_manifest(group, namespace, name=name)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return JSONResponse({"ok": True, "group": group, "namespace": namespace,
+                         "name": name, "yaml": text})
+
+
+@app.get("/api/permissions/check")
+def api_permission_check(cluster: str = "", namespace: str = "",
+                         access: str = "read", request: Request = None):
+    user = _require_request_access(request, scope="read")
+    if not user:
+        return JSONResponse({"ok": True, "allowed": True})
+    try:
+        allowed = permissions.check(
+            user["username"], cluster=cluster or None,
+            namespace=namespace or None, access=access,
+            role=user.get("role"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse({"ok": True, "allowed": bool(allowed)})
+
+
 def run(port=8999, open_browser=True, host="127.0.0.1"):
     """Start the docs web server with uvicorn."""
     import uvicorn
@@ -745,4 +1123,9 @@ def run(port=8999, open_browser=True, host="127.0.0.1"):
     print("press Ctrl+C to stop", flush=True)
     if open_browser:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    try:
+        from . import backupsched
+        backupsched.start_scheduler()
+    except Exception:
+        pass
     uvicorn.run(app, host=host, port=int(port), log_level="warning")

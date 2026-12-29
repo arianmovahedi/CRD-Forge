@@ -14,6 +14,7 @@ dependencies = [
     "fastapi>=0.110",
     "uvicorn>=0.27",
     "SQLAlchemy>=2.0",
+    "alembic>=1.13",
 ]
 
 [project.optional-dependencies]
@@ -29,4 +30,5 @@ crdforge = "crdforge_py.cli:main"
 packages = ["crdforge_py"]
 
 [tool.setuptools.package-data]
-crdforge_py = ["registry.json", "bundled.tar.gz", "web/*.html", "web/*.css", "web/*.js"]
+crdforge_py = ["registry.json", "bundled.tar.gz", "web/*.html", "web/*.css", "web/*.js",
+               "migrations/*.py", "migrations/*.mako", "migrations/versions/*.py"]

@@ -256,6 +256,60 @@ def check_quota(group, paths=None, path=None, config=None):
     }
 
 
+def resource_quota_doc(group, namespace, name="crdforge-team-quota",
+                       cpu="", memory="", storage="", path=None, config=None):
+    """Return one Kubernetes ResourceQuota dict linked to a team quota."""
+    info = workspaces.get_group(group, path=path, config=config)
+    if info is None:
+        raise ValueError(f"group not found: {group}")
+    key = info["name"]
+    limits = get_quota(key, path=path, config=config) or {}
+    hard = {}
+    values = {
+        "requests.cpu": str(cpu or limits.get("cpu") or "").strip(),
+        "requests.memory": str(memory or limits.get("memory") or "").strip(),
+        "requests.storage": str(storage or limits.get("storage") or "").strip(),
+    }
+    for entry, value in values.items():
+        if value:
+            hard[entry] = value
+    return {
+        "apiVersion": "v1",
+        "kind": "ResourceQuota",
+        "metadata": {
+            "name": name,
+            "namespace": str(namespace or "").strip(),
+            "labels": {"crdforge.io/team": key,
+                       "app.kubernetes.io/managed-by": "crdforge"},
+        },
+        "spec": {"hard": hard},
+    }
+
+
+def resource_quota_manifest(group, namespace, name="crdforge-team-quota",
+                            cpu="", memory="", storage="", path=None,
+                            config=None):
+    """Return YAML text for the linked Kubernetes ResourceQuota."""
+    import yaml
+    doc = resource_quota_doc(group, namespace, name=name, cpu=cpu,
+                             memory=memory, storage=storage,
+                             path=path, config=config)
+    return yaml.safe_dump(doc, sort_keys=False)
+
+
+def cluster_usage(group, context=None, path=None, config=None):
+    """Read live ResourceQuota rows that carry this team label."""
+    from . import cluster
+    info = workspaces.get_group(group, path=path, config=config)
+    if info is None:
+        raise ValueError(f"group not found: {group}")
+    key = info["name"]
+    result = cluster.quota_overview(context)
+    rows = [r for r in (result.get("rows") or [])
+            if str(r.get("team") or "") == key]
+    return {"group": key, "rows": rows, "error": result.get("error")}
+
+
 def format_check(result):
     lines = [f"group: {result['group']}"]
     quota_row = result.get("quota")

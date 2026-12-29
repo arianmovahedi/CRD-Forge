@@ -319,22 +319,32 @@ class App:
         self.values = {}
         self.sync_helm_release()
         loaded = 0
+        skipped = 0
         for name, text in info["templates"]:
             if name.startswith("tests/"):
                 continue
+            docs = None
             try:
-                docs = crdimport.import_str(text)
+                docs = crdimport.import_str(text, allow_unknown=True)
             except Exception:
                 try:
                     rendered = helmmod.expand_helm(
                         text, self.helm_values, self.helm_release,
                         self.helm_chart, self.helm_tpl_files,
                     )
-                    docs = crdimport.import_str(rendered)
+                    docs = crdimport.import_str(rendered, allow_unknown=True)
                 except Exception:
-                    continue
+                    try:
+                        safe = helmmod.placeholder_yaml(text)
+                        docs = crdimport.import_str(safe, allow_unknown=True)
+                    except Exception:
+                        skipped += 1
+                        continue
             for d in docs:
-                crd = schema.load_crd(d.crd_key)
+                if d.crd_key.startswith("generic:"):
+                    crd = schema.generic_crd(d.api_version, d.kind, d.values)
+                else:
+                    crd = schema.load_crd(d.crd_key)
                 values = d.values
                 self.staged.append((crd, values))
                 key = id(values)
@@ -350,7 +360,8 @@ class App:
         self.docs_sel = None
         self.menu_section = None
         self.rebuild_rows()
-        self.say(f"loaded chart {self.helm_dir} — {loaded} template(s)")
+        suffix = f" — {skipped} skipped" if skipped else ""
+        self.say(f"loaded chart {self.helm_dir} — {loaded} template(s){suffix}")
 
     def edit_file(self, path):
         docs = crdimport.import_file(path)
