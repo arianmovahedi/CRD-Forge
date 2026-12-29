@@ -1,0 +1,42 @@
+services:
+  crdforge:
+    build: .
+    image: crdforge
+    ports:
+    - 7681:7681
+    - 8999:8999
+    - 8090:8090
+    environment:
+      CRDFORGE_TUI_PORT: '7681'
+      CRDFORGE_WEB_PORT: '8999'
+      CRDFORGE_ADMIN_PORT: '8090'
+      CRDFORGE_DB: /work/crdforge.db
+      CRDFORGE_USERS_HOME: /work/users
+      CRDFORGE_WORKSPACES_HOME: /work/workspaces
+      CRDFORGE_DATABASE_URL: ${CRDFORGE_DATABASE_URL:-}
+      CRDFORGE_AUTH_REQUIRED: '1'
+    volumes:
+    - ./out:/work
+    stdin_open: true
+    tty: true
+    depends_on:
+    - postgres
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: crdforge
+      POSTGRES_PASSWORD: crdforge
+      POSTGRES_DB: crdforge
+    ports:
+    - 5432:5432
+    volumes:
+    - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U crdforge -d crdforge
+      interval: 10s
+      timeout: 5s
+      retries: 5
+volumes:
+  pgdata: null

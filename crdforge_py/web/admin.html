@@ -41,6 +41,17 @@
 </form>
 <div id="status"></div>
 <table id="users"><thead><tr><th>username</th><th>role</th><th>address</th><th>home</th><th>actions</th></tr></thead><tbody></tbody></table>
+<h2>create group</h2>
+<form class="add" id="group-form">
+  <input id="group-name" placeholder="group name" required>
+  <input id="group-description" placeholder="description">
+  <input id="group-sections" placeholder="sections (empty = all)">
+  <input id="group-tools" placeholder="tools (empty = all)">
+  <input id="group-workspace" placeholder="workspace folder (optional)">
+  <button type="submit">Create group</button>
+</form>
+<div id="group-status"></div>
+<table id="groups"><thead><tr><th>group</th><th>description</th><th>workspace</th><th>members</th><th>actions</th></tr></thead><tbody></tbody></table>
 <script>
 const roles = ["all", "cluster_admin", "sre", "devops", "developer"];
 const statusEl = document.getElementById("status");
@@ -119,11 +130,70 @@ document.getElementById("add-form").addEventListener("submit", async (e) => {
     refresh();
   } catch (err) { setStatus("error: " + err.message); }
 });
+async function refreshGroups() {
+  const data = await api("/api/groups");
+  const tbody = document.querySelector("#groups tbody");
+  tbody.innerHTML = "";
+  for (const g of data.all || []) {
+    const tr = document.createElement("tr");
+    const members = document.createElement("td");
+    members.textContent = (g.members || []).join(", ") || "-";
+    const addMember = document.createElement("input");
+    addMember.placeholder = "username";
+    addMember.size = 10;
+    const addBtn = document.createElement("button");
+    addBtn.textContent = "add member";
+    addBtn.onclick = async () => {
+      if (!addMember.value.trim()) return;
+      try {
+        await api("/api/groups/" + encodeURIComponent(g.name) + "/members", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: addMember.value.trim() }),
+        });
+        setGroupStatus("member added to " + g.name);
+        refreshGroups();
+      } catch (err) { setGroupStatus("error: " + err.message); }
+    };
+    const del = document.createElement("button");
+    del.textContent = "delete"; del.className = "danger";
+    del.onclick = async () => {
+      if (!confirm("Delete group " + g.name + "?")) return;
+      await api("/api/groups/" + encodeURIComponent(g.name), { method: "DELETE" });
+      setGroupStatus("deleted " + g.name);
+      refreshGroups();
+    };
+    const actions = document.createElement("td");
+    actions.append(addMember, addBtn, " ", del);
+    tr.append(g.name, g.description || "", g.workspace || "", members, actions);
+    tbody.appendChild(tr);
+  }
+}
+function setGroupStatus(s) { document.getElementById("group-status").textContent = s; }
+document.getElementById("group-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const csv = (id) => document.getElementById(id).value.split(",").map(x => x.trim()).filter(Boolean);
+  try {
+    await api("/api/groups", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: document.getElementById("group-name").value,
+        description: document.getElementById("group-description").value,
+        sections: csv("group-sections"),
+        tools: csv("group-tools"),
+        workspace: document.getElementById("group-workspace").value,
+      }),
+    });
+    setGroupStatus("group created");
+    e.target.reset();
+    refreshGroups();
+  } catch (err) { setGroupStatus("error: " + err.message); }
+});
 document.getElementById("logout").onclick = async () => {
   await fetch("/api/logout", { method: "POST" });
   location.href = "/login";
 };
 refresh().catch(err => setStatus("error: " + err.message));
+refreshGroups().catch(err => setGroupStatus("error: " + err.message));
 </script>
 </body>
 </html>

@@ -15,16 +15,20 @@
   textarea { width: 100%; height: calc(100vh - 140px); box-sizing: border-box; background: #111a24; color: #e6edf3; border: 1px solid #2a3a4a; border-radius: 8px; padding: 12px; font: inherit; font-size: 13px; }
   #status { font-size: 12px; color: #9fb0c0; min-height: 18px; margin-top: 8px; }
   #who { font-size: 12px; color: #9fb0c0; }
+  .hint { font-size: 12px; color: #9fb0c0; margin: 6px 0 10px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>crdforge config</h1>
+  <h1>my crdforge config</h1>
   <span id="who"></span>
   <a href="/">docs</a>
+  <a href="/editor">editor</a>
+  <a href="/dashboard">dashboard</a>
   <button class="secondary" id="logout">logout</button>
   <button id="save">Save</button>
 </header>
+<div class="hint">Edit the TOML settings below for your own account. Save stores them in the database for your user only. Common keys: <code>indent</code>, <code>save_dir</code>, <code>comments</code>, <code>kube_context</code>, <code>default_namespace</code>, <code>helm_dir</code>.</div>
 <textarea id="toml" spellcheck="false"></textarea>
 <div id="status"></div>
 <script>

@@ -147,8 +147,8 @@ Then open:
 
 | URL | What you get |
 | --- | --- |
-| `http://localhost:7681/` | A terminal in the browser running `crdforge` |
-| `http://localhost:8999/` | The interactive documentation website |
+| `http://localhost:7681/` | A terminal in the browser running `crdforge` (not a web page) |
+| `http://localhost:8999/` | Main crdforge web page: login, editor, dashboard, my config, users, docs |
 | `http://localhost:8090/` | The admin panel. Read the root token with `docker logs <container>` or `docker exec <container> /crdforge admin token` |
 
 This single-container path uses SQLite and binds the admin panel on port

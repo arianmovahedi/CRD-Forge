@@ -486,6 +486,13 @@ API endpoints: `GET /api/pages`, `GET /api/config`, `GET /api/kinds`,
 `POST /api/path`. Bind to another address with `--host`; containers use
 `--host 0.0.0.0`.
 
+When users exist or `auth_required` is true, `/` and the other pages redirect
+to `/login`. This is the main crdforge login page. The admin panel has a
+separate login at port `8090`. After login, `/config` edits the logged-in
+user's own TOML config and `/editor` edits that user's files. In Docker, the
+main web page is port `8999`; port `7681` is the terminal (ttyd), not the web
+editor.
+
 ## Docker
 
 `Dockerfile` builds an image with `ttyd` and the package. The entrypoint starts
@@ -522,6 +529,24 @@ optional CLI tools. `crdforge group add NAME --sections ... --tools ...`
 creates a workspace. `crdforge group add-user GROUP USER` adds members.
 Group sections add access on top of the user role. The admin panel shows
 groups, members, templates, approvals, and file counts.
+
+How groups and workspaces work together:
+
+- Each user has a private home folder under `users_home/<username>`. This is
+  the default manifest folder for that user in `/editor` and the web API.
+- A group has a shared workspace folder. Members use the **group** scope in
+  `/editor` to read and save files in that folder. The editor lists the groups
+  of the logged-in user in its scope list. The API blocks access when the user
+  is not a member, unless the user is an admin.
+- Group members also share group templates, group approval requests, group
+  quotas, and namespace requests. The group dashboard shows quota use, pending
+  approvals, and drift for each group workspace.
+- Group sections and tools add access to the user role. They do not remove
+  role access. Team group quotas count files and resources in the group
+  workspace.
+- Create groups in the main web `/admin` page or the admin panel at port
+  `8090` (or with `crdforge group add`). Add users to a group from the same
+  page, the admin panel, or `crdforge group add-user`.
 
 ## Template library
 

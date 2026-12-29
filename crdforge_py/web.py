@@ -179,9 +179,22 @@ def _user_config(request):
     return None, config_mod.load_safe()
 
 
+def _needs_ui_login(request=None):
+    if current_user(request) is not None:
+        return False
+    if auth_required():
+        return True
+    if request is None:
+        return False
+    try:
+        return bool(auth.list_users())
+    except Exception:
+        return False
+
+
 @app.get("/")
 def index(request: Request = None):
-    if auth_required() and current_user(request) is None:
+    if _needs_ui_login(request):
         return RedirectResponse("/login")
     return FileResponse(os.path.join(_WEB_DIR, "index.html"),
                         media_type="text/html; charset=utf-8")
@@ -283,7 +296,7 @@ def openapi_page_route():
 
 @app.get("/editor")
 def editor_page(request: Request = None):
-    if auth_required() and current_user(request) is None:
+    if _needs_ui_login(request):
         return RedirectResponse("/login")
     return FileResponse(os.path.join(_WEB_DIR, "editor.html"),
                         media_type="text/html; charset=utf-8")
@@ -291,7 +304,7 @@ def editor_page(request: Request = None):
 
 @app.get("/dashboard")
 def dashboard_page(request: Request = None):
-    if auth_required() and current_user(request) is None:
+    if _needs_ui_login(request):
         return RedirectResponse("/login")
     return FileResponse(os.path.join(_WEB_DIR, "dashboard.html"),
                         media_type="text/html; charset=utf-8")
@@ -299,7 +312,7 @@ def dashboard_page(request: Request = None):
 
 @app.get("/config")
 def config_page(request: Request = None):
-    if auth_required() and current_user(request) is None:
+    if _needs_ui_login(request):
         return RedirectResponse("/login")
     return FileResponse(os.path.join(_WEB_DIR, "config.html"),
                         media_type="text/html; charset=utf-8")
@@ -307,10 +320,12 @@ def config_page(request: Request = None):
 
 @app.get("/admin")
 def admin_page(request: Request = None):
-    if auth_required() and current_user(request) is None:
+    if _needs_ui_login(request):
         return RedirectResponse("/login")
     user = current_user(request)
-    if auth_required() and (user is None or user.get("role") not in ("all", "cluster_admin")):
+    if user is not None and user.get("role") not in ("all", "cluster_admin"):
+        return RedirectResponse("/")
+    if auth_required() and user is None:
         return RedirectResponse("/login")
     return FileResponse(os.path.join(_WEB_DIR, "admin.html"),
                         media_type="text/html; charset=utf-8")
@@ -508,6 +523,63 @@ def api_delete_user(username: str, request: Request = None):
     _require_user(request, admin=True)
     if not auth.remove_user(username):
         raise HTTPException(status_code=404, detail="user not found")
+    return JSONResponse({"ok": True})
+
+
+class GroupBody(BaseModel):
+    name: str
+    description: str = ""
+    sections: list[str] = []
+    tools: list[str] = []
+    workspace: str = ""
+    update: bool = False
+
+
+class GroupMemberBody(BaseModel):
+    username: str = ""
+
+
+@app.get("/api/groups")
+def api_groups(request: Request = None):
+    _require_user(request, admin=True)
+    return JSONResponse({"groups": workspaces.group_item_counts(),
+                         "all": workspaces.list_groups()})
+
+
+@app.post("/api/groups")
+def api_save_group(body: GroupBody, request: Request = None):
+    _require_user(request, admin=True)
+    try:
+        info = workspaces.add_group(
+            body.name, description=body.description, sections=body.sections,
+            tools=body.tools, workspace=body.workspace, update=body.update)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse({"ok": True, "group": info})
+
+
+@app.delete("/api/groups/{name}")
+def api_delete_group(name: str, request: Request = None, files: bool = False):
+    _require_user(request, admin=True)
+    if not workspaces.delete_group(name, delete_files=files):
+        raise HTTPException(status_code=404, detail="group not found")
+    return JSONResponse({"ok": True})
+
+
+@app.post("/api/groups/{name}/members")
+def api_group_add_member(name: str, body: GroupMemberBody, request: Request = None):
+    _require_user(request, admin=True)
+    try:
+        workspaces.add_member(name, body.username)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse({"ok": True})
+
+
+@app.delete("/api/groups/{name}/members/{username}")
+def api_group_remove_member(name: str, username: str, request: Request = None):
+    _require_user(request, admin=True)
+    workspaces.remove_member(name, username)
     return JSONResponse({"ok": True})
 
 

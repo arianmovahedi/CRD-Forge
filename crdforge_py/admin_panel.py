@@ -256,6 +256,17 @@ def api_update_user(username: str, body: dict, request: Request):
     if auth.get_user(username) is None:
         return JSONResponse({"error": "user not found"}, status_code=404)
     data = body if isinstance(body, dict) else {}
+    group_keys = None
+    if "groups" in data:
+        group_keys = []
+        for raw in data.get("groups") or []:
+            try:
+                info = workspaces.get_group(str(raw or "").strip())
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+            if info is None:
+                return JSONResponse({"error": f"group not found: {raw}"}, status_code=400)
+            group_keys.append(info["name"])
     try:
         if data.get("password"):
             auth.set_password(username, str(data.get("password")), actor="admin-panel")
@@ -267,6 +278,17 @@ def api_update_user(username: str, body: dict, request: Request):
             auth.set_disabled(username, bool(data.get("disabled")), actor="admin-panel")
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
+    if group_keys is not None:
+        current = {g["name"] for g in workspaces.user_groups(username)}
+        for old in current - set(group_keys):
+            workspaces.remove_member(old, username)
+        for key in group_keys:
+            if key not in current:
+                workspaces.add_member(key, username)
+    try:
+        audit.log("admin.user.update", username, f"role={data.get('role', '')}", actor="admin-panel")
+    except Exception:
+        pass
     return JSONResponse({"ok": True, "user": auth.get_user(username)})
 
 
@@ -948,6 +970,18 @@ padding:5px 9px;cursor:pointer} a{color:#7fd6ff}
 <span id="nmsg"></span>
 </div>
 
+<h2>edit user</h2>
+<div class="row" id="edit-user">
+<input id="eu-username" placeholder="click edit on a user" readonly size="16">
+<select id="eu-role"></select>
+<input id="eu-address" placeholder="address / email" size="22">
+<input id="eu-password" placeholder="new password (optional)" type="password" size="18">
+<input id="eu-groups" placeholder="groups comma-separated" size="24">
+<label><input id="eu-disabled" type="checkbox"> disabled</label>
+<button onclick="saveUser()">save user</button>
+<span id="eumsg"></span>
+</div>
+
 <h2>bulk actions</h2>
 <div class="row">
 <select id="bulk-action">
@@ -1038,11 +1072,14 @@ let d;try{d=await api('/api/overview');}catch(e){location.href='/login';return;}
 const t=d.totals;
 let h='<h2>counts</h2><p>'+Object.keys(t).map(k=>'<span class="k">'+esc(k)+'</span>='+esc(t[k])).join(' &nbsp; ')+'</p>';
 h+='<h2>users and item counts</h2>'+table(['username','role','address','disabled','groups','tokens','items','notes','templates','approvals','files','has_config',
- (['actions', u=>'<button onclick="disableUser(\\''+esc(u.username)+'\\',true)">disable</button> <button onclick="disableUser(\\''+esc(u.username)+'\\',false)">enable</button> <button onclick="deleteUser(\\''+esc(u.username)+'\\')">delete</button>'])],
+ (['actions', u=>'<button onclick="editUser(\\''+esc(u.username)+'\\')">edit</button> <button onclick="disableUser(\\''+esc(u.username)+'\\',true)">disable</button> <button onclick="disableUser(\\''+esc(u.username)+'\\',false)">enable</button> <button onclick="deleteUser(\\''+esc(u.username)+'\\')">delete</button>'])],
  d.users.map(u=>({...u,groups:(u.groups||[]).join(', '),disabled:u.disabled?'yes':'no'})));
+const rolesHtml=(d.roles||[]).map(r=>'<option value="'+esc(r.key)+'">'+esc(r.label)+' ('+esc(r.key)+')</option>').join('');
 const sel=document.getElementById('nr');const keep=sel.value;
-sel.innerHTML=(d.roles||[]).map(r=>'<option value="'+esc(r.key)+'">'+esc(r.label)+' ('+esc(r.key)+')</option>').join('');
+sel.innerHTML=rolesHtml;
 if(keep)sel.value=keep; if(!sel.value)sel.value='developer';
+const er=document.getElementById('eu-role');const ekeep=er.value;
+er.innerHTML=rolesHtml;if(ekeep)er.value=ekeep;
 document.getElementById('out').innerHTML=h;
 document.getElementById('groups-out').innerHTML=table(['name','description','members','templates','approvals','files','sections','tools','workspace',
  (['actions', g=>'<button onclick="deleteGroup(\\''+esc(g.name)+'\\')">delete</button>'])],
@@ -1071,6 +1108,21 @@ async function createUser(){const msg=document.getElementById('nmsg');
 try{await post('/api/users',{username:val('nu'),password:val('np'),role:val('nr'),address:val('na'),groups:list('ng')});
 msg.textContent='created '+val('nu');document.getElementById('np').value='';load();}catch(e){msg.textContent=e.message;}}
 async function disableUser(u,off){try{await post('/api/users/'+encodeURIComponent(u)+'/'+(off?'disable':'enable'));load();}catch(e){alert(e.message);}}
+async function editUser(u){const msg=document.getElementById('eumsg');
+try{const d=await api('/api/users');const row=(d.users||[]).find(x=>x.username===u);if(!row)throw new Error('user not found');
+document.getElementById('eu-username').value=row.username;
+document.getElementById('eu-role').value=row.role;
+document.getElementById('eu-address').value=row.address||'';
+document.getElementById('eu-password').value='';
+document.getElementById('eu-groups').value=(row.groups||[]).join(',');
+document.getElementById('eu-disabled').checked=!!row.disabled;
+msg.textContent='editing '+row.username;}catch(e){msg.textContent=e.message;}}
+async function saveUser(){const msg=document.getElementById('eumsg');const u=val('eu-username');
+if(!u){msg.textContent='select a user first';return;}
+try{const body={role:val('eu-role'),address:val('eu-address'),groups:list('eu-groups'),disabled:document.getElementById('eu-disabled').checked};
+if(val('eu-password'))body.password=val('eu-password');
+await api('/api/users/'+encodeURIComponent(u),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+msg.textContent='saved '+u;document.getElementById('eu-password').value='';load();}catch(e){msg.textContent=e.message;}}
 async function deleteUser(u){if(!confirm('Delete user '+u+'?'))return;try{await api('/api/users/'+encodeURIComponent(u),{method:'DELETE'});load();}catch(e){alert(e.message);}}
 async function deleteGroup(g){if(!confirm('Delete group '+g+'?'))return;try{await api('/api/groups/'+encodeURIComponent(g),{method:'DELETE'});load();}catch(e){alert(e.message);}}
 async function createGroup(){const msg=document.getElementById('cgmsg');

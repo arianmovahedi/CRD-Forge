@@ -23,10 +23,12 @@
       <span class="badge-live">● live docs</span>
       <a href="/editor" title="edit manifests">editor</a>
       <a href="/dashboard" title="team dashboard">dashboard</a>
-      <a href="/config" title="edit config">config</a>
+      <a href="/config" title="my configuration">my config</a>
       <a href="/admin" title="manage users">users</a>
       <a href="/openapi" title="API reference">api</a>
-      <a href="/login" title="login">login</a>
+      <span id="who" style="color:#9fb0c0"></span>
+      <a href="/login" id="login-link" title="login">login</a>
+      <button id="logout-link" title="logout" style="display:none;background:none;border:0;color:#79c0ff;cursor:pointer;font:inherit;padding:0">logout</button>
     </div>
   </header>
   <div id="layout">
@@ -40,5 +42,18 @@
   </div>
 </div>
 <script src="/app.js"></script>
+<script>
+fetch("/api/me").then(r => r.json()).then(me => {
+  const who = document.getElementById("who");
+  const login = document.getElementById("login-link");
+  const logout = document.getElementById("logout-link");
+  if (me.user) {
+    who.textContent = me.user.username;
+    login.style.display = "none";
+    logout.style.display = "inline";
+    logout.onclick = async () => { await fetch("/api/logout", { method: "POST" }); location.href = "/login"; };
+  }
+}).catch(() => {});
+</script>
 </body>
 </html>

@@ -63,7 +63,11 @@ search over all 381 bundled kinds. The same page is at `http://127.0.0.1:<web_po
 `Dockerfile` builds a container with two web services:
 
 - port `7681`: the TUI in a browser terminal (ttyd, running `crdforge`)
-- port `8999`: the interactive docs website (`crdforge doc --web`)
+- port `8999`: the main crdforge web page (`/login`, `/editor`, `/dashboard`, `/config`, `/admin`, and docs)
+
+Use `http://localhost:8999/` for the web login, editor, and user config.
+`http://localhost:7681/editor` is not a web page: port `7681` is only the
+terminal.
 
 ```sh
 docker build -t crdforge .
@@ -297,8 +301,12 @@ docker exec -it crdforge /crdforge user passwd alice --password newsecret
 docker exec -it crdforge /crdforge user delete alice
 ```
 
-Web: `/login`, `/config` (per-user config editor), `/admin` (user
-management). Each user's config and role persist in SQLite.
+Main web page (port `8999` in Docker): `/login` is the main crdforge login
+page. After login, `/config` edits your own TOML config and saves it to your
+account, `/editor` edits manifests, `/dashboard` shows teams, and `/admin`
+manages users and groups. Port `7681` is the browser terminal (ttyd). It does
+not serve `/editor` or `/config`. Each user's config and role persist in
+SQLite.
 
 ### CLI Tools builders
 
@@ -488,7 +496,8 @@ docker run -d --name crdforge -p 7681:7681 -p 8999:8999 -p 8090:8090 \
 
 Open the admin panel at `http://localhost:8090/`. Read the root token with
 `docker exec crdforge /crdforge admin token`, or copy it from the container
-startup log. On the login page, enter the token, then create users, run bulk
+startup log. On the login page, enter the token, then create users, edit users
+(role, address, password, groups, enabled state), create groups, run bulk
 actions, manage tokens and quotas, and review approvals.
 
 Team, token, quota, search, version, and SSO commands:
