@@ -20,7 +20,7 @@ if docker ps -a --format '{{.Names}}' | grep -qx "${NAME}"; then
 fi
 
 # Keep SQLite (not PostgreSQL) for this one-container test setup.
-# Ports: TUI 7681:7681, web 8999:8999, admin panel 8090:8090.
+# Ports: web 7681:7681, web 8999:8999, admin panel 8090:8090.
 # Show the admin token with: docker exec NAME /crdforge admin token
 docker run -d --name "${NAME}" \
     -p "${TUI_PORT}:7681" \
@@ -37,8 +37,8 @@ docker run -d --name "${NAME}" \
     "${IMAGE}" "$@"
 
 echo "crdforge container: ${NAME}"
-echo "TUI:         http://localhost:${TUI_PORT}/"
-echo "Web:         http://localhost:${WEB_PORT}/"
+echo "Web:         http://localhost:${TUI_PORT}/  (login required)"
+echo "Web:         http://localhost:${WEB_PORT}/  (same login required)"
 echo "Admin panel: http://localhost:${ADMIN_PORT}/"
 echo "Database:    SQLite at /work/crdforge.db"
 echo "Admin token: docker exec ${NAME} /crdforge admin token"

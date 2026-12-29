@@ -42,8 +42,8 @@ Open:
 
 | URL | What you get |
 | --- | --- |
-| `http://localhost:7681/` | Browser terminal running `crdforge` (not a web page) |
-| `http://localhost:8999/` | Main crdforge web page: login, editor, dashboard, my config, users, docs |
+| `http://localhost:7681/` | Main crdforge web page: login required, then editor, dashboard, my config, users, docs |
+| `http://localhost:8999/` | Same crdforge web page with the same login required |
 
 The terminal uses ttyd with `-W` (writable). Without `-W`, ttyd is read-only.
 
@@ -120,11 +120,11 @@ ttyd -W -p 7681 crdforge
 ## Login, users, per-user homes, and config editor
 
 The container sets `CRDFORGE_AUTH_REQUIRED=1`, `CRDFORGE_DB=/work/crdforge.db`,
-and `CRDFORGE_USERS_HOME=/work/users`. The main web page at port `8999`
+and `CRDFORGE_USERS_HOME=/work/users`. The main web page at ports `7681` and `8999`
 redirects to `/login`. After login, users can open `/config` to edit their own
 TOML config (saved in SQLite), `/editor` to edit their own and group
-workspace manifests, and `/admin` to manage users and groups. Port `7681` is
-the terminal (ttyd), not the web editor. Passwords use SHA-512.
+workspace manifests, and `/admin` to manage users and groups. Each logged-in
+user edits their own config at `/config`. Passwords use SHA-512.
 
 Create and manage users from the shell:
 

@@ -3,8 +3,8 @@ services:
     build: .
     image: crdforge
     ports:
-      - "7681:7681"   # crdforge TUI in the browser terminal (ttyd)
-      - "8999:8999"   # interactive docs page (crdforge doc --web)
+      - "7681:7681"   # main crdforge web UI (login required)
+      - "8999:8999"   # same crdforge web UI (login required)
       - "8090:8090"   # monitoring admin panel on its own port
     environment:
       CRDFORGE_TUI_PORT: "7681"

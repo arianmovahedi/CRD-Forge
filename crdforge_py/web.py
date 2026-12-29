@@ -346,10 +346,11 @@ def app_js():
 @app.get("/api/pages")
 def api_pages(request: Request = None):
     _require_request_access(request)
+    _user, cfg = _user_config(request)
     return JSONResponse({
         "categories": docdata.CATEGORIES,
         "pages": docdata.PAGES,
-        "defaultConfig": dict(config_mod.DEFAULTS),
+        "defaultConfig": dict(cfg),
         "configDocs": {k: {"type": v[0], "min": v[1], "max": v[2],
                            "description": v[3]}
                        for k, v in config_mod.DOCS.items()},
@@ -1013,7 +1014,9 @@ def api_save_manifest(body: ManifestSaveBody, request: Request = None):
     if not validation.get("ok"):
         raise HTTPException(status_code=400, detail=validation.get("error"))
     if user:
-        cfg = config_mod.load_safe()
+        cfg = auth.load_user_config(user["username"])
+        if cfg is None:
+            cfg = config_mod.load_safe()
         default_cluster = str(body.cluster or cfg.get("kube_context") or "default").strip()
         for doc in validation["documents"]:
             cluster_name = doc.get("cluster") or default_cluster

@@ -62,12 +62,11 @@ search over all 381 bundled kinds. The same page is at `http://127.0.0.1:<web_po
 
 `Dockerfile` builds a container with two web services:
 
-- port `7681`: the TUI in a browser terminal (ttyd, running `crdforge`)
-- port `8999`: the main crdforge web page (`/login`, `/editor`, `/dashboard`, `/config`, `/admin`, and docs)
+- port `7681`: the main crdforge web page (`/login`, `/editor`, `/dashboard`, `/config`, `/admin`, and docs)
+- port `8999`: the same crdforge web page with the same login required
 
-Use `http://localhost:8999/` for the web login, editor, and user config.
-`http://localhost:7681/editor` is not a web page: port `7681` is only the
-terminal.
+Use `http://localhost:7681/` or `http://localhost:8999/`. Both open the login
+page first. Each user edits their own config at `/config`.
 
 ```sh
 docker build -t crdforge .
@@ -301,12 +300,10 @@ docker exec -it crdforge /crdforge user passwd alice --password newsecret
 docker exec -it crdforge /crdforge user delete alice
 ```
 
-Main web page (port `8999` in Docker): `/login` is the main crdforge login
+Main web page (ports `7681` and `8999` in Docker): `/login` is the main crdforge login
 page. After login, `/config` edits your own TOML config and saves it to your
 account, `/editor` edits manifests, `/dashboard` shows teams, and `/admin`
-manages users and groups. Port `7681` is the browser terminal (ttyd). It does
-not serve `/editor` or `/config`. Each user's config and role persist in
-SQLite.
+manages users and groups. Each user's config and role persist in SQLite.
 
 ### CLI Tools builders
 

@@ -73,8 +73,8 @@ repo root: `crdforge_py/`, `pyproject.toml`, `docs/`, and the Docker files.
   FastAPI server on port 8999 (set `web_port` in config). It has TUI-style
   pages, short animated terminal demos, and live interactive examples backed by
   the real schemas, emitter, and Helm renderer.
-- Docker image with the TUI in a browser terminal (ttyd, port 7681) and the
-  docs website on another port (8999).
+- Docker image with the authenticated crdforge web page on ports 7681 and 8999
+  (login, editor, dashboard, per-user config, users, docs).
 - Maintainer command to re-download the bundled schemas (`crdforge refresh`).
 
 
@@ -147,8 +147,8 @@ Then open:
 
 | URL | What you get |
 | --- | --- |
-| `http://localhost:7681/` | A terminal in the browser running `crdforge` (not a web page) |
-| `http://localhost:8999/` | Main crdforge web page: login, editor, dashboard, my config, users, docs |
+| `http://localhost:7681/` | Main crdforge web page: login required, then editor, dashboard, my config, users, docs |
+| `http://localhost:8999/` | Same crdforge web page with the same login required |
 | `http://localhost:8090/` | The admin panel. Read the root token with `docker logs <container>` or `docker exec <container> /crdforge admin token` |
 
 This single-container path uses SQLite and binds the admin panel on port

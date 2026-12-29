@@ -164,8 +164,8 @@ RAW_PAGES += [
 
         | URL | What you get |
         | --- | --- |
-        | `http://localhost:7681/` | A terminal in the browser running `crdforge` |
-        | `http://localhost:8999/` | The interactive documentation page |
+        | `http://localhost:7681/` | The main crdforge web page (login required) |
+        | `http://localhost:8999/` | The same crdforge web page (login required) |
         | `http://localhost:8090/` | The admin panel with its own root token |
 
         ## Admin panel on the single-container run
@@ -193,8 +193,8 @@ RAW_PAGES += [
 
         | Variable | Default | Meaning |
         | --- | --- | --- |
-        | `CRDFORGE_TUI_PORT` | `7681` | ttyd web terminal port |
-        | `CRDFORGE_WEB_PORT` | `8999` | docs web page port |
+        | `CRDFORGE_TUI_PORT` | `7681` | main web page port |
+        | `CRDFORGE_WEB_PORT` | `8999` | additional web page port |
         | `CRDFORGE_ADMIN_PORT` | `8090` | admin panel port |
 
         ## Keep generated files
@@ -213,14 +213,14 @@ RAW_PAGES += [
         ```sh
         crdforge doc --web --host 0.0.0.0 --port 8999 --no-open &
         crdforge admin panel --host 0.0.0.0 --port 8090 &
-        ttyd -W -p 7681 crdforge
+        crdforge doc --web --host 0.0.0.0 --port 7681 --no-open
         ```
         """,
         demo("Running the container", [
             ("$ ", [
                 "$ docker build -t crdforge .",
                 "$ docker run -d --name crdforge -p 7681:7681 -p 8999:8999 -p 8090:8090 crdforge",
-                "crdforge TUI:   http://localhost:7681/",
+                "crdforge web:   http://localhost:7681/",
                 "crdforge docs:  http://localhost:8999/",
                 "Admin panel:    http://localhost:8090/",
                 "Admin root token: crdforge-root-...",
