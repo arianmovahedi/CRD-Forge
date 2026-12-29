@@ -409,6 +409,17 @@ It creates `Chart.yaml`, `values.yaml`, and `templates/` through
 mode; press `o` in the browser to add the current document as a chart template
 and return to the chart (`Esc`/`b` also stages it and returns).
 
+Opening an existing chart (`crdforge edit chart DIR`, `edit helm DIR`, or
+`helm edit DIR`) loads every file under `templates/` recursively. Files with
+any extension count (`statefulset.yaml`, `statefulset.tpl`, `manifest.txt`, or
+no extension), except `NOTES.txt` and partials starting with `_`. Each file is
+read as YAML, then rendered with the built-in Helm renderer, then run through
+the placeholder fallback, and finally kept as a generic resource from its
+`kind`/`apiVersion` lines. Unknown kinds such as `StatefulSet` and files with
+multiple documents are kept. No template is silently skipped; any remaining
+skip is listed in the load message. The web Helm builder uses the same reader
+and save path.
+
 Files you can edit:
 
 - `values.yaml` — default values. `.Values.*` suggestions in templates come
@@ -624,7 +635,43 @@ has no raw SQL queries.
 
 Open `/editor` in the web app to list, validate, edit, and save YAML manifests
 in your home folder or a team group workspace. Save can also submit the
-manifest for approval. `/openapi` shows an offline page with every web API
+manifest for approval. The editor mirrors the TUI inside a cleaner VS Code-like
+layout:
+
+- The top toolbar changes with the section, and the hamburger menu shows the
+  role-based sections, CRD ecosystems, actions, and tools allowed for the
+  logged-in role.
+- **CRD Browser** lists kinds by ecosystem, shows the schema tree, edits
+  fields, and produces live YAML that can be sent to a manifest or a chart
+  template.
+- **Helm Builder** opens existing charts from the workspace, edits
+  `Chart.yaml`, `values.yaml`, templates, and `.tpl` helpers, adds templates
+  from a CRD kind, sets the release name/namespace, and shows a live render
+  preview.
+- The YAML/template editor offers VS Code-style autocomplete panels under the
+  cursor and a shadow (ghost) outline of CRD fields. The shadow follows the
+  current YAML path, shows defaults/enum samples, suggests `- ` for arrays and
+  then the item fields, and moves down as fields are added.
+- Annotations and labels autocomplete keys and values from the known catalog;
+  Helm templates autocomplete `.Values` paths, `.Release`/`.Chart`, variables,
+  context keys, and functions. Completing a Helm block opener adds `{{ end }}`
+  automatically.
+- The help panel shows the field path, type, required flag, description,
+  allowed values, default, pattern, and child fields for the current shadow.
+  Toggle it with **Help**; toggle the popup with **Auto**.
+- The hamburger menu now includes every TUI section by role: **Library**
+  (manifest list, versions, restore, delete, cluster diff) and **Import** (live
+  object to manifest editor) in Manifests; **Cluster**, **Resources**, **Events**,
+  **Logs**, **Security**, **Nodes**, **Ingress**, **Storage**, **RBAC**,
+  **Network Policy**, **Finalizers**, and **Quota** in Cluster; **CLI Tools**
+  (command builder for kubectl and the platform tools, copy and run),
+  **Contexts**, **Port Forwards**, **History**, **Changelog**, **Image Puller**,
+  **Stacks**, and **Drift** in Tools; and **Backups**, **Diagram**, **Plugins**,
+  **Profiles**, and **Services** in System. The active editor context is kept in
+  the browser and sent with cluster actions.
+
+`POST /api/helm/autocomplete`, `GET /api/annotations`, `GET /api/nav`, and
+`GET /api/schema/resolve` back the editor; see [modules/web.md](modules/web.md). `/openapi` shows an offline page with every web API
 endpoint; the admin panel has its own `/openapi` page. The Python client is
 `crdforge_py.client.CrdforgeClient(base_url, token=api_token)`. It covers
 notes, templates, approvals, versions, manifests, namespaces, permissions,

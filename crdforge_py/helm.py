@@ -226,14 +226,18 @@ def read_chart(root: str) -> dict:
             dirnames.sort()
             rel_dir = os.path.relpath(dirpath, tdir)
             for fn in sorted(filenames):
-                if not fn.endswith((".yaml", ".yml")):
+                # Helm renders every file under templates/ except partials
+                # (names starting with _), NOTES.txt, and hidden files.  Do
+                # not depend on a .yaml/.yml extension: some charts use
+                # .tpl, .txt, or no extension for real manifests.
+                if fn.startswith(("_", ".")) or fn == "NOTES.txt":
                     continue
                 full = os.path.join(dirpath, fn)
                 rel = fn if rel_dir == "." else os.path.join(rel_dir, fn)
                 try:
                     with open(full, encoding="utf-8") as fh:
                         templates.append((rel.replace(os.sep, "/"), fh.read()))
-                except OSError:
+                except (OSError, UnicodeDecodeError):
                     pass
     return {
         "root": os.path.normpath(os.path.abspath(root)),
@@ -357,6 +361,250 @@ def helm_candidates(values_text: str) -> list:
     if ".Values." not in cands:
         cands.append(".Values.")
     return cands
+
+
+HELM_HELP = {
+    "include": "render a named template with a context: include \"name\" .",
+    "template": "alias of include for a named template",
+    "toYaml": "convert a value to YAML",
+    "nindent": "indent each new line by N spaces and add a leading newline",
+    "indent": "indent each line by N spaces",
+    "quote": "wrap a value in double quotes",
+    "default": "use a fallback when the value is empty",
+    "required": "fail the render with a message when the value is empty",
+    "tpl": "render a string as a template",
+    "upper": "convert a string to upper case",
+    "lower": "convert a string to lower case",
+    "trim": "remove space from both ends",
+    "trimPrefix": "remove a prefix from a string",
+    "trimSuffix": "remove a suffix from a string",
+    "printf": "format values like Sprintf",
+    "len": "length of a list or string",
+    "replace": "replace substrings in a string",
+    "contains": "test if a string contains a substring",
+    "ternary": "choose between two values with a boolean condition",
+    "join": "join a list into a string with a separator",
+    "splitList": "split a string into a list",
+    "b64enc": "encode a string with base64",
+    "sha256sum": "hex sha256 hash of a string",
+    "list": "create a list",
+    "dict": "create a map from key/value pairs",
+    "empty": "true when a value is empty",
+    "eq": "equal comparison (eq a b)",
+    "ne": "not equal comparison",
+    "lt": "less-than comparison",
+    "le": "less-than-or-equal comparison",
+    "gt": "greater-than comparison",
+    "ge": "greater-than-or-equal comparison",
+    "and": "true when every argument is true",
+    "or": "true when any argument is true",
+    "not": "invert a boolean",
+    "if": "open a conditional block (close with end)",
+    "with": "open a block with a new dot context (close with end)",
+    "range": "loop over a list or map (close with end)",
+    "else": "alternative branch of if/with/range",
+    "else if": "chained conditional branch",
+    "end": "close the current if/with/range/define block",
+    "define": "define a named template (close with end)",
+    "block": "define and include a named template block",
+}
+
+
+def _values_lookup(values_text, path):
+    try:
+        import yaml
+        data = yaml.safe_load(values_text or "") or {}
+    except Exception:
+        return None
+    cur = data
+    for part in path:
+        if isinstance(cur, dict) and part in cur:
+            cur = cur[part]
+        else:
+            return None
+    return cur
+
+
+def _fmt_value(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if v is None:
+        return "null"
+    if isinstance(v, (dict, list)):
+        import json
+        try:
+            return json.dumps(v)[:80]
+        except Exception:
+            return str(v)[:80]
+    return str(v)[:80]
+
+
+def helm_autocomplete(template, cursor=None, values_text="", release=None,
+                      chart_text=None, tpl_files=None):
+    """Return Helm template suggestions for a cursor position.
+
+    Mirrors the TUI candidates: variables in scope, the active with/range
+    context, .Release/.Chart keys, .Values paths from values.yaml, keywords,
+    and functions.  Returns ``{candidates, token, start, inside}`` where
+    ``start`` is the absolute index in the template to replace.
+    """
+    text = str(template or "")
+    if cursor is None:
+        cursor = len(text)
+    cursor = max(0, min(int(cursor), len(text)))
+    before = text[:cursor]
+    idx = before.rfind("{{")
+    if idx < 0 or "}}" in before[idx + 2:]:
+        return {"candidates": [], "token": "", "start": cursor,
+                "inside": False}
+    p = idx + 2
+    while p < cursor and before[p] in " \t":
+        p += 1
+    if p < cursor and before[p] == "-":
+        p += 1
+        while p < cursor and before[p] in " \t":
+            p += 1
+    seg = before[p:cursor]
+    end = len(seg)
+    while end > 0 and seg[end - 1].isspace():
+        end -= 1
+    token = ""
+    start = cursor
+    if end > 0:
+        st = end
+        while st > 0 and not seg[st - 1].isspace():
+            st -= 1
+        piece = seg[st:end]
+        if "(" in piece:
+            st = st + piece.rfind("(") + 1
+        tail = seg[st:end]
+        if tail not in ("|", ":=", ")", "(", "!", "&", ">", "<", "="):
+            token = tail
+            start = p + st
+    try:
+        import yaml
+        values = yaml.safe_load(values_text or "") or {}
+        if not isinstance(values, dict):
+            values = {}
+    except Exception:
+        values = {}
+    rel = release if isinstance(release, dict) else {}
+    chart = {}
+    if chart_text:
+        try:
+            import yaml
+            loaded = yaml.safe_load(chart_text) or {}
+            if isinstance(loaded, dict):
+                chart = loaded
+        except Exception:
+            chart = {}
+    cands = []
+    seen = set()
+
+    def add(label, kind, detail=""):
+        if label in seen:
+            return
+        seen.add(label)
+        cands.append({"label": label, "kind": kind, "detail": detail})
+
+    # Variables assigned before the cursor: $name := ...
+    vars_map = {}
+    import re
+    for m in re.finditer(r"\$([A-Za-z_]\w*)\s*:?=\s*([^\n}]+)", before):
+        name, expr = m.group(1), m.group(2).strip()
+        vm = re.match(r"\$?\.Values(?:\.([A-Za-z0-9_.-]+))?", expr)
+        if vm:
+            path = [x for x in (vm.group(1) or "").split(".") if x]
+            vars_map[name] = ("values", path)
+        else:
+            rm = re.match(r"\$([A-Za-z_]\w*)", expr)
+            if rm and rm.group(1) in vars_map:
+                vars_map[name] = vars_map[rm.group(1)]
+            else:
+                vars_map[name] = ("unknown", [])
+    for name in vars_map:
+        add(f"${name}", "var", "variable in scope")
+    # Active with/range context.
+    ctx_obj = None
+    ctx_prefix = ""
+    for m in re.finditer(r"\{\{-?\s*(with|range)\s+([^}]+)\}\}", before):
+        expr = m.group(2).strip().split()[0]
+        vm = re.match(r"\$?\.Values(?:\.([A-Za-z0-9_.-]+))?$", expr)
+        if vm:
+            path = [x for x in (vm.group(1) or "").split(".") if x]
+            obj = _values_lookup(values_text, path)
+            if isinstance(obj, list) and obj:
+                obj = obj[0]
+            if isinstance(obj, dict):
+                ctx_obj = obj
+    if isinstance(ctx_obj, dict):
+        for k, v in ctx_obj.items():
+            add(f".{k}", "context", f"current: {_fmt_value(v)}")
+    # Values paths.
+    def walk(prefix, obj, depth):
+        if depth > 6:
+            return
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                pth = f"{prefix}.{k}"
+                detail = f"current: {_fmt_value(v)}" if not isinstance(v, dict) else "map"
+                add(pth, "values", detail)
+                walk(pth, v, depth + 1)
+        elif isinstance(obj, list) and obj and isinstance(obj[0], dict):
+            walk(prefix, obj[0], depth + 1)
+    walk(".Values", values, 0)
+    add(".Values", "values", "chart values from values.yaml")
+    # Variables with .Values paths.
+    for name, (kind, path) in vars_map.items():
+        if kind == "values":
+            obj = _values_lookup(values_text, path)
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    add(f"${name}.{k}", "var", f"current: {_fmt_value(v)}")
+    # Release and Chart.
+    for base, data, label in ((".Release", rel, "release fields"),
+                              (".Chart", chart, "chart metadata")):
+        add(base, "release" if base == ".Release" else "chart", label)
+        for k, v in data.items():
+            if isinstance(k, str) and k.startswith("chart_"):
+                continue
+            add(f"{base}.{k}", "release" if base == ".Release" else "chart",
+                f"current: {_fmt_value(v)}")
+    # Root aliases when typing $.
+    if token.startswith("$"):
+        add("$", "var", "root context")
+        add("$.Values", "values", "chart values")
+        add("$.Release", "release", "release fields")
+        add("$.Chart", "chart", "chart metadata")
+        for k, v in values.items():
+            add(f"$.Values.{k}", "values", f"current: {_fmt_value(v)}")
+    # Keywords and functions.
+    for c in HELM_FUNCS:
+        label = c.strip()
+        if label == "$var := ":
+            continue
+        add(label, "keyword" if label in (
+            "if", "with", "range", "else", "else if", "end", "define",
+            "block", "template", "/* comment */") else "func",
+            HELM_HELP.get(label, "Helm template function"))
+    # Inside an open block, prefer end/else early.
+    opens = len(re.findall(r"\{\{-?\s*(?:if|with|range|define|block)\b", before))
+    ends = len(re.findall(r"\{\{-?\s*end\b", before))
+    if opens > ends:
+        for kw in ("end", "else"):
+            found = next((c for c in cands if c["label"] == kw), None)
+            if found:
+                cands.remove(found)
+                cands.insert(0, found)
+    if token:
+        low = token.lower()
+        filtered = [c for c in cands if low in c["label"].lower()]
+        filtered.sort(key=lambda c: (not c["label"].lower().startswith(low),
+                                     c["label"].lower()))
+    else:
+        filtered = cands
+    return {"candidates": filtered[:40], "token": token, "start": start,
+            "inside": True}
 
 
 # ---- small Go-template renderer -------------------------------------------

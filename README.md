@@ -90,10 +90,10 @@ repo root: `crdforge_py/`, `pyproject.toml`, `docs/`, and the Docker files.
 - Scoped long-lived API tokens for CI jobs with an expiry date, Prometheus metrics and a `/healthz` health endpoint for the web app and admin panel, per-team quotas, and global search over templates, manifests, notes, and audit.
 - Admin bulk actions for user disable/enable, group moves, and workspace reassignment. Every admin action has a CLI command and an admin panel endpoint.
 - OpenAPI pages at `/openapi` for the web and admin APIs, and a Python client SDK (`crdforge_py.client.CrdforgeClient`) for API tokens.
-- Web manifest editor at `/editor` with validation, save, version history, and approval submit. Namespace requests and provisioning write a `Namespace` plus a linked `ResourceQuota` (label `crdforge.io/team`), and the `/dashboard` page shows quota use, pending approvals, and drift per team.
+- Web workspace at `/editor` with validation, save, version history, and approval submit, plus the CRD browser, Helm chart builder, role-based hamburger menu and toolbar, VS Code-style autocomplete, CRD shadow outlines, Helm template autocomplete and auto-close, annotation/label suggestions, and a toggleable field help panel. Namespace requests and provisioning write a `Namespace` plus a linked `ResourceQuota` (label `crdforge.io/team`), and the `/dashboard` page shows quota use, pending approvals, and drift per team.
 - Alembic database migrations (`crdforge db upgrade` / `current`), database backup, restore, and restore-test commands (`crdforge db backup|restore|restore-test`), and scheduled SQLite/PostgreSQL backups (`crdforge backup run|status`).
 - MFA (TOTP and recovery codes) for local accounts, cluster and namespace permission rules for users and groups (`crdforge permission`), and SSO group mapping rules with automatic local group creation (`crdforge sso group-map`).
-- Helm chart loading keeps every template, including unknown kinds and files with multiple documents. `crdforge edit chart DIR` also works as `crdforge edit helm DIR` and `crdforge helm edit DIR`.
+- Helm chart loading keeps every template, including unknown kinds, files with multiple documents, and templates with any extension (for example `statefulset.tpl`); partials and `NOTES.txt` are skipped, and no resource is silently dropped. `crdforge edit chart DIR` also works as `crdforge edit helm DIR` and `crdforge helm edit DIR`.
 
 ## Install
 

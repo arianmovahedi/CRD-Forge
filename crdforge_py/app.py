@@ -314,12 +314,13 @@ class App:
         self.helm_raw = {}
         self.helm_raw_base = {}
         self.helm_doc_names = {}
+        self.helm_skipped = []
         self.staged = []
         self.crd = None
         self.values = {}
         self.sync_helm_release()
         loaded = 0
-        skipped = 0
+        skipped = []
         for name, text in info["templates"]:
             if name.startswith("tests/"):
                 continue
@@ -338,8 +339,10 @@ class App:
                         safe = helmmod.placeholder_yaml(text)
                         docs = crdimport.import_str(safe, allow_unknown=True)
                     except Exception:
-                        skipped += 1
-                        continue
+                        docs = self._fallback_chart_docs(text)
+                        if not docs:
+                            skipped.append(name)
+                            continue
             for d in docs:
                 if d.crd_key.startswith("generic:"):
                     crd = schema.generic_crd(d.api_version, d.kind, d.values)
@@ -353,6 +356,7 @@ class App:
                 self.helm_raw_base[key] = base
                 self.helm_doc_names[key] = name
                 loaded += 1
+        self.helm_skipped = skipped
         self.screen = SCREEN_HELM
         self.helm_sel = 0
         self.modal = None
@@ -360,8 +364,23 @@ class App:
         self.docs_sel = None
         self.menu_section = None
         self.rebuild_rows()
-        suffix = f" — {skipped} skipped" if skipped else ""
+        suffix = (f" — {len(skipped)} skipped: " + ", ".join(skipped)
+                  if skipped else "")
         self.say(f"loaded chart {self.helm_dir} — {loaded} template(s){suffix}")
+
+    def _fallback_chart_docs(self, text):
+        """Keep a template as a generic resource when YAML recovery fails."""
+        import re
+        found = []
+        for m in re.finditer(r"(?m)^\s*kind:\s*([A-Za-z0-9_.-]+)\s*$", text or ""):
+            kind = m.group(1)
+            head = (text or "")[:m.start()]
+            av = re.findall(r"(?m)^\s*apiVersion:\s*([A-Za-z0-9_./-]+)\s*$", head)
+            api = av[-1] if av else "v1"
+            vals = {"metadata": {"name": kind.lower()}}
+            found.append(crdimport.Imported(
+                f"generic:{api}:{kind}", vals, api_version=api, kind=kind))
+        return found
 
     def edit_file(self, path):
         docs = crdimport.import_file(path)

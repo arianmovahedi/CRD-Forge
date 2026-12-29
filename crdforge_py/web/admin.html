@@ -6,110 +6,262 @@
 <title>crdforge users</title>
 <link rel="stylesheet" href="/app.css">
 <style>
-  body { margin: 0; padding: 24px; background: #0b1219; color: #e6edf3; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
-  header { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
-  header h1 { font-size: 18px; margin: 0; flex: 1; }
-  a, button { color: #79c0ff; }
-  button { padding: 5px 10px; border: 0; border-radius: 5px; background: #2f81f7; color: white; cursor: pointer; }
-  button.danger { background: #a33a3a; }
-  input, select { padding: 6px 8px; background: #111a24; color: #e6edf3; border: 1px solid #2a3a4a; border-radius: 5px; }
-  table { width: 100%; border-collapse: collapse; margin-top: 16px; }
-  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #1e2a36; }
-  form.add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  #status { color: #9fb0c0; min-height: 18px; margin-top: 10px; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; min-height: 100%; }
+  body {
+    background:
+      radial-gradient(1200px 600px at 15% -10%, #0d2a26 0%, transparent 60%),
+      radial-gradient(900px 500px at 110% 10%, #102420 0%, transparent 55%),
+      var(--bg, #07100e);
+    color: var(--text, #d6e8e3);
+    font-family: var(--mono, ui-monospace, Menlo, monospace);
+    font-size: 13px;
+  }
+  a { color: var(--cyan, #5be7d2); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  button, input, select { font: inherit; color: inherit; }
+  button { padding: 5px 10px; border: 0; border-radius: 5px; background: #2f81f7; color: #fff; cursor: pointer; }
+  button:hover { filter: brightness(1.08); }
+  button.secondary { background: #17312d; color: var(--text, #d6e8e3); border: 1px solid var(--line, #1d3a35); }
+  button.danger { background: #5a2020; color: #ffd7d7; }
+  button.small { padding: 3px 7px; font-size: 12px; }
+  input, select { padding: 5px 7px; background: #081412; border: 1px solid var(--line, #1d3a35); border-radius: 4px; min-width: 0; }
+  input:focus, select:focus { outline: 1px solid var(--cyan, #5be7d2); }
+
+  .topbar {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 6px 12px; background: #081412; border-bottom: 1px solid var(--line, #1d3a35);
+    min-height: 46px; position: sticky; top: 0; z-index: 5;
+  }
+  .brand { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+  .brand .logo { color: var(--cyan, #5be7d2); font-weight: 700; }
+  .brand .name { color: var(--yellow, #f2d16b); font-weight: 700; letter-spacing: .3px; }
+  .brand .dim { color: var(--dim, #77938d); font-size: 12px; }
+  .role-badge { padding: 2px 8px; border: 1px solid var(--line2, #2a5750); border-radius: 999px; color: var(--cyan, #5be7d2); font-size: 11px; white-space: nowrap; }
+  .top-links { display: flex; align-items: center; gap: 12px; margin-left: auto; font-size: 12px; flex-wrap: wrap; }
+
+  main { padding: 16px; max-width: 1400px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+  .card { background: var(--panel, #0e1c19); border: 1px solid var(--line, #1d3a35); border-radius: 7px; padding: 10px 12px; }
+  .card .k { color: var(--dim, #77938d); font-size: 10px; text-transform: uppercase; letter-spacing: .6px; }
+  .card .v { color: #eafffb; font-size: 20px; font-weight: 700; margin-top: 2px; }
+
+  .panel { background: var(--panel, #0e1c19); border: 1px solid var(--line, #1d3a35); border-radius: 7px; padding: 10px 12px; min-width: 0; }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+  .panel h2 { font-size: 12px; margin: 0; color: #c9d5df; text-transform: uppercase; letter-spacing: .5px; }
+  .panel .hint { color: var(--dim, #77938d); font-size: 12px; }
+  .form-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .form-row input, .form-row select { flex: 1 1 150px; }
+  .form-row button { flex: 0 0 auto; }
+
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line, #1d3a35); border-radius: 6px; margin-top: 10px; }
+  table { width: 100%; border-collapse: collapse; }
+  thead th {
+    text-align: left; padding: 7px 9px; font-size: 11px; text-transform: uppercase; letter-spacing: .5px;
+    color: var(--dim, #77938d); background: #0a1614; border-bottom: 1px solid var(--line, #1d3a35); white-space: nowrap;
+  }
+  tbody td { padding: 7px 9px; border-bottom: 1px solid #142622; vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: #10211e; }
+  td .row-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  td input, td select { width: 100%; max-width: 220px; }
+  td.user-name { color: var(--yellow, #f2d16b); font-weight: 700; white-space: nowrap; }
+  td.mono-dim { color: var(--dim, #77938d); }
+  .chip { display: inline-block; padding: 1px 7px; border: 1px solid var(--line, #1d3a35); border-radius: 999px; font-size: 11px; color: var(--dim, #77938d); margin: 2px 3px 2px 0; }
+
+  #status, #group-status { color: var(--dim, #77938d); min-height: 18px; margin-top: 8px; font-size: 12px; }
+  #status.err, #group-status.err { color: var(--red, #ff7b72); }
+  .empty { padding: 14px; color: var(--dim, #77938d); text-align: center; }
 </style>
 </head>
 <body>
-<header>
-  <h1>crdforge users</h1>
-  <a href="/">docs</a>
-  <a href="/config">my config</a>
-  <button id="logout">logout</button>
+<header class="topbar">
+  <div class="brand"><span class="logo">▚</span><span class="name">crdforge</span><span class="dim">users &amp; admin</span></div>
+  <span class="role-badge">admin panel</span>
+  <div class="top-links">
+    <a href="/">docs</a>
+    <a href="/editor">editor</a>
+    <a href="/dashboard">dashboard</a>
+    <a href="/config">my config</a>
+    <button class="secondary small" id="logout">logout</button>
+  </div>
 </header>
-<form class="add" id="add-form">
-  <input id="new-username" placeholder="username" required>
-  <input id="new-password" type="password" placeholder="password" required>
-  <input id="new-address" placeholder="address / email">
-  <select id="new-role">
-    <option value="developer">Developer</option>
-    <option value="devops">DevOps</option>
-    <option value="sre">SRE</option>
-    <option value="cluster_admin">Cluster Admin</option>
-    <option value="all">All</option>
-  </select>
-  <button type="submit">Add user</button>
-</form>
-<div id="status"></div>
-<table id="users"><thead><tr><th>username</th><th>role</th><th>address</th><th>home</th><th>actions</th></tr></thead><tbody></tbody></table>
-<h2>create group</h2>
-<form class="add" id="group-form">
-  <input id="group-name" placeholder="group name" required>
-  <input id="group-description" placeholder="description">
-  <input id="group-sections" placeholder="sections (empty = all)">
-  <input id="group-tools" placeholder="tools (empty = all)">
-  <input id="group-workspace" placeholder="workspace folder (optional)">
-  <button type="submit">Create group</button>
-</form>
-<div id="group-status"></div>
-<table id="groups"><thead><tr><th>group</th><th>description</th><th>workspace</th><th>members</th><th>actions</th></tr></thead><tbody></tbody></table>
+
+<main>
+  <div class="cards">
+    <div class="card"><div class="k">users</div><div class="v" id="stat-users">-</div></div>
+    <div class="card"><div class="k">groups</div><div class="v" id="stat-groups">-</div></div>
+    <div class="card"><div class="k">admins</div><div class="v" id="stat-admins">-</div></div>
+    <div class="card"><div class="k">roles</div><div class="v" id="stat-roles">-</div></div>
+  </div>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Add user</h2>
+      <span class="hint">Create an account with a role and optional address</span>
+    </div>
+    <form class="form-row" id="add-form">
+      <input id="new-username" placeholder="username" required>
+      <input id="new-password" type="password" placeholder="password" required>
+      <input id="new-address" placeholder="address / email">
+      <select id="new-role">
+        <option value="developer">Developer</option>
+        <option value="devops">DevOps</option>
+        <option value="sre">SRE</option>
+        <option value="cluster_admin">Cluster Admin</option>
+        <option value="all">All</option>
+      </select>
+      <button type="submit">Add user</button>
+    </form>
+    <div id="status"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Users</h2>
+      <span class="hint">Change role or address inline; update passwords and delete accounts</span>
+    </div>
+    <div class="table-wrap">
+      <table id="users">
+        <thead><tr><th>username</th><th>role</th><th>address</th><th>home</th><th>actions</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Create group</h2>
+      <span class="hint">Leave sections or tools empty to allow all</span>
+    </div>
+    <form class="form-row" id="group-form">
+      <input id="group-name" placeholder="group name" required>
+      <input id="group-description" placeholder="description">
+      <input id="group-sections" placeholder="sections (empty = all)">
+      <input id="group-tools" placeholder="tools (empty = all)">
+      <input id="group-workspace" placeholder="workspace folder (optional)">
+      <button type="submit">Create group</button>
+    </form>
+    <div id="group-status"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Groups</h2>
+      <span class="hint">Add members by username and manage group workspaces</span>
+    </div>
+    <div class="table-wrap">
+      <table id="groups">
+        <thead><tr><th>group</th><th>description</th><th>workspace</th><th>members</th><th>actions</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
 <script>
 const roles = ["all", "cluster_admin", "sre", "devops", "developer"];
+const roleLabels = { all: "All", cluster_admin: "Cluster Admin", sre: "SRE", devops: "DevOps", developer: "Developer" };
 const statusEl = document.getElementById("status");
-function setStatus(s) { statusEl.textContent = s; }
+function setStatus(s, bad) { statusEl.textContent = s; statusEl.className = bad ? "err" : ""; }
+function setGroupStatus(s, bad) {
+  const el = document.getElementById("group-status");
+  el.textContent = s;
+  el.className = bad ? "err" : "";
+}
 async function api(path, opts) {
   const res = await fetch(path, opts);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail || data.error || res.status);
   return data;
 }
+function cell(text, cls) {
+  const td = document.createElement("td");
+  td.textContent = text == null ? "" : text;
+  if (cls) td.className = cls;
+  return td;
+}
 async function refresh() {
   const data = await api("/api/users");
+  const users = data.users || [];
   const tbody = document.querySelector("#users tbody");
   tbody.innerHTML = "";
-  for (const u of data.users || []) {
+  document.getElementById("stat-users").textContent = users.length;
+  document.getElementById("stat-admins").textContent =
+    users.filter(u => u.role === "all" || u.role === "cluster_admin").length;
+  document.getElementById("stat-roles").textContent =
+    new Set(users.map(u => u.role || "developer")).size;
+  if (!users.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 5; td.className = "empty"; td.textContent = "No users yet. Add one above.";
+    tr.appendChild(td); tbody.appendChild(tr);
+    return;
+  }
+  for (const u of users) {
     const tr = document.createElement("tr");
     const roleSel = document.createElement("select");
     for (const r of roles) {
       const opt = document.createElement("option");
-      opt.value = r; opt.textContent = r; opt.selected = r === u.role;
+      opt.value = r; opt.textContent = roleLabels[r] || r; opt.selected = r === u.role;
       roleSel.appendChild(opt);
     }
     roleSel.onchange = async () => {
-      await api("/api/users/" + encodeURIComponent(u.username), {
-        method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role: roleSel.value }),
-      });
-      setStatus("role updated for " + u.username);
+      try {
+        await api("/api/users/" + encodeURIComponent(u.username), {
+          method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: roleSel.value }),
+        });
+        setStatus("role updated for " + u.username);
+        refresh().catch(() => {});
+      } catch (err) { setStatus("error: " + err.message, true); }
     };
     const addr = document.createElement("input");
     addr.value = u.address || "";
+    addr.placeholder = "address / email";
     addr.onchange = async () => {
-      await api("/api/users/" + encodeURIComponent(u.username), {
-        method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ address: addr.value }),
-      });
-      setStatus("address updated for " + u.username);
+      try {
+        await api("/api/users/" + encodeURIComponent(u.username), {
+          method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ address: addr.value }),
+        });
+        setStatus("address updated for " + u.username);
+      } catch (err) { setStatus("error: " + err.message, true); }
     };
     const pw = document.createElement("button");
     pw.textContent = "set password";
+    pw.className = "secondary small";
     pw.onclick = async () => {
       const v = prompt("New password for " + u.username);
       if (!v) return;
-      await api("/api/users/" + encodeURIComponent(u.username), {
-        method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: v }),
-      });
-      setStatus("password updated for " + u.username);
+      try {
+        await api("/api/users/" + encodeURIComponent(u.username), {
+          method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: v }),
+        });
+        setStatus("password updated for " + u.username);
+      } catch (err) { setStatus("error: " + err.message, true); }
     };
     const del = document.createElement("button");
-    del.textContent = "delete"; del.className = "danger";
+    del.textContent = "delete"; del.className = "danger small";
     del.onclick = async () => {
       if (!confirm("Delete user " + u.username + "?")) return;
-      await api("/api/users/" + encodeURIComponent(u.username), { method: "DELETE" });
-      setStatus("deleted " + u.username);
-      refresh();
+      try {
+        await api("/api/users/" + encodeURIComponent(u.username), { method: "DELETE" });
+        setStatus("deleted " + u.username);
+        refresh().catch(() => {});
+      } catch (err) { setStatus("error: " + err.message, true); }
     };
-    tr.append(u.username, roleSel, addr, u.home || "", pw, del);
+    const actions = document.createElement("td");
+    const rowActions = document.createElement("div");
+    rowActions.className = "row-actions";
+    rowActions.append(pw, del);
+    actions.appendChild(rowActions);
+    const roleCell = document.createElement("td");
+    roleCell.appendChild(roleSel);
+    const addrCell = document.createElement("td");
+    addrCell.appendChild(addr);
+    tr.append(cell(u.username, "user-name"), roleCell, addrCell, cell(u.home || "-", "mono-dim"), actions);
     tbody.appendChild(tr);
   }
 }
@@ -127,22 +279,39 @@ document.getElementById("add-form").addEventListener("submit", async (e) => {
     });
     setStatus("user added");
     e.target.reset();
-    refresh();
-  } catch (err) { setStatus("error: " + err.message); }
+    refresh().catch(() => {});
+  } catch (err) { setStatus("error: " + err.message, true); }
 });
 async function refreshGroups() {
   const data = await api("/api/groups");
+  const groups = data.all || [];
   const tbody = document.querySelector("#groups tbody");
   tbody.innerHTML = "";
-  for (const g of data.all || []) {
+  document.getElementById("stat-groups").textContent = groups.length;
+  if (!groups.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 5; td.className = "empty"; td.textContent = "No groups yet. Create one above.";
+    tr.appendChild(td); tbody.appendChild(tr);
+    return;
+  }
+  for (const g of groups) {
     const tr = document.createElement("tr");
     const members = document.createElement("td");
-    members.textContent = (g.members || []).join(", ") || "-";
+    const list = g.members || [];
+    if (!list.length) members.textContent = "-";
+    else for (const m of list) {
+      const chip = document.createElement("span");
+      chip.className = "chip";
+      chip.textContent = m;
+      members.appendChild(chip);
+    }
     const addMember = document.createElement("input");
     addMember.placeholder = "username";
     addMember.size = 10;
     const addBtn = document.createElement("button");
     addBtn.textContent = "add member";
+    addBtn.className = "secondary small";
     addBtn.onclick = async () => {
       if (!addMember.value.trim()) return;
       try {
@@ -151,24 +320,28 @@ async function refreshGroups() {
           body: JSON.stringify({ username: addMember.value.trim() }),
         });
         setGroupStatus("member added to " + g.name);
-        refreshGroups();
-      } catch (err) { setGroupStatus("error: " + err.message); }
+        refreshGroups().catch(() => {});
+      } catch (err) { setGroupStatus("error: " + err.message, true); }
     };
     const del = document.createElement("button");
-    del.textContent = "delete"; del.className = "danger";
+    del.textContent = "delete"; del.className = "danger small";
     del.onclick = async () => {
       if (!confirm("Delete group " + g.name + "?")) return;
-      await api("/api/groups/" + encodeURIComponent(g.name), { method: "DELETE" });
-      setGroupStatus("deleted " + g.name);
-      refreshGroups();
+      try {
+        await api("/api/groups/" + encodeURIComponent(g.name), { method: "DELETE" });
+        setGroupStatus("deleted " + g.name);
+        refreshGroups().catch(() => {});
+      } catch (err) { setGroupStatus("error: " + err.message, true); }
     };
     const actions = document.createElement("td");
-    actions.append(addMember, addBtn, " ", del);
-    tr.append(g.name, g.description || "", g.workspace || "", members, actions);
+    const rowActions = document.createElement("div");
+    rowActions.className = "row-actions";
+    rowActions.append(addMember, addBtn, del);
+    actions.appendChild(rowActions);
+    tr.append(cell(g.name, "user-name"), cell(g.description || "-"), cell(g.workspace || "-", "mono-dim"), members, actions);
     tbody.appendChild(tr);
   }
 }
-function setGroupStatus(s) { document.getElementById("group-status").textContent = s; }
 document.getElementById("group-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const csv = (id) => document.getElementById(id).value.split(",").map(x => x.trim()).filter(Boolean);
@@ -185,15 +358,15 @@ document.getElementById("group-form").addEventListener("submit", async (e) => {
     });
     setGroupStatus("group created");
     e.target.reset();
-    refreshGroups();
-  } catch (err) { setGroupStatus("error: " + err.message); }
+    refreshGroups().catch(() => {});
+  } catch (err) { setGroupStatus("error: " + err.message, true); }
 });
 document.getElementById("logout").onclick = async () => {
   await fetch("/api/logout", { method: "POST" });
   location.href = "/login";
 };
-refresh().catch(err => setStatus("error: " + err.message));
-refreshGroups().catch(err => setGroupStatus("error: " + err.message));
+refresh().catch(err => setStatus("error: " + err.message, true));
+refreshGroups().catch(err => setGroupStatus("error: " + err.message, true));
 </script>
 </body>
 </html>

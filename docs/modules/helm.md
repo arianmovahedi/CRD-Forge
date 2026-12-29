@@ -29,8 +29,22 @@ replaced by the scaffold.
 ## Reading an existing chart
 
 `read_chart(root)` validates a chart directory and returns its normalized root,
-`Chart.yaml` text, `values.yaml` text, `.tpl` files, and every `.yaml`/`.yml`
-file under `templates/` with its path relative to `templates/`.
+`Chart.yaml` text, `values.yaml` text, `.tpl` files, and every template file
+under `templates/` with its path relative to `templates/`. A chart folder can
+also be given as any file inside the chart; `find_chart_root` walks up to the
+folder with `Chart.yaml` or `templates/`.
+
+The reader follows Helm rules for template files: it walks `templates/`
+recursively and keeps every file whose name does not start with `_`, is not
+hidden, and is not `NOTES.txt`. It does not check the extension, so real
+manifests named `statefulset.tpl`, `deployment.txt`, or with no extension are
+loaded too. Files starting with `_` are partials and go to `tpl_files`.
+
+When the app loads a chart, each template is tried as YAML, then as a rendered
+Helm template, then through `placeholder_yaml`, and finally through a small
+kind/apiVersion scan (`_fallback_chart_docs`). A resource is therefore never
+silently dropped; if a file still fails, the app reports its name in the
+`loaded chart … — N skipped: …` message and in `helm_skipped`.
 
 ## Raw template merge
 
@@ -45,8 +59,17 @@ change.
 - `load_tpl_files(chart_dir)` reads `*.tpl` files from `<chart_dir>/templates`
   into a dict `{file name: text}`. Missing folders return `{}`.
 - `HELM_FUNCS` lists function and keyword suggestions.
+- `HELM_HELP` maps function and keyword names to short help text for the web
+  editor and autocomplete panel.
 - `helm_candidates(values_text)` loads `values.yaml` YAML, walks nested keys
   up to depth 4, and returns `.Values.a.b` paths, functions, and `.Values.`.
+- `helm_autocomplete(template, cursor, values_text, release, chart_text,
+  tpl_files)` returns the candidates for the current `{{ ... }}` expression:
+  variables in scope, the active `with`/`range` context, `.Values.*` paths
+  with current values, `.Release.*` and `.Chart.*` fields, `end`/`else` inside
+  open blocks, and functions. Each candidate has `label`, `kind`, and a
+  `detail` description. It returns `{candidates, token, start, inside}`.
+  `POST /api/helm/autocomplete` exposes this to the web editor.
 
 ## Template renderer
 

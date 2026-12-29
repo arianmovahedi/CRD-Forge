@@ -42,7 +42,7 @@ Open:
 
 | URL | What you get |
 | --- | --- |
-| `http://localhost:7681/` | Main crdforge web page: login required, then editor, dashboard, my config, users, docs |
+| `http://localhost:7681/` | Main crdforge web page: login required, then the `/editor` workspace (manifests, CRD browser, Helm builder, all cluster/tools/system sections, autocomplete, shadows, help), dashboard, my config, users, docs |
 | `http://localhost:8999/` | Same crdforge web page with the same login required |
 
 The terminal uses ttyd with `-W` (writable). Without `-W`, ttyd is read-only.

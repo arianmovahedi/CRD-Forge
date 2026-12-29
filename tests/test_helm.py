@@ -42,13 +42,45 @@ class ScaffoldTests(BaseCase):
     def test_read_chart(self):
         root = helm.init_chart(self.tmp, "demo")
         self.write("demo/templates/deploy.yaml", "apiVersion: v1\nkind: ConfigMap\n")
+        # Real manifests can use any extension and are not hidden by a _ prefix.
+        self.write("demo/templates/statefulset.tpl",
+                   "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: db\n")
+        self.write("demo/templates/plain",
+                   "apiVersion: v1\nkind: Secret\nmetadata:\n  name: s\n")
         info = helm.read_chart(root)
         self.assertEqual(info["root"], os.path.abspath(root))
         self.assertIn("name: demo", info["chart_text"])
         self.assertIn("_helpers.tpl", info["tpl_files"])
         names = [n for n, _t in info["templates"]]
         self.assertIn("deploy.yaml", names)
+        self.assertIn("statefulset.tpl", names)
+        self.assertIn("plain", names)
         self.assertIn("tests/test-connection.yaml", names)
+        # Partials and NOTES.txt are not loaded as manifests.
+        self.assertNotIn("_helpers.tpl", names)
+        self.assertNotIn("NOTES.txt", names)
+
+    def test_autocomplete_helpers_and_variables(self):
+        tpl = "{{ $root := . }}\n{{ range .Values.items }}\n{{ "
+        res = helm.helm_autocomplete(
+            tpl, cursor=len(tpl),
+            values_text="items:\n  - name: one\n    port: 80\n")
+        labels = [c["label"] for c in res["candidates"]]
+        self.assertIn(".name", labels)
+        self.assertIn(".port", labels)
+        self.assertIn("$root", labels)
+        res = helm.helm_autocomplete(
+            "{{ range .Values.items }}{{ .na", cursor=32,
+            values_text="items:\n  - name: one\n    port: 80\n")
+        labels = [c["label"] for c in res["candidates"]]
+        self.assertIn(".name", labels)
+        self.assertNotIn("$root", labels)
+        res = helm.helm_autocomplete(
+            "{{ .Values.name | def", cursor=21, values_text="name: web\n")
+        labels = [c["label"] for c in res["candidates"]]
+        self.assertIn("default", labels)
+        item = next(c for c in res["candidates"] if c["label"] == "default")
+        self.assertIn("fallback", item["detail"])
 
     def test_read_chart_errors(self):
         with self.assertRaises(ValueError):

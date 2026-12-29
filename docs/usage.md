@@ -302,8 +302,40 @@ docker exec -it crdforge /crdforge user delete alice
 
 Main web page (ports `7681` and `8999` in Docker): `/login` is the main crdforge login
 page. After login, `/config` edits your own TOML config and saves it to your
-account, `/editor` edits manifests, `/dashboard` shows teams, and `/admin`
-manages users and groups. Each user's config and role persist in SQLite.
+account, `/editor` edits manifests and Helm charts, `/dashboard` shows teams,
+and `/admin` manages users and groups. Each user's config and role persist in
+SQLite.
+
+The `/editor` workspace follows the TUI by role. Use the hamburger menu for
+sections, CRD ecosystems, and actions; the toolbar on top has the actions for
+the current section. Every TUI screen has a web view:
+
+- **Manifests:** editor, CRD Browser, Helm Builder, Manifest Library, Import.
+- **Cluster:** overview, Resources, Events, Logs, Security, Nodes, Ingress,
+  Storage, RBAC, Network Policy, Finalizers, Resource Quotas.
+- **Tools:** CLI Tools, Contexts, Port Forwards, History, Changelog, Image
+  Puller, Stacks, Folder Drift.
+- **System:** Backups, Deployment Diagram, Plugins, Profiles, Services.
+
+Use **Contexts** to pick the cluster context for the editor. Cluster screens
+show a `ctx:` chip for the active context. Destructive actions ask for
+confirmation first. CLI Tools and Plugins can copy a command, or run it with a
+confirmation. The Diagram screen builds boxes, Mermaid text, and can save PNG
+and Mermaid files. In the YAML and template editors:
+
+- Autocomplete opens under the cursor like an editor panel. Use `↑`/`↓` to
+  move, `Tab` to accept, `Enter` to accept and add a new line, and `Esc` to
+  close. `Ctrl+Space` opens suggestions manually.
+- The shadow (dim ghost text) shows CRD fields you can fill. It follows the
+  current path, suggests next fields, shows `- ` for list items, and then
+  replaces that with the item fields after you type `- `.
+- In Helm templates, `.Values` paths, variables, `.Release`/`.Chart` fields,
+  functions, and `end`/`else` autocomplete. Typing a full block opener adds a
+  matching `{{ end }}` on the next line; deleting the opener removes it.
+- Annotations and labels autocomplete known keys and values.
+- The help panel shows the description, type, required flag, allowed values,
+  default, and child fields for the current shadow. Toggle it with **Help**.
+  Toggle autocomplete with **Auto**.
 
 ### CLI Tools builders
 
