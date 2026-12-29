@@ -156,21 +156,49 @@ def load_tpl_files(chart_dir: str) -> dict:
     out = {}
     tdir = os.path.join(chart_dir, "templates")
     if os.path.isdir(tdir):
-        for fn in sorted(os.listdir(tdir)):
-            if fn.endswith(".tpl"):
-                p = os.path.join(tdir, fn)
+        for dirpath, dirnames, filenames in os.walk(tdir):
+            dirnames.sort()
+            rel_dir = os.path.relpath(dirpath, tdir)
+            for fn in sorted(filenames):
+                if not fn.endswith(".tpl"):
+                    continue
+                rel = fn if rel_dir == "." else os.path.join(rel_dir, fn)
+                p = os.path.join(dirpath, fn)
                 try:
                     with open(p, encoding="utf-8") as fh:
-                        out[fn] = fh.read()
+                        out[rel.replace(os.sep, "/")] = fh.read()
                 except OSError:
                     pass
     return out
 
 
+def find_chart_root(path: str) -> str:
+    """Return the chart directory for a chart dir or any file inside it."""
+    path = os.path.expanduser(str(path or ""))
+    if not path:
+        raise ValueError("the chart path is empty")
+    target = os.path.abspath(path)
+    if os.path.isfile(target):
+        cur = os.path.dirname(target)
+        while True:
+            if (os.path.isfile(os.path.join(cur, "Chart.yaml"))
+                    or os.path.isdir(os.path.join(cur, "templates"))):
+                return cur
+            parent = os.path.dirname(cur)
+            if parent == cur:
+                break
+            cur = parent
+        raise ValueError(f"the file is not inside a Helm chart: {path}")
+    return target
+
+
 def read_chart(root: str) -> dict:
     """Read an existing Helm chart directory for editing."""
     if not os.path.isdir(root):
-        raise ValueError(f"the chart path is not a directory: {root}")
+        if os.path.isfile(root):
+            root = find_chart_root(root)
+        else:
+            raise ValueError(f"the chart path is not a directory: {root}")
     chart_path = os.path.join(root, "Chart.yaml")
     values_path = os.path.join(root, "values.yaml")
     tdir = os.path.join(root, "templates")
@@ -569,12 +597,58 @@ def _call(name, args, ctx, root, defs, vars, depth):
     name = name.strip()
     if name == "quote":
         return '"' + _to_str(args[-1] if args else "") + '"'
+    if name == "squote":
+        return "'" + _to_str(args[-1] if args else "") + "'"
     if name == "upper":
         return _to_str(args[-1] if args else "").upper()
     if name == "lower":
         return _to_str(args[-1] if args else "").lower()
     if name == "trim":
         return _to_str(args[-1] if args else "").strip()
+    if name == "trimAll":
+        cut = _to_str(args[0]) if args else ""
+        return _to_str(args[1] if len(args) > 1 else "").strip(cut) if cut else _to_str(args[1] if len(args) > 1 else "").strip()
+    if name == "trimSuffix":
+        suf = _to_str(args[0]) if args else ""
+        s = _to_str(args[1] if len(args) > 1 else "")
+        return s[:-len(suf)] if suf and s.endswith(suf) else s
+    if name == "trimPrefix":
+        pre = _to_str(args[0]) if args else ""
+        s = _to_str(args[1] if len(args) > 1 else "")
+        return s[len(pre):] if pre and s.startswith(pre) else s
+    if name == "trunc":
+        n = int(args[0]) if args else 0
+        s = _to_str(args[1] if len(args) > 1 else "")
+        if n >= 0:
+            return s[:n]
+        return s[n:] if -n < len(s) else s
+    if name == "repeat":
+        n = int(args[0]) if args else 0
+        return _to_str(args[1] if len(args) > 1 else "") * max(0, n)
+    if name == "replace":
+        old = _to_str(args[0]) if len(args) > 0 else ""
+        new = _to_str(args[1]) if len(args) > 1 else ""
+        s = _to_str(args[2] if len(args) > 2 else "")
+        return s.replace(old, new)
+    if name == "contains":
+        sub = _to_str(args[0]) if args else ""
+        s = _to_str(args[1] if len(args) > 1 else "")
+        return sub in s
+    if name == "hasPrefix":
+        return _to_str(args[1] if len(args) > 1 else "").startswith(_to_str(args[0]) if args else "")
+    if name == "hasSuffix":
+        return _to_str(args[1] if len(args) > 1 else "").endswith(_to_str(args[0]) if args else "")
+    if name == "substr":
+        start = int(args[0]) if len(args) > 0 else 0
+        end = int(args[1]) if len(args) > 1 else -1
+        s = _to_str(args[2] if len(args) > 2 else "")
+        return s[start:] if end < 0 else s[start:end]
+    if name == "nospace":
+        return "".join(_to_str(args[-1] if args else "").split())
+    if name == "cat":
+        return " ".join(_to_str(a) for a in args if _to_str(a))
+    if name == "ternary":
+        return args[0] if len(args) > 2 and _truthy(args[-1]) else (args[1] if len(args) > 1 else "")
     if name == "default":
         d = args[0] if len(args) > 0 else ""
         v = args[1] if len(args) > 1 else None
@@ -582,9 +656,28 @@ def _call(name, args, ctx, root, defs, vars, depth):
     if name == "required":
         v = args[1] if len(args) > 1 else None
         return v if _truthy(v) else ""
-    if name == "toYaml":
+    if name == "coalesce":
+        for a in args:
+            if _truthy(a):
+                return a
+        return ""
+    if name == "empty":
+        return not _truthy(args[-1] if args else None)
+    if name in ("toYaml", "mustToYaml"):
         import yaml
         return yaml.safe_dump(args[-1] if args else {}, sort_keys=False).rstrip()
+    if name in ("toJson", "mustToJson"):
+        import json
+        try:
+            return json.dumps(args[-1] if args else {}, separators=(",", ":"))
+        except Exception:
+            return ""
+    if name == "toPrettyJson":
+        import json
+        try:
+            return json.dumps(args[-1] if args else {}, indent=2)
+        except Exception:
+            return ""
     if name == "indent":
         n = int(args[0]) if len(args) > 0 else 0
         s = _to_str(args[1] if len(args) > 1 else "")
@@ -598,22 +691,162 @@ def _call(name, args, ctx, root, defs, vars, depth):
     if name == "printf":
         fmt = _to_str(args[0]) if args else ""
         rest = args[1:]
+        fmt = fmt.replace("%v", "%s").replace("%q", '"%s"')
         try:
             return fmt % tuple(rest)
         except Exception:
             return fmt
+    if name == "print":
+        out = ""
+        for i, a in enumerate(args):
+            if i and not (isinstance(a, str) and isinstance(args[i - 1], str)):
+                out += " "
+            out += _to_str(a)
+        return out
     if name == "len":
         return len(args[-1]) if args and isinstance(args[-1], (str, list, dict)) else 0
     if name == "not":
         return not _truthy(args[-1] if args else None)
     if name == "eq":
-        return len(args) >= 2 and args[-2] == args[-1]
+        if len(args) < 2:
+            return False
+        return any(args[0] == x for x in args[1:])
     if name == "ne":
         return len(args) >= 2 and args[-2] != args[-1]
+    if name == "lt":
+        return len(args) >= 2 and args[-2] < args[-1]
+    if name == "le":
+        return len(args) >= 2 and args[-2] <= args[-1]
+    if name == "gt":
+        return len(args) >= 2 and args[-2] > args[-1]
+    if name == "ge":
+        return len(args) >= 2 and args[-2] >= args[-1]
     if name == "and":
         return all(_truthy(a) for a in args)
     if name == "or":
         return any(_truthy(a) for a in args)
+    if name == "list":
+        return list(args)
+    if name == "dict":
+        out = {}
+        for i in range(0, len(args) - 1, 2):
+            out[_to_str(args[i])] = args[i + 1]
+        return out
+    if name == "get":
+        obj = args[0] if args else None
+        key = _to_str(args[1] if len(args) > 1 else "")
+        return obj.get(key, "") if isinstance(obj, dict) else ""
+    if name == "hasKey":
+        obj = args[0] if args else None
+        key = _to_str(args[1] if len(args) > 1 else "")
+        return isinstance(obj, dict) and key in obj
+    if name == "set":
+        obj = args[0] if args else None
+        key = _to_str(args[1] if len(args) > 1 else "")
+        val = args[2] if len(args) > 2 else ""
+        if isinstance(obj, dict):
+            obj[key] = val
+        return obj
+    if name == "keys":
+        out = []
+        for a in args:
+            if isinstance(a, dict):
+                out.extend(sorted(a.keys()))
+        return out
+    if name == "values":
+        out = []
+        for a in args:
+            if isinstance(a, dict):
+                out.extend(a.values())
+        return out
+    if name in ("append", "mustAppend"):
+        lst = list(args[0]) if args and isinstance(args[0], list) else []
+        lst.append(args[1] if len(args) > 1 else "")
+        return lst
+    if name == "prepend":
+        lst = list(args[0]) if args and isinstance(args[0], list) else []
+        return [args[1] if len(args) > 1 else ""] + lst
+    if name == "concat":
+        out = []
+        for a in args:
+            if isinstance(a, list):
+                out.extend(a)
+            elif a not in (None, ""):
+                out.append(a)
+        return out
+    if name == "first":
+        return args[0][0] if args and isinstance(args[0], list) and args[0] else ""
+    if name == "last":
+        return args[0][-1] if args and isinstance(args[0], list) and args[0] else ""
+    if name == "join":
+        sep = _to_str(args[0]) if args else ""
+        lst = args[1] if len(args) > 1 else []
+        if isinstance(lst, (list, tuple)):
+            return sep.join(_to_str(x) for x in lst)
+        return _to_str(lst)
+    if name == "splitList":
+        sep = _to_str(args[0]) if args else ""
+        s = _to_str(args[1] if len(args) > 1 else "")
+        return s.split(sep) if sep else [s]
+    if name == "b64enc":
+        import base64
+        return base64.b64encode(_to_str(args[-1] if args else "").encode()).decode()
+    if name == "b64dec":
+        import base64
+        try:
+            return base64.b64decode(_to_str(args[-1] if args else "")).decode()
+        except Exception:
+            return ""
+    if name == "sha256sum":
+        import hashlib
+        return hashlib.sha256(_to_str(args[-1] if args else "").encode()).hexdigest()
+    if name in ("atoi", "int", "int64"):
+        try:
+            return int(float(_to_str(args[-1] if args else "0") or 0))
+        except Exception:
+            return 0
+    if name == "float64":
+        try:
+            return float(_to_str(args[-1] if args else "0") or 0)
+        except Exception:
+            return 0.0
+    if name in ("add", "add1"):
+        total = 0
+        for a in args:
+            try:
+                total += int(float(_to_str(a) or 0))
+            except Exception:
+                pass
+        return total + (1 if name == "add1" else 0)
+    if name == "sub":
+        vals = [int(float(_to_str(a) or 0)) for a in args]
+        return vals[0] - sum(vals[1:]) if vals else 0
+    if name == "mul":
+        total = 1
+        for a in args:
+            try:
+                total *= int(float(_to_str(a) or 0))
+            except Exception:
+                pass
+        return total
+    if name == "div":
+        vals = [int(float(_to_str(a) or 0)) for a in args]
+        return int(vals[0] / vals[1]) if len(vals) > 1 and vals[1] else 0
+    if name == "mod":
+        vals = [int(float(_to_str(a) or 0)) for a in args]
+        return vals[0] % vals[1] if len(vals) > 1 and vals[1] else 0
+    if name == "max":
+        nums = [int(float(_to_str(a) or 0)) for a in args if _to_str(a)]
+        return max(nums) if nums else 0
+    if name == "min":
+        nums = [int(float(_to_str(a) or 0)) for a in args if _to_str(a)]
+        return min(nums) if nums else 0
+    if name == "until":
+        try:
+            n = int(args[-1] if args else 0)
+            return list(range(n))
+        except Exception:
+            return []
     if name == "tpl":
         s = _to_str(args[-1] if args else "")
         if depth > 6:
@@ -639,9 +872,17 @@ def _call(name, args, ctx, root, defs, vars, depth):
 
 
 _FUNCS = {
-    "quote", "upper", "lower", "trim", "default", "required", "toYaml",
-    "indent", "nindent", "printf", "len", "not", "eq", "ne", "and", "or",
-    "tpl", "include", "template",
+    "quote", "squote", "upper", "lower", "trim", "trimAll", "trimSuffix",
+    "trimPrefix", "trunc", "repeat", "replace", "contains", "hasPrefix",
+    "hasSuffix", "substr", "nospace", "cat", "ternary", "default",
+    "required", "coalesce", "empty", "toYaml", "mustToYaml", "toJson",
+    "mustToJson", "toPrettyJson", "indent", "nindent", "printf", "print",
+    "len", "not", "eq", "ne", "lt", "le", "gt", "ge", "and", "or",
+    "list", "dict", "get", "hasKey", "set", "keys", "values", "append",
+    "mustAppend", "prepend", "concat", "first", "last", "join",
+    "splitList", "b64enc", "b64dec", "sha256sum", "atoi", "int", "int64",
+    "float64", "add", "add1", "sub", "mul", "div", "mod", "max", "min",
+    "until", "tpl", "include", "template",
 }
 
 
@@ -771,7 +1012,9 @@ def expand_helm(text, values_text, release, chart_text=None, tpl_files=None):
     for k, v in release.items():
         if isinstance(k, str) and k.startswith("chart_"):
             chart.setdefault(k[len("chart_"):], v)
-    root = {"Values": vals, "Release": rel, "Chart": chart}
+    base = chart.get("Name") or "chart"
+    root = {"Values": vals, "Release": rel, "Chart": chart,
+            "Template": {"BasePath": f"{base}/templates"}}
     defs = {}
     if tpl_files:
         for _name, body in tpl_files.items():

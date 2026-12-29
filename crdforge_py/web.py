@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from . import (api_tokens, approvals, audit, auth, dashboard, docdata, emit,
                helm, mfa, metrics, namespaces, notes, openapi_page,
                permissions, roles, schema, search as search_mod, sso,
-               templates as templates_mod, versions, workspaces)
+               templates as templates_mod, validate, versions, workspaces)
 from . import config as config_mod
 
 _WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -943,7 +943,12 @@ def _parse_manifest_text(text):
             "namespace": str(meta.get("namespace") or ""),
             "cluster": str(docs_annotations.get("crdforge.io/cluster") or ""),
         })
-    return {"ok": True, "error": None, "documents": items, "count": len(items)}
+    schema = validate.check_text(str(text or ""))
+    return {"ok": True, "error": None, "documents": items, "count": len(items),
+            "schema": {"ok": bool(schema.get("ok")),
+                       "errors": schema.get("errors") or [],
+                       "warnings": schema.get("warnings") or [],
+                       "unknown_kinds": schema.get("unknown_kinds") or []}}
 
 
 @app.get("/api/manifests")
@@ -1053,6 +1058,167 @@ def api_save_manifest(body: ManifestSaveBody, request: Request = None):
             raise HTTPException(status_code=400, detail=str(exc))
     return JSONResponse({"ok": True, "path": rel, "saved": target,
                          "validation": validation, "approval": approval})
+
+
+# ---- Helm chart builder API ----------------------------------------------
+
+
+def _chart_root(group, user):
+    root, selected = _manifest_root(group, user)
+    os.makedirs(root, exist_ok=True)
+    return root, selected
+
+
+def _safe_rel_file(path, suffixes=None, label="path"):
+    rel = _safe_manifest_rel(path)
+    if suffixes and not rel.lower().endswith(tuple(suffixes)):
+        raise HTTPException(status_code=400,
+                            detail=f"{label} must end in " + ", ".join(suffixes))
+    return rel
+
+
+@app.get("/api/charts")
+def api_list_charts(group: str = "", request: Request = None):
+    user = _require_request_access(request, scope="read")
+    root, selected = _chart_root(group, user)
+    charts = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+        rel = os.path.relpath(dirpath, root).replace("\\", "/")
+        depth = 0 if rel == "." else rel.count("/") + 1
+        if depth > 4:
+            dirnames[:] = []
+            continue
+        if "Chart.yaml" in filenames or "templates" in dirnames:
+            if rel != ".":
+                charts.append({"path": rel,
+                               "name": os.path.basename(dirpath)})
+            dirnames[:] = []
+    return JSONResponse({"ok": True, "root": root, "group": selected,
+                         "charts": charts})
+
+
+@app.get("/api/chart")
+def api_read_chart(path: str = "", group: str = "", request: Request = None):
+    _require_request_access(request, scope="read")
+    user = current_user(request)
+    root, selected = _chart_root(group, user)
+    rel = _safe_manifest_rel(path)
+    target = _manifest_target(root, rel)
+    try:
+        info = helm.read_chart(target)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    templates = [{"path": name, "text": text}
+                 for name, text in info["templates"]]
+    return JSONResponse({
+        "ok": True, "path": rel, "root": info["root"],
+        "group": selected,
+        "chart": info["chart_text"] or "",
+        "values": info["values_text"] or "",
+        "templates": templates,
+        "tpl_files": info["tpl_files"],
+        "release": {"Name": "my-release", "Namespace": "default"},
+    })
+
+
+class ChartSaveBody(BaseModel):
+    path: str
+    group: str = ""
+    chart: str = ""
+    values: str = ""
+    templates: dict[str, str] = {}
+    tpl_files: dict[str, str] = {}
+    delete_templates: list[str] = []
+    delete_tpl_files: list[str] = []
+
+
+@app.put("/api/chart")
+def api_save_chart(body: ChartSaveBody, request: Request = None):
+    user = _require_request_access(request, scope="write")
+    root, selected = _chart_root(body.group, user)
+    rel = _safe_manifest_rel(body.path)
+    chart_root = _manifest_target(root, rel)
+    tdir = os.path.join(chart_root, "templates")
+    os.makedirs(tdir, exist_ok=True)
+    with open(os.path.join(chart_root, "Chart.yaml"), "w", encoding="utf-8") as fh:
+        fh.write(body.chart or "apiVersion: v2\nname: chart\nversion: 0.1.0\n")
+    with open(os.path.join(chart_root, "values.yaml"), "w", encoding="utf-8") as fh:
+        fh.write(body.values or "# default values\n")
+    for name, text in (body.templates or {}).items():
+        trel = _safe_rel_file(name, (".yaml", ".yml"), "template path")
+        dest = _manifest_target(tdir, trel)
+        os.makedirs(os.path.dirname(dest) or tdir, exist_ok=True)
+        with open(dest, "w", encoding="utf-8") as fh:
+            fh.write(str(text))
+    for name in body.delete_templates or []:
+        trel = _safe_manifest_rel(name)
+        dest = _manifest_target(tdir, trel)
+        if os.path.isfile(dest):
+            os.remove(dest)
+    for name in body.delete_tpl_files or []:
+        trel = _safe_manifest_rel(name)
+        if not trel.lower().endswith(".tpl"):
+            trel += ".tpl"
+        dest = _manifest_target(tdir, trel)
+        if os.path.isfile(dest):
+            os.remove(dest)
+    for name, text in (body.tpl_files or {}).items():
+        trel = _safe_manifest_rel(name)
+        if not trel.lower().endswith(".tpl"):
+            trel += ".tpl"
+        dest = _manifest_target(tdir, trel)
+        os.makedirs(os.path.dirname(dest) or tdir, exist_ok=True)
+        with open(dest, "w", encoding="utf-8") as fh:
+            fh.write(str(text))
+    actor = (user or {}).get("username") or "web"
+    try:
+        audit.log("chart.save", chart_root, f"group={selected}", actor=actor)
+    except Exception:
+        pass
+    return JSONResponse({"ok": True, "path": rel, "saved": chart_root,
+                         "group": selected})
+
+
+class ChartRenderBody(BaseModel):
+    chart: str = ""
+    values: str = ""
+    release: dict = {}
+    templates: dict[str, str] = {}
+    tpl_files: dict[str, str] = {}
+
+
+@app.post("/api/chart/render")
+def api_render_chart(body: ChartRenderBody, request: Request = None):
+    _require_request_access(request, scope="read")
+    out_parts = []
+    items = []
+    warnings = []
+    errors = []
+    for name in sorted((body.templates or {}).keys()):
+        text = body.templates[name]
+        try:
+            rendered = helm.expand_helm(text, body.values, body.release,
+                                        body.chart or None,
+                                        body.tpl_files or None)
+        except Exception as exc:
+            errors.append(f"{name}: {exc}")
+            continue
+        rendered = rendered.strip("\n")
+        if not rendered.strip():
+            continue
+        warnings.extend([f"{name}: {w}" for w in _parse_manifest_text(rendered).get(
+            "schema", {}).get("warnings", [])])
+        parsed = _parse_manifest_text(rendered)
+        for doc in parsed.get("documents") or []:
+            doc["template"] = name
+            items.append(doc)
+        out_parts.append(f"# Source: {name}\n{rendered}\n")
+    if out_parts:
+        out_parts[0] = out_parts[0].lstrip("\n")
+    return JSONResponse({"ok": not errors, "output": "---\n".join(out_parts),
+                         "items": items, "warnings": warnings,
+                         "errors": errors})
 
 
 class NamespaceRequestBody(BaseModel):

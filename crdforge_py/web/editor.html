@@ -3,63 +3,211 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>crdforge manifest editor</title>
+<title>crdforge editor</title>
 <link rel="stylesheet" href="/app.css">
 <style>
-  body { margin: 0; padding: 18px; background: #0b1219; color: #e6edf3; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
-  header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: #0b1219; color: #e6edf3; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
   header h1 { font-size: 18px; margin: 0; flex: 1; }
   a, button { color: #79c0ff; }
   button { padding: 6px 12px; border: 0; border-radius: 6px; background: #2f81f7; color: white; cursor: pointer; }
   button.secondary { background: #263545; color: #c9d5df; }
-  input, select { padding: 6px 8px; background: #111a24; color: #e6edf3; border: 1px solid #2a3a4a; border-radius: 5px; }
+  button.danger { background: #8b2c2c; color: #ffd7d7; }
+  button.small { padding: 3px 8px; font-size: 12px; }
+  input, select, textarea { padding: 6px 8px; background: #111a24; color: #e6edf3; border: 1px solid #2a3a4a; border-radius: 5px; font: inherit; }
+  textarea { width: 100%; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; border-bottom: 1px solid #22303e; padding-bottom: 8px; }
+  .tab { background: #111a24; color: #9fb0c0; border: 1px solid #22303e; }
+  .tab.active { background: #2f81f7; color: white; border-color: #2f81f7; }
   .layout { display: grid; grid-template-columns: 240px 1fr; gap: 12px; }
-  .panel { background: #111a24; border: 1px solid #22303e; border-radius: 8px; padding: 10px; }
-  #files { list-style: none; padding: 0; margin: 8px 0 0; max-height: 65vh; overflow: auto; }
-  #files li { padding: 5px 6px; border-bottom: 1px solid #1e2a36; cursor: pointer; word-break: break-all; }
-  #files li:hover { background: #1a2836; }
-  #text { width: 100%; height: 62vh; box-sizing: border-box; background: #0b1219; color: #e6edf3; border: 1px solid #2a3a4a; border-radius: 8px; padding: 10px; font: inherit; }
+  .layout-3 { display: grid; grid-template-columns: 250px 1fr 320px; gap: 12px; }
+  .layout-helm { display: grid; grid-template-columns: 220px 1fr 340px; gap: 12px; }
+  .panel { background: #111a24; border: 1px solid #22303e; border-radius: 8px; padding: 10px; min-width: 0; }
+  .panel h2 { font-size: 13px; margin: 0 0 8px; color: #c9d5df; }
+  #files, .item-list { list-style: none; padding: 0; margin: 8px 0 0; max-height: 65vh; overflow: auto; }
+  #files li, .item-list li { padding: 5px 6px; border-bottom: 1px solid #1e2a36; cursor: pointer; word-break: break-all; }
+  #files li:hover, .item-list li:hover { background: #1a2836; }
+  .item-list li.active { background: #1f3a57; }
+  #text { height: 62vh; }
   .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
-  #status { min-height: 18px; color: #9fb0c0; margin-top: 6px; white-space: pre-wrap; }
+  .row label { color: #9fb0c0; font-size: 12px; }
+  .grow { flex: 1; }
+  #status, .status { min-height: 18px; color: #9fb0c0; margin-top: 6px; white-space: pre-wrap; }
   #docs { margin-top: 6px; color: #9fb0c0; font-size: 12px; white-space: pre-wrap; }
+  .hidden { display: none !important; }
+  .kind-row { display: flex; justify-content: space-between; gap: 8px; }
+  .kind-row span.sec { color: #6f8296; font-size: 11px; }
+  .tree { max-height: 64vh; overflow: auto; border: 1px solid #22303e; border-radius: 6px; background: #0d151d; }
+  .t-row { display: flex; gap: 6px; padding: 3px 8px; cursor: pointer; white-space: nowrap; }
+  .t-row:hover { background: #182534; }
+  .t-row.selected { background: #1f3a57; }
+  .t-row .tw { width: 12px; color: #79c0ff; }
+  .t-row .fname { color: #e6edf3; }
+  .t-row .fval { color: #7f95a9; margin-left: 8px; overflow: hidden; text-overflow: ellipsis; }
+  .t-row .freq { color: #ff7b72; margin-left: 4px; }
+  .field-info { color: #9fb0c0; white-space: pre-wrap; margin-bottom: 8px; }
+  .field-info b { color: #e6edf3; }
+  pre { background: #0b1219; border: 1px solid #22303e; border-radius: 6px; padding: 8px; overflow: auto; margin: 6px 0; white-space: pre-wrap; word-break: break-word; }
+  #crd-yaml { max-height: 42vh; }
+  #chart-output { max-height: 70vh; }
+  .warn { color: #ffcc66; }
+  .err { color: #ff7b72; }
+  .ok { color: #5fe3a1; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 20; }
+  .modal { background: #111a24; border: 1px solid #2a3a4a; border-radius: 8px; padding: 14px; width: min(520px, 92vw); }
+  .modal h3 { margin: 0 0 8px; font-size: 13px; }
+  .modal input[type=text], .modal select, .modal textarea { width: 100%; margin-bottom: 8px; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .template-editor { margin-top: 8px; }
+  .hint { color: #6f8296; font-size: 12px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>crdforge manifest editor</h1>
+  <h1>crdforge editor</h1>
   <a href="/">docs</a>
   <a href="/dashboard">dashboard</a>
   <a href="/config">config</a>
   <a href="/openapi">OpenAPI</a>
+  <span id="who" class="hint"></span>
   <button class="secondary" id="logout">logout</button>
 </header>
-<div class="row">
-  <select id="scope"><option value="">my workspace</option></select>
-  <input id="path" placeholder="folder/file.yaml" size="32">
-  <select id="kind"><option value="">insert CRD kind…</option></select>
-  <button class="secondary" id="insert">insert skeleton</button>
-  <button class="secondary" id="validate">validate</button>
-  <button id="save">save</button>
-  <label><input type="checkbox" id="submit"> submit for approval</label>
-  <input id="message" placeholder="change message" size="24">
+
+<div class="tabs">
+  <button class="tab active" data-tab="manifests">manifests</button>
+  <button class="tab" data-tab="crds">CRD browser</button>
+  <button class="tab" data-tab="helm">Helm builder</button>
 </div>
-<div class="layout">
-  <div class="panel">
-    <strong>files</strong>
-    <ul id="files"></ul>
+
+<!-- ===================== manifests ===================== -->
+<section id="tab-manifests">
+  <div class="row">
+    <select id="scope"><option value="">my workspace</option></select>
+    <input id="path" placeholder="folder/file.yaml" size="32">
+    <select id="kind"><option value="">insert CRD kind…</option></select>
+    <button class="secondary" id="insert">insert skeleton</button>
+    <button class="secondary" id="validate">validate</button>
+    <button id="save">save</button>
+    <label><input type="checkbox" id="submit"> submit for approval</label>
+    <input id="message" placeholder="change message" size="24">
   </div>
-  <div class="panel">
-    <textarea id="text" spellcheck="false" placeholder="# kind: ConfigMap&#10;# metadata:&#10;#   name: demo"></textarea>
-    <div id="status"></div>
-    <div id="docs"></div>
+  <div class="layout">
+    <div class="panel">
+      <h2>files</h2>
+      <ul id="files"></ul>
+    </div>
+    <div class="panel">
+      <textarea id="text" spellcheck="false" placeholder="# kind: ConfigMap&#10;# metadata:&#10;#   name: demo"></textarea>
+      <div id="status"></div>
+      <div id="docs"></div>
+    </div>
   </div>
-</div>
+</section>
+
+<!-- ===================== CRDs ===================== -->
+<section id="tab-crds" class="hidden">
+  <div class="row">
+    <input id="kind-search" placeholder="search CRDs and kinds" size="34" spellcheck="false">
+    <button class="secondary" id="kind-refresh">refresh</button>
+    <span id="kind-count" class="hint"></span>
+  </div>
+  <div class="layout-3">
+    <div class="panel">
+      <h2>CRDs</h2>
+      <ul id="kind-list" class="item-list"></ul>
+    </div>
+    <div class="panel">
+      <h2 id="crd-title">pick a CRD kind</h2>
+      <div class="row">
+        <input id="crd-filter" placeholder="filter fields" size="20" spellcheck="false">
+        <button class="secondary small" id="crd-expand">expand all</button>
+        <button class="secondary small" id="crd-collapse">collapse all</button>
+      </div>
+      <div id="crd-tree" class="tree"></div>
+      <div class="row" style="margin-top:8px">
+        <button class="secondary small" id="crd-add">add array item / map key</button>
+        <button class="secondary small" id="crd-del">remove selected</button>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>field / YAML</h2>
+      <div id="crd-info" class="field-info"></div>
+      <div class="row">
+        <button class="secondary small" id="crd-copy">copy YAML</button>
+        <button class="secondary small" id="crd-to-manifest">use in manifest</button>
+        <button class="small" id="crd-save">save as file</button>
+      </div>
+      <pre id="crd-yaml"></pre>
+      <div id="crd-warns" class="warn"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== Helm builder ===================== -->
+<section id="tab-helm" class="hidden">
+  <div class="row">
+    <input id="chart-path" placeholder="chart folder, e.g. my-chart" size="28">
+    <button class="secondary" id="chart-load">open chart</button>
+    <button class="secondary" id="chart-new">new chart</button>
+    <button class="secondary" id="chart-refresh">refresh list</button>
+    <button id="chart-save">save chart</button>
+    <span id="chart-status" class="hint"></span>
+  </div>
+  <div class="layout-helm">
+    <div class="panel">
+      <h2>charts in workspace</h2>
+      <ul id="chart-list" class="item-list"></ul>
+    </div>
+    <div class="panel">
+      <h2>Chart.yaml</h2>
+      <textarea id="chart-yaml" rows="5" spellcheck="false"></textarea>
+      <h2 style="margin-top:10px">values.yaml</h2>
+      <textarea id="chart-values" rows="9" spellcheck="false"></textarea>
+      <div class="split" style="margin-top:8px">
+        <div><label class="hint">Release.Name</label><input id="chart-rel-name" value="my-release"></div>
+        <div><label class="hint">Release.Namespace</label><input id="chart-rel-ns" value="default"></div>
+      </div>
+      <h2 style="margin-top:10px">templates</h2>
+      <div class="row">
+        <input id="tpl-new-name" placeholder="new template path, e.g. app.yaml" size="26">
+        <button class="secondary small" id="tpl-add">+ template</button>
+        <button class="secondary small" id="tpl-del">delete template</button>
+      </div>
+      <ul id="tpl-list" class="item-list" style="max-height:18vh"></ul>
+      <div class="template-editor">
+        <label class="hint" id="tpl-current">(no template selected)</label>
+        <textarea id="tpl-text" rows="10" spellcheck="false" placeholder="Choose or add a template"></textarea>
+      </div>
+      <h2 style="margin-top:10px">.tpl files (helpers)</h2>
+      <div class="row">
+        <input id="tplf-new-name" placeholder="_helpers.tpl" size="20">
+        <button class="secondary small" id="tplf-add">+ .tpl file</button>
+        <button class="secondary small" id="tplf-del">delete .tpl</button>
+      </div>
+      <ul id="tplf-list" class="item-list" style="max-height:14vh"></ul>
+      <div class="template-editor">
+        <label class="hint" id="tplf-current">(no .tpl file selected)</label>
+        <textarea id="tplf-text" rows="5" spellcheck="false" placeholder="Choose or add a .tpl file"></textarea>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>rendered preview</h2>
+      <div id="chart-items" class="hint"></div>
+      <pre id="chart-output"></pre>
+      <div id="chart-messages"></div>
+    </div>
+  </div>
+</section>
+
 <script>
 const statusEl = document.getElementById("status");
 const docsEl = document.getElementById("docs");
 const filesEl = document.getElementById("files");
 let me = {};
 function show(s) { statusEl.textContent = s; }
+function q(sel) { return document.querySelector(sel); }
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 async function api(path, opts) {
   const res = await fetch(path, opts);
   const data = await res.json().catch(() => ({}));
@@ -69,14 +217,36 @@ async function api(path, opts) {
 function post(path, body) {
   return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
 }
+function put(path, body) {
+  return api(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+}
 function group() { return document.getElementById("scope").value; }
 function qs(extra) {
   const p = new URLSearchParams();
   if (group()) p.set("group", group());
-  for (const [k, v] of Object.entries(extra || {})) if (v) p.set(k, v);
+  for (const [k, v] of Object.entries(extra || {})) if (v !== "" && v != null) p.set(k, v);
   const s = p.toString();
   return s ? "?" + s : "";
 }
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).catch(() => {});
+  return Promise.resolve();
+}
+
+// ---------- tabs ----------
+const tabs = document.querySelectorAll(".tab");
+tabs.forEach(btn => btn.onclick = () => {
+  tabs.forEach(b => b.classList.toggle("active", b === btn));
+  for (const id of ["manifests", "crds", "helm"]) {
+    document.getElementById("tab-" + id).classList.toggle("hidden", id !== btn.dataset.tab);
+  }
+  if (btn.dataset.tab === "crds" && !crdState.loaded) loadKindList("");
+  if (btn.dataset.tab === "helm" && !helmState.loaded) loadCharts();
+});
+
+// ============================================================
+// manifests
+// ============================================================
 async function loadFiles() {
   const data = await api("/api/manifests" + qs());
   filesEl.innerHTML = "";
@@ -100,15 +270,21 @@ async function openFile(path) {
 function renderValidation(v) {
   if (!v) { docsEl.textContent = ""; return; }
   if (!v.ok) { docsEl.textContent = "invalid: " + (v.error || "unknown"); return; }
-  docsEl.textContent = (v.documents || []).map(d => `#${d.index} ${d.kind || "?"} ${d.name || ""} namespace=${d.namespace || "-"}`).join("\n");
+  const lines = (v.documents || []).map(d => `#${d.index} ${d.kind || "?"} ${d.name || ""} namespace=${d.namespace || "-"}`);
+  const sc = v.schema || {};
+  for (const e of sc.errors || []) lines.push("schema error: " + e);
+  for (const w of sc.warnings || []) lines.push("schema warning: " + w);
+  docsEl.textContent = lines.join("\n");
 }
 async function loadKinds() {
   try {
     const data = await api("/api/kinds");
     const sel = document.getElementById("kind");
+    sel.innerHTML = '<option value="">insert CRD kind…</option>';
     for (const k of data.kinds || []) {
       const opt = document.createElement("option");
-      opt.value = k.key; opt.textContent = k.label + " (" + k.key + ")";
+      opt.value = k.key;
+      opt.textContent = k.label + " (" + k.key + ")";
       sel.appendChild(opt);
     }
   } catch (_) {}
@@ -117,8 +293,9 @@ document.getElementById("insert").onclick = async () => {
   const key = document.getElementById("kind").value;
   if (!key) return;
   try {
-    const data = await post("/api/emit", { key, values: {} });
-    document.getElementById("text").value = data.yaml || "";
+    const data = await post("/api/emit", { key, values: {}, comments: false });
+    const ta = document.getElementById("text");
+    ta.value = ta.value.trim() ? ta.value.replace(/\n+$/, "") + "\n---\n" + (data.yaml || "") : (data.yaml || "");
     show("inserted skeleton for " + key);
   } catch (err) { show("error: " + err.message); }
 };
@@ -126,7 +303,9 @@ document.getElementById("validate").onclick = async () => {
   try {
     const v = await post("/api/manifests/validate", { text: document.getElementById("text").value });
     renderValidation(v);
-    show(v.ok ? "valid (" + v.count + " document(s))" : "invalid");
+    const sc = v.schema || {};
+    const badSchema = (sc.errors || []).length;
+    show(v.ok ? "valid (" + v.count + " document(s))" + (badSchema ? " · " + badSchema + " schema error(s)" : "") : "invalid");
   } catch (err) { show("error: " + err.message); }
 };
 document.getElementById("save").onclick = async () => {
@@ -134,7 +313,7 @@ document.getElementById("save").onclick = async () => {
   if (!path) { show("enter a file path"); return; }
   show("saving…");
   try {
-    const data = await api("/api/manifests/file", {
+    const data = await api("/api/manifests/file" + qs(), {
       method: "PUT", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         path, group: group(), text: document.getElementById("text").value,
@@ -147,14 +326,585 @@ document.getElementById("save").onclick = async () => {
     loadFiles();
   } catch (err) { show("error: " + err.message); }
 };
-document.getElementById("scope").onchange = loadFiles;
+document.getElementById("scope").onchange = () => { loadFiles(); if (helmState.loaded) loadCharts(); };
 document.getElementById("logout").onclick = async () => {
   await fetch("/api/logout", { method: "POST" });
   location.href = "/login";
 };
+
+// ============================================================
+// CRD browser / tree editor
+// ============================================================
+const crdState = {
+  loaded: false, kinds: [], schema: null, values: {}, expanded: new Set(),
+  rows: [], sel: 0, filter: "", editing: null, yaml: "", warnings: [],
+};
+function pathKey(path) { return path.map(String).join("\u0001"); }
+function getAt(obj, path) {
+  let cur = obj;
+  for (const p of path) {
+    if (cur == null || typeof cur !== "object") return undefined;
+    cur = cur[p];
+  }
+  return cur;
+}
+function setAt(obj, path, val) {
+  if (!path.length) return;
+  let cur = obj;
+  for (let i = 0; i < path.length - 1; i++) {
+    const k = path[i];
+    if (cur[k] == null || typeof cur[k] !== "object") cur[k] = typeof path[i + 1] === "number" ? [] : {};
+    cur = cur[k];
+  }
+  const last = path[path.length - 1];
+  if (val === undefined) { if (Array.isArray(cur)) cur.splice(last, 1); else delete cur[last]; }
+  else cur[last] = val;
+}
+function isEmptyVal(v) {
+  return v == null ||
+    (typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0) ||
+    (Array.isArray(v) && v.length === 0);
+}
+function pathStr(path) { return path.map(String).join("."); }
+
+async function loadKindList(qtext) {
+  try {
+    const data = await api("/api/kinds?q=" + encodeURIComponent(qtext || ""));
+    crdState.loaded = true;
+    crdState.kinds = data.kinds || [];
+    document.getElementById("kind-count").textContent = crdState.kinds.length + " of " + data.total + " kinds";
+    const ul = document.getElementById("kind-list");
+    ul.innerHTML = "";
+    for (const k of crdState.kinds) {
+      const li = document.createElement("li");
+      li.innerHTML = '<div class="kind-row"><span>' + esc(k.label) + '</span><span class="sec">' + esc(k.section) + "</span></div>" +
+        '<div class="hint">' + esc(k.api_version) + " · " + esc(k.key) + "</div>";
+      li.onclick = () => openKind(k.key, li);
+      ul.appendChild(li);
+    }
+    if (!crdState.kinds.length) ul.innerHTML = "<li>no matching kinds</li>";
+  } catch (err) { document.getElementById("kind-count").textContent = "error: " + err.message; }
+}
+document.getElementById("kind-search").addEventListener("input", (e) => loadKindList(e.target.value));
+document.getElementById("kind-refresh").onclick = () => loadKindList(document.getElementById("kind-search").value);
+
+async function openKind(key, li) {
+  try {
+    const data = await api("/api/schema/" + encodeURIComponent(key));
+    document.querySelectorAll("#kind-list li").forEach(x => x.classList.remove("active"));
+    if (li) li.classList.add("active");
+    crdState.key = key;
+    crdState.schema = data;
+    crdState.values = {};
+    crdState.expanded = new Set();
+    for (const name of ["metadata"]) {
+      const d = (data.root.kind.children || []).find(c => c.name === name);
+      if (d) crdState.expanded.add(pathKey([name]));
+    }
+    document.getElementById("crd-title").textContent = data.kind + " · " + data.api_version;
+    rebuildCrd();
+    emitCrd();
+  } catch (err) { document.getElementById("crd-info").textContent = "error: " + err.message; }
+}
+
+function crdChildren() { return (crdState.schema && crdState.schema.root.kind.children) || []; }
+function buildRows() {
+  const rows = [];
+  const filter = crdState.filter.trim().toLowerCase();
+  function walk(dirs, base, depth) {
+    for (const d of dirs) {
+      const path = base.concat([d.name]);
+      const k = d.kind;
+      const expanded = crdState.expanded.has(pathKey(path));
+      const v = getAt(crdState.values, path);
+      rows.push({ dir: d, path, depth, expanded, isContainer: !!(k.children || k.ty === "array" || k.ty === "map") });
+      if (!expanded) continue;
+      if (k.ty === "object" && k.children) walk(k.children, path, depth + 1);
+      else if (k.ty === "array" && k.item) {
+        const arr = Array.isArray(v) ? v : [];
+        arr.forEach((item, i) => {
+          const ip = path.concat([i]);
+          const ik = k.item;
+          if (ik.ty === "object" && ik.children) {
+            rows.push({ dir: { name: "[" + i + "]", description: k.item_description || "", kind: ik, required: false, isIndex: true }, path: ip, depth: depth + 1, expanded: crdState.expanded.has(pathKey(ip)), isContainer: true });
+            if (crdState.expanded.has(pathKey(ip))) walk(ik.children, ip, depth + 2);
+          } else {
+            rows.push({ dir: { name: "[" + i + "]", description: k.item_description || "", kind: ik, required: false, isIndex: true }, path: ip, depth: depth + 1, expanded: false, isContainer: false });
+          }
+        });
+      } else if (k.ty === "map") {
+        const obj = v && typeof v === "object" && !Array.isArray(v) ? v : {};
+        for (const mk of Object.keys(obj)) {
+          rows.push({ dir: { name: mk, description: "map entry", kind: k.item || { ty: "str", type_name: "string" }, required: false, isIndex: true }, path: path.concat([mk]), depth: depth + 1, expanded: false, isContainer: false });
+        }
+      }
+    }
+  }
+  walk(crdChildren(), [], 0);
+  if (filter) return rows.filter(r => r.dir.name.toLowerCase().includes(filter) || pathStr(r.path).toLowerCase().includes(filter));
+  return rows;
+}
+function typeLabel(k) { return k.type_name || k.ty || "value"; }
+function previewFor(row) {
+  const k = row.dir.kind;
+  const v = getAt(crdState.values, row.path);
+  if (k.ty === "object" && k.children) return v && typeof v === "object" && Object.keys(v).length ? "{" + Object.keys(v).slice(0, 3).join(", ") + (Object.keys(v).length > 3 ? ", …}" : "}") : "object";
+  if (k.ty === "array") { const n = Array.isArray(v) ? v.length : 0; return n ? "[" + n + " item" + (n === 1 ? "" : "s") + "]" : "array"; }
+  if (k.ty === "map") { const n = v && typeof v === "object" ? Object.keys(v).length : 0; return n ? "{" + n + " key" + (n === 1 ? "" : "s") + "}" : "map"; }
+  if (v === undefined || v === "") return typeLabel(k);
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
+function rebuildCrd() {
+  crdState.rows = buildRows();
+  if (crdState.sel >= crdState.rows.length) crdState.sel = Math.max(0, crdState.rows.length - 1);
+  renderCrd();
+}
+function renderCrd() {
+  const tree = document.getElementById("crd-tree");
+  tree.innerHTML = "";
+  if (!crdState.schema) { tree.innerHTML = '<div class="hint" style="padding:8px">pick a CRD kind on the left</div>'; renderCrdInfo(); return; }
+  if (!crdState.rows.length) { tree.innerHTML = '<div class="hint" style="padding:8px">' + (crdState.filter ? "no matching fields" : "no fields") + "</div>"; renderCrdInfo(); return; }
+  crdState.rows.forEach((row, i) => {
+    const k = row.dir.kind;
+    const caret = row.isContainer ? (row.expanded ? "▾" : "▸") : " ";
+    const v = getAt(crdState.values, row.path);
+    const div = document.createElement("div");
+    div.className = "t-row" + (i === crdState.sel ? " selected" : "");
+    div.style.paddingLeft = (8 + row.depth * 14) + "px";
+    div.innerHTML = '<span class="tw">' + caret + '</span><span class="fname">' + esc(row.dir.name) +
+      '</span><span class="fval">' + esc(previewFor(row)) + "</span>" +
+      (row.dir.required && isEmptyVal(v) ? '<span class="freq">*</span>' : "");
+    div.onclick = () => { crdState.sel = i; renderCrd(); };
+    div.ondblclick = () => activateCrdRow();
+    tree.appendChild(div);
+  });
+  renderCrdInfo();
+}
+function selCrdRow() { return crdState.rows[crdState.sel] || null; }
+function renderCrdInfo() {
+  const row = selCrdRow();
+  const info = document.getElementById("crd-info");
+  if (!crdState.schema) { info.textContent = ""; return; }
+  if (!row) {
+    info.innerHTML = "<b>" + esc(crdState.schema.kind) + "</b>\n" + esc(crdState.schema.description || "");
+    return;
+  }
+  const d = row.dir, k = d.kind;
+  let t = "<b>" + esc(pathStr(row.path)) + "</b>\n" + (d.description || "(no description in the CRD schema)") +
+    "\n\ntype: " + typeLabel(k) + "\nrequired: " + (d.required ? "yes" : "no");
+  if (k.ty === "array" && k.item) t += "\nitems: " + typeLabel(k.item);
+  if (d.default != null) t += "\ndefault: " + d.default;
+  if (k.pattern) t += "\npattern: " + k.pattern;
+  if (k.values && k.values.length) t += "\nvalues: " + k.values.join(", ");
+  info.textContent = t;
+}
+function activateCrdRow() {
+  const row = selCrdRow();
+  if (!row) return;
+  const k = row.dir.kind;
+  if (k.ty === "object" || k.ty === "array" || k.ty === "map") {
+    const pk = pathKey(row.path);
+    if (crdState.expanded.has(pk)) crdState.expanded.delete(pk); else crdState.expanded.add(pk);
+    rebuildCrd();
+    return;
+  }
+  openCrdModal(row);
+}
+document.getElementById("crd-filter").addEventListener("input", (e) => { crdState.filter = e.target.value; rebuildCrd(); });
+document.getElementById("crd-expand").onclick = () => {
+  if (!crdState.schema) return;
+  function addAll(dirs, base) {
+    for (const d of dirs) {
+      const path = base.concat([d.name]);
+      if (d.kind.children || d.kind.ty === "array" || d.kind.ty === "map") crdState.expanded.add(pathKey(path));
+      if (d.kind.children) addAll(d.kind.children, path);
+    }
+  }
+  addAll(crdChildren(), []);
+  rebuildCrd();
+};
+document.getElementById("crd-collapse").onclick = () => { crdState.expanded = new Set(); rebuildCrd(); };
+
+function openCrdModal(row) {
+  const k = row.dir.kind;
+  const cur = getAt(crdState.values, row.path);
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  const box = document.createElement("div");
+  box.className = "modal";
+  box.innerHTML = "<h3>edit " + esc(pathStr(row.path)) + " (" + esc(typeLabel(k)) + ")</h3>";
+  let input;
+  if (k.ty === "enum" || k.ty === "bool") {
+    input = document.createElement("select");
+    const opts = k.ty === "bool" ? ["true", "false"] : k.values.map(String);
+    for (const o of opts) {
+      const op = document.createElement("option");
+      op.value = o; op.textContent = o;
+      input.appendChild(op);
+    }
+    if (cur != null) input.value = String(cur);
+  } else {
+    input = document.createElement("input");
+    input.type = "text";
+    input.value = cur == null ? "" : (typeof cur === "object" ? JSON.stringify(cur) : String(cur));
+  }
+  box.appendChild(input);
+  const err = document.createElement("div");
+  err.className = "err";
+  box.appendChild(err);
+  const hint = document.createElement("div");
+  hint.className = "hint";
+  hint.textContent = "empty clears the field";
+  box.appendChild(hint);
+  const bar = document.createElement("div");
+  bar.className = "row";
+  const saveBtn = document.createElement("button");
+  saveBtn.textContent = "save";
+  const cancelBtn = document.createElement("button");
+  cancelBtn.className = "secondary";
+  cancelBtn.textContent = "cancel";
+  bar.append(saveBtn, cancelBtn);
+  box.appendChild(bar);
+  bg.appendChild(box);
+  document.body.appendChild(bg);
+  input.focus();
+  function close() { document.body.removeChild(bg); }
+  function save() {
+    const raw = input.value;
+    if (raw === "") { setAt(crdState.values, row.path, undefined); close(); rebuildCrd(); emitCrd(); return; }
+    let val = raw;
+    if (k.ty === "int") {
+      if (!/^-?\d+$/.test(raw.trim())) { err.textContent = "expected an integer"; return; }
+      val = parseInt(raw, 10);
+    } else if (k.ty === "number") {
+      if (isNaN(Number(raw))) { err.textContent = "expected a number"; return; }
+      val = Number(raw);
+    } else if (k.ty === "bool") {
+      val = raw === "true";
+    } else if (k.ty === "enum") {
+      val = raw;
+    } else if (k.ty === "freeform") {
+      try { val = JSON.parse(raw); } catch (_) { /* keep as string */ }
+    }
+    setAt(crdState.values, row.path, val);
+    close(); rebuildCrd(); emitCrd();
+  }
+  saveBtn.onclick = save;
+  cancelBtn.onclick = close;
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); save(); }
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+  });
+}
+
+document.getElementById("crd-add").onclick = () => {
+  const row = selCrdRow();
+  if (!row) { document.getElementById("crd-info").textContent = "select an array or map row first"; return; }
+  const k = row.dir.kind;
+  if (k.ty === "array") {
+    let cur = getAt(crdState.values, row.path);
+    if (!Array.isArray(cur)) { cur = []; setAt(crdState.values, row.path, cur); }
+    const itemKind = k.item || { ty: "str" };
+    let val = {};
+    if (itemKind.ty !== "object") val = itemKind.ty === "int" ? 0 : itemKind.ty === "number" ? 0 : itemKind.ty === "bool" ? false : "";
+    cur.push(val);
+    crdState.expanded.add(pathKey(row.path));
+    if (typeof val === "object") crdState.expanded.add(pathKey(row.path.concat([cur.length - 1])));
+    rebuildCrd(); emitCrd();
+  } else if (k.ty === "map") {
+    const key = window.prompt("map key");
+    if (!key) return;
+    let cur = getAt(crdState.values, row.path);
+    if (!cur || typeof cur !== "object" || Array.isArray(cur)) { cur = {}; setAt(crdState.values, row.path, cur); }
+    cur[key] = "";
+    crdState.expanded.add(pathKey(row.path));
+    rebuildCrd(); emitCrd();
+  } else if (k.ty === "object") {
+    document.getElementById("crd-info").textContent = "expand the object and select a child field";
+  } else {
+    document.getElementById("crd-info").textContent = "selected field is not an array or map";
+  }
+};
+document.getElementById("crd-del").onclick = () => {
+  const row = selCrdRow();
+  if (!row) return;
+  setAt(crdState.values, row.path, undefined);
+  rebuildCrd(); emitCrd();
+};
+
+let crdEmitTimer = null;
+function emitCrd() {
+  clearTimeout(crdEmitTimer);
+  crdEmitTimer = setTimeout(async () => {
+    if (!crdState.schema || !crdState.key) return;
+    try {
+      const res = await post("/api/emit", { key: crdState.key, values: crdState.values, comments: false, indent: 2, wrap: 78 });
+      crdState.yaml = res.yaml || "";
+      crdState.warnings = res.warnings || [];
+    } catch (e) {
+      crdState.yaml = "# error: " + e.message;
+      crdState.warnings = [];
+    }
+    document.getElementById("crd-yaml").textContent = crdState.yaml || "# (empty)";
+    document.getElementById("crd-warns").textContent = crdState.warnings.map(w => "⚠ " + w).join("\n");
+  }, 120);
+}
+document.getElementById("crd-copy").onclick = () => copyText(crdState.yaml);
+document.getElementById("crd-to-manifest").onclick = () => {
+  if (!crdState.yaml) return;
+  const ta = document.getElementById("text");
+  ta.value = ta.value.trim() ? ta.value.replace(/\n+$/, "") + "\n---\n" + crdState.yaml : crdState.yaml;
+  const name = dataName();
+  if (!document.getElementById("path").value.trim()) document.getElementById("path").value = (name || (crdState.schema.kind || "manifest").toLowerCase()) + ".yaml";
+  document.querySelector('.tab[data-tab="manifests"]').click();
+  show("loaded CRD YAML into the manifest editor");
+};
+function dataName() {
+  const m = crdState.values && crdState.values.metadata;
+  return m && typeof m.name === "string" ? m.name : "";
+}
+document.getElementById("crd-save").onclick = async () => {
+  if (!crdState.yaml) return;
+  const def = (dataName() || (crdState.schema && crdState.schema.kind) || "manifest").toLowerCase() + ".yaml";
+  const path = window.prompt("save manifest as (relative path)", def);
+  if (!path) return;
+  try {
+    await put("/api/manifests/file" + qs(), { path, group: group(), text: crdState.yaml });
+    loadFiles();
+    document.getElementById("crd-info").textContent = "saved " + path;
+  } catch (err) {
+    document.getElementById("crd-info").textContent = "error: " + err.message;
+  }
+};
+
+// ============================================================
+// Helm builder
+// ============================================================
+const helmState = {
+  loaded: false, charts: [], path: "", chart: "", values: "",
+  templates: {}, tpl_files: {}, deleted: new Set(), deletedTpl: new Set(),
+  selTpl: "", selTplF: "", release: { Name: "my-release", Namespace: "default" },
+};
+let helmRenderTimer = null;
+
+async function loadCharts() {
+  try {
+    const data = await api("/api/charts" + qs());
+    helmState.loaded = true;
+    helmState.charts = data.charts || [];
+    const ul = document.getElementById("chart-list");
+    ul.innerHTML = "";
+    for (const c of helmState.charts) {
+      const li = document.createElement("li");
+      li.textContent = c.path;
+      li.className = c.path === helmState.path ? "active" : "";
+      li.onclick = () => openChart(c.path);
+      ul.appendChild(li);
+    }
+    if (!helmState.charts.length) ul.innerHTML = "<li>no charts yet — create one above</li>";
+  } catch (err) { document.getElementById("chart-status").textContent = "error: " + err.message; }
+}
+function setChartEditors() {
+  document.getElementById("chart-path").value = helmState.path;
+  document.getElementById("chart-yaml").value = helmState.chart;
+  document.getElementById("chart-values").value = helmState.values;
+  document.getElementById("chart-rel-name").value = helmState.release.Name;
+  document.getElementById("chart-rel-ns").value = helmState.release.Namespace;
+  renderTplLists();
+}
+function renderTplLists() {
+  const ul = document.getElementById("tpl-list");
+  ul.innerHTML = "";
+  for (const name of Object.keys(helmState.templates).sort()) {
+    if (helmState.deleted.has(name)) continue;
+    const li = document.createElement("li");
+    li.textContent = name;
+    li.className = name === helmState.selTpl ? "active" : "";
+    li.onclick = () => selectTpl(name);
+    ul.appendChild(li);
+  }
+  const ulf = document.getElementById("tplf-list");
+  ulf.innerHTML = "";
+  for (const name of Object.keys(helmState.tpl_files).sort()) {
+    if (helmState.deletedTpl.has(name)) continue;
+    const li = document.createElement("li");
+    li.textContent = name;
+    li.className = name === helmState.selTplF ? "active" : "";
+    li.onclick = () => selectTplF(name);
+    ulf.appendChild(li);
+  }
+  document.getElementById("tpl-current").textContent = helmState.selTpl ? "editing " + helmState.selTpl : "(no template selected)";
+  document.getElementById("tplf-current").textContent = helmState.selTplF ? "editing " + helmState.selTplF : "(no .tpl file selected)";
+}
+function selectTpl(name) {
+  helmState.selTpl = name;
+  document.getElementById("tpl-text").value = helmState.templates[name] || "";
+  renderTplLists();
+}
+function selectTplF(name) {
+  helmState.selTplF = name;
+  document.getElementById("tplf-text").value = helmState.tpl_files[name] || "";
+  renderTplLists();
+}
+async function openChart(path) {
+  try {
+    const data = await api("/api/chart" + qs({ path }));
+    helmState.path = data.path;
+    helmState.chart = data.chart || "";
+    helmState.values = data.values || "";
+    helmState.templates = {};
+    for (const t of data.templates || []) helmState.templates[t.path] = t.text || "";
+    helmState.tpl_files = Object.assign({}, data.tpl_files || {});
+    helmState.deleted = new Set();
+    helmState.deletedTpl = new Set();
+    helmState.selTpl = Object.keys(helmState.templates).sort()[0] || "";
+    helmState.selTplF = Object.keys(helmState.tpl_files).sort()[0] || "";
+    helmState.release = data.release || helmState.release;
+    setChartEditors();
+    if (helmState.selTpl) selectTpl(helmState.selTpl);
+    else document.getElementById("tpl-text").value = "";
+    if (helmState.selTplF) selectTplF(helmState.selTplF);
+    else document.getElementById("tplf-text").value = "";
+    document.getElementById("chart-status").textContent = "opened " + data.path;
+    loadCharts();
+    renderChart();
+  } catch (err) { document.getElementById("chart-status").textContent = "error: " + err.message; }
+}
+document.getElementById("chart-load").onclick = () => {
+  const path = document.getElementById("chart-path").value.trim();
+  if (!path) { document.getElementById("chart-status").textContent = "enter a chart folder"; return; }
+  openChart(path);
+};
+document.getElementById("chart-new").onclick = () => {
+  const path = document.getElementById("chart-path").value.trim() || "new-chart";
+  helmState.path = path;
+  const name = path.split("/").filter(Boolean).pop() || "chart";
+  helmState.chart = "apiVersion: v2\nname: " + name + "\ndescription: A Helm chart\nversion: 0.1.0\nappVersion: \"1.0\"\n";
+  helmState.values = "# default values\n";
+  helmState.templates = {
+    "app.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ include \"" + name + ".fullname\" . | default \"" + name + "\" }}\ndata:\n  greeting: {{ .Values.greeting | default \"hello\" | quote }}\n"
+  };
+  helmState.tpl_files = {
+    "_helpers.tpl": "{{- define \"" + name + ".fullname\" -}}\n{{- printf \"%s-%s\" .Release.Name .Chart.Name | trunc 63 | trimSuffix \"-\" -}}\n{{- end -}}\n"
+  };
+  helmState.deleted = new Set();
+  helmState.deletedTpl = new Set();
+  helmState.selTpl = "app.yaml";
+  helmState.selTplF = "_helpers.tpl";
+  setChartEditors();
+  selectTpl("app.yaml");
+  selectTplF("_helpers.tpl");
+  document.getElementById("chart-status").textContent = "new chart (not saved yet)";
+  renderChart();
+};
+document.getElementById("chart-refresh").onclick = loadCharts;
+document.getElementById("chart-yaml").addEventListener("input", (e) => { helmState.chart = e.target.value; renderChart(); });
+document.getElementById("chart-values").addEventListener("input", (e) => { helmState.values = e.target.value; renderChart(); });
+document.getElementById("chart-rel-name").addEventListener("input", (e) => { helmState.release.Name = e.target.value; renderChart(); });
+document.getElementById("chart-rel-ns").addEventListener("input", (e) => { helmState.release.Namespace = e.target.value; renderChart(); });
+document.getElementById("tpl-text").addEventListener("input", (e) => {
+  if (!helmState.selTpl) return;
+  helmState.templates[helmState.selTpl] = e.target.value;
+  renderChart();
+});
+document.getElementById("tplf-text").addEventListener("input", (e) => {
+  if (!helmState.selTplF) return;
+  helmState.tpl_files[helmState.selTplF] = e.target.value;
+  renderChart();
+});
+document.getElementById("tpl-add").onclick = () => {
+  const name = document.getElementById("tpl-new-name").value.trim();
+  if (!name) return;
+  const rel = name.endsWith(".yaml") || name.endsWith(".yml") ? name : name + ".yaml";
+  helmState.templates[rel] = helmState.templates[rel] || "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\n";
+  helmState.deleted.delete(rel);
+  document.getElementById("tpl-new-name").value = "";
+  helmState.selTpl = rel;
+  setChartEditors();
+  selectTpl(rel);
+  renderChart();
+};
+document.getElementById("tpl-del").onclick = () => {
+  if (!helmState.selTpl) return;
+  helmState.deleted.add(helmState.selTpl);
+  delete helmState.templates[helmState.selTpl];
+  helmState.selTpl = Object.keys(helmState.templates).sort().find(n => !helmState.deleted.has(n)) || "";
+  document.getElementById("tpl-text").value = helmState.selTpl ? (helmState.templates[helmState.selTpl] || "") : "";
+  renderTplLists();
+  renderChart();
+};
+document.getElementById("tplf-add").onclick = () => {
+  let name = document.getElementById("tplf-new-name").value.trim();
+  if (!name) return;
+  if (!name.endsWith(".tpl")) name += ".tpl";
+  helmState.tpl_files[name] = helmState.tpl_files[name] || "{{- define \"helper\" -}}{{- end -}}\n";
+  helmState.deletedTpl.delete(name);
+  document.getElementById("tplf-new-name").value = "";
+  helmState.selTplF = name;
+  setChartEditors();
+  selectTplF(name);
+  renderChart();
+};
+document.getElementById("tplf-del").onclick = () => {
+  if (!helmState.selTplF) return;
+  helmState.deletedTpl.add(helmState.selTplF);
+  delete helmState.tpl_files[helmState.selTplF];
+  helmState.selTplF = Object.keys(helmState.tpl_files).sort().find(n => !helmState.deletedTpl.has(n)) || "";
+  document.getElementById("tplf-text").value = helmState.selTplF ? (helmState.tpl_files[helmState.selTplF] || "") : "";
+  renderTplLists();
+  renderChart();
+};
+
+function renderChart() {
+  clearTimeout(helmRenderTimer);
+  helmRenderTimer = setTimeout(async () => {
+    try {
+      const res = await post("/api/chart/render", {
+        chart: helmState.chart, values: helmState.values, release: helmState.release,
+        templates: helmState.templates, tpl_files: helmState.tpl_files,
+      });
+      document.getElementById("chart-output").textContent = res.output || "# (nothing rendered)";
+      const items = res.items || [];
+      document.getElementById("chart-items").textContent = items.length + " manifest(s): " +
+        items.map(i => (i.kind || "?") + "/" + (i.name || "?")).join(", ");
+      const msgs = [];
+      for (const e of res.errors || []) msgs.push('<div class="err">error: ' + esc(e) + "</div>");
+      for (const w of res.warnings || []) msgs.push('<div class="warn">warning: ' + esc(w) + "</div>");
+      document.getElementById("chart-messages").innerHTML = msgs.join("");
+    } catch (err) {
+      document.getElementById("chart-messages").innerHTML = '<div class="err">render error: ' + esc(err.message) + "</div>";
+    }
+  }, 160);
+}
+document.getElementById("chart-save").onclick = async () => {
+  const path = document.getElementById("chart-path").value.trim() || helmState.path;
+  if (!path) { document.getElementById("chart-status").textContent = "enter a chart folder"; return; }
+  helmState.path = path;
+  const templates = {};
+  for (const [k, v] of Object.entries(helmState.templates)) if (!helmState.deleted.has(k)) templates[k] = v;
+  const tpl_files = {};
+  for (const [k, v] of Object.entries(helmState.tpl_files)) if (!helmState.deletedTpl.has(k)) tpl_files[k] = v;
+  document.getElementById("chart-status").textContent = "saving…";
+  try {
+    await put("/api/chart" + qs(), {
+      path, group: group(), chart: helmState.chart, values: helmState.values,
+      templates, tpl_files,
+      delete_templates: Array.from(helmState.deleted),
+      delete_tpl_files: Array.from(helmState.deletedTpl),
+    });
+    helmState.deleted = new Set();
+    helmState.deletedTpl = new Set();
+    document.getElementById("chart-status").textContent = "saved " + path;
+    await loadCharts();
+  } catch (err) { document.getElementById("chart-status").textContent = "error: " + err.message; }
+};
+
+// ---------- boot ----------
 (async () => {
   try {
     me = await fetch("/api/me").then(r => r.json()).catch(() => ({}));
+    if (me.user) document.getElementById("who").textContent = me.user.username + " · " + me.user.role;
     const sel = document.getElementById("scope");
     for (const g of me.groups || []) {
       const opt = document.createElement("option");
