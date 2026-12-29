@@ -1008,6 +1008,16 @@ padding:5px 9px;cursor:pointer} a{color:#7fd6ff}
 <div id="quotas-out"></div>
 
 <h2>approvals</h2><div id="approvals-out"></div>
+<h2>create group</h2>
+<div class="row">
+<input id="cg-name" placeholder="group name" size="16">
+<input id="cg-desc" placeholder="description" size="22">
+<input id="cg-sections" placeholder="sections comma-separated (empty = all)" size="28">
+<input id="cg-tools" placeholder="tools comma-separated (empty = all)" size="24">
+<input id="cg-workspace" placeholder="workspace folder (optional)" size="26">
+<button onclick="createGroup()">create group</button>
+<span id="cgmsg"></span>
+</div>
 <h2>groups</h2><div id="groups-out"></div>
 <h2>applied versions</h2><div id="versions-out"></div>
 
@@ -1063,6 +1073,9 @@ msg.textContent='created '+val('nu');document.getElementById('np').value='';load
 async function disableUser(u,off){try{await post('/api/users/'+encodeURIComponent(u)+'/'+(off?'disable':'enable'));load();}catch(e){alert(e.message);}}
 async function deleteUser(u){if(!confirm('Delete user '+u+'?'))return;try{await api('/api/users/'+encodeURIComponent(u),{method:'DELETE'});load();}catch(e){alert(e.message);}}
 async function deleteGroup(g){if(!confirm('Delete group '+g+'?'))return;try{await api('/api/groups/'+encodeURIComponent(g),{method:'DELETE'});load();}catch(e){alert(e.message);}}
+async function createGroup(){const msg=document.getElementById('cgmsg');
+try{const d=await post('/api/groups',{name:val('cg-name'),description:val('cg-desc'),sections:list('cg-sections'),tools:list('cg-tools'),workspace:val('cg-workspace')});
+msg.textContent='created '+d.group.name;document.getElementById('cg-name').value='';load();}catch(e){msg.textContent=e.message;}}
 async function runBulk(){const msg=document.getElementById('bulkmsg');
 try{const d=await post('/api/users/bulk',{action:val('bulk-action'),usernames:list('bulk-users'),groups:list('bulk-groups'),from_group:val('bulk-from'),to_group:val('bulk-to'),workspace:val('bulk-workspace')});
 msg.textContent='done '+d.done+' failed '+d.failed;load();}catch(e){msg.textContent=e.message;}}
