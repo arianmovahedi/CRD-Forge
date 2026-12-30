@@ -22,6 +22,8 @@ class WebEndpointTests(BaseCase):
         self.assertIn("pages", data)
         self.assertIn("defaultConfig", data)
         self.assertIn("configDocs", data)
+        self.assertIn("line_numbers", data["configDocs"])
+        self.assertTrue(data["defaultConfig"]["line_numbers"])
         self.assertIn("configPath", data)
 
     def test_config_endpoint(self):
@@ -98,7 +100,9 @@ class WebEndpointTests(BaseCase):
         with open(web.editor_page().path, encoding="utf-8") as fh:
             html = fh.read()
         for needle in ("ed-ghost", "ed-ac", "help-toggle", "hamburger",
-                       "/api/helm/autocomplete", "annotations", "shadow"):
+                       "/api/helm/autocomplete", "annotations", "shadow",
+                       "lines-toggle", "ed-endprompt", "line_numbers",
+                       "moveEndLine", "no-lines"):
             self.assertIn(needle, html.lower() if needle == "shadow" else html)
 
     def test_chart_api_keeps_any_template_extension(self):

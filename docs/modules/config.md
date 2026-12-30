@@ -19,7 +19,7 @@ overrides the path; this is useful for tests.
 - `DOCS` — per-key type, numeric range, and description used to write comments.
 - `_current` — active values after `load()`.
 
-Keys: `indent`, `save_dir`, `helm_dir`, `comments`, `wrap`, `refresh_dir`,
+Keys: `indent`, `save_dir`, `helm_dir`, `comments`, `line_numbers`, `wrap`, `refresh_dir`,
 `web_port`, `kube_context`, `helm_namespace`, `log_tail`, `server_dry_run`,
 `backup_dir`, `diagram_dir`, `history_size`, `image_mirrors`, `image_pull_images`, `image_namespace`, `image_source_registry`, `image_registry_credentials`, `image_pull_nodes`. List keys (`image_mirrors`, `image_pull_images`) are TOML string arrays. See [`../configuration.md`](../configuration.md).
 
@@ -48,8 +48,8 @@ each key and a range note for bounded integers.
 - `cli.py` calls `load_safe()` and uses `config_path`, `load`, `dump`, `edit`,
   and `DEFAULTS`.
 - `app.py` loads config in `App.__init__`, reads `indent`, `save_dir`,
-  `helm_dir`, and `comments` from it, and calls `get("indent")` in modal Tab
-  handling.
+  `helm_dir`, `comments`, and `line_numbers` from it, and calls `get("indent")`
+  in modal Tab handling. `CRDFORGE_LINE_NUMBERS` sets `line_numbers`.
 - `cli.py` `doc --web` reads `web_port` and uses it unless `--port` is given.
 - `web.py` `/api/pages` sends `DEFAULTS`, `DOCS`, and `config_path()` to the
   config widget on the docs website.

@@ -238,9 +238,8 @@ def _wrap_line(line, width):
     return out or [""]
 
 
-def _multiline_input_lines(text, cursor, width):
+def _multiline_view(text, cursor):
     lines = text.split("\n") if text else [""]
-    # cursor char index to (line, col)
     before = text[:cursor]
     cur_line = before.count("\n")
     line_start = before.rfind("\n") + 1
@@ -249,6 +248,12 @@ def _multiline_input_lines(text, cursor, width):
     show = 10
     start = 0 if total <= show else min(max(0, cur_line - (show - 1)), total - show)
     end = min(start + show, total)
+    return lines, cur_line, col, start, end
+
+
+def _multiline_input_lines(text, cursor, width, line_numbers=False):
+    lines, cur_line, col, start, end = _multiline_view(text, cursor)
+    gw = len(str(len(lines)))
     out = []
     for i in range(start, end):
         ln = lines[i]
@@ -256,9 +261,12 @@ def _multiline_input_lines(text, cursor, width):
             c = min(col, len(ln))
             at = ln[c] if c < len(ln) else " "
             after = ln[c + 1:] if c < len(ln) else ""
-            out.append([(ln[:c], 0), (at, A(rev=True)), (after, 0)])
+            spans = [(ln[:c], 0), (at, A(rev=True)), (after, 0)]
         else:
-            out.append([(ln, 0)])
+            spans = [(ln, 0)]
+        if line_numbers:
+            spans = [(f"{i + 1:>{gw}} │ ", A("dark_gray"))] + spans
+        out.append(spans)
     return out
 
 
@@ -3210,6 +3218,7 @@ def draw_modal(stdscr, app):
         return
     ah, aw = stdscr.getmaxyx()
     if isinstance(m, TextModal):
+        line_numbers_on = bool(getattr(app, "line_numbers", True))
         desc_h = len(m.desc)
         vlines = max(1, m.input.count("\n") + 1) if m.multiline else 1
         show = min(vlines, 10)
@@ -3237,7 +3246,8 @@ def draw_modal(stdscr, app):
         draw_text(stdscr, info_y, ix, m.info, A("dark_gray"), max_x=max_x)
         input_y = info_y + 1
         if m.multiline:
-            ilines = _multiline_input_lines(m.input, m.cursor, w - 2)
+            ilines = _multiline_input_lines(m.input, m.cursor, w - 2,
+                                            line_numbers=line_numbers_on)
             for i, spans in enumerate(ilines[:show]):
                 draw_spans(stdscr, input_y + i, ix, spans, max_x=max_x)
         else:
@@ -3303,20 +3313,27 @@ def draw_modal(stdscr, app):
             footer_y = base + 1
         if footer_y < y + h - 1:
             ac_now = getattr(m, "autocomplete", None) or []
-            if getattr(m, "indent_tab", False) and m.multiline:
+            end_prompt = getattr(m, "end_prompt", None)
+            if end_prompt:
+                total = max(1, int(end_prompt.get("total", 1) or 1))
+                target = int(end_prompt.get("buf") or 0) or (end_prompt.get("line", 0) + 1)
+                target = max(1, min(total, target))
+                footer = (f"end line [{target}/{total}] · ↑↓ move · "
+                          "type line · Enter: place · Esc: keep")
+            elif getattr(m, "indent_tab", False) and m.multiline:
                 from . import config as config_mod
                 if ac_now:
-                    footer = (f"{m.ac_sel + 1}/{len(ac_now)} · ↑↓/PgUp/PgDn: pick · "
-                              "Tab: insert suggestion · Ctrl+Space: suggestions · Ctrl+S: save · Esc: cancel")
+                    footer = (f"{m.ac_sel + 1}/{len(ac_now)} ↑↓ · Tab accept · "
+                              "Ctrl+Space: suggestions · Ctrl+S")
                 else:
-                    footer = (f"Enter: new line (auto-indent) · Tab: indent {config_mod.get('indent')} "
-                              "spaces · Ctrl+Space: suggestions · Ctrl+S: save · Esc: cancel")
+                    footer = (f"Enter: new line · Tab: indent {config_mod.get('indent')} · "
+                              "F2: lines · Ctrl+Space · Ctrl+S")
             elif m.multiline:
                 if ac_now:
-                    footer = (f"{m.ac_sel + 1}/{len(ac_now)} · ↑↓/PgUp/PgDn: pick · "
-                              "Tab: insert suggestion · Enter: new line · Esc: cancel")
+                    footer = (f"{m.ac_sel + 1}/{len(ac_now)} ↑↓ · Tab accept · "
+                              "Enter: new line · Esc: cancel")
                 else:
-                    footer = "Enter: new line · ↑↓: move · Tab: save · Esc: cancel"
+                    footer = "Enter: new line · ↑↓: move · Tab: save · F2: lines · Esc"
             else:
                 footer = "Enter: save (empty clears) · Esc: cancel · starts with |: multi-line"
             draw_text(stdscr, min(y + h - 2, footer_y), ix, footer, A("dark_gray"), max_x=max_x)
@@ -3351,6 +3368,7 @@ def draw_modal(stdscr, app):
                   A("dark_gray"), max_x=max_x)
 
     elif isinstance(m, ListModal):
+        line_numbers_on = bool(getattr(app, "line_numbers", True))
         desc_h = len(m.desc)
         in_stage = m.stage[0] != "idle"
         list_h = max(len(m.items), 4)
@@ -3392,7 +3410,8 @@ def draw_modal(stdscr, app):
             input_y = hint_y + 1
             if input_y < y + h - 1:
                 if m.multiline:
-                    ilines = _multiline_input_lines(m.input, m.cursor, w - 2)
+                    ilines = _multiline_input_lines(m.input, m.cursor, w - 2,
+                                                    line_numbers=line_numbers_on)
                     for i, spans in enumerate(ilines[:show]):
                         if input_y + i < y + h - 1:
                             draw_spans(stdscr, input_y + i, ix, spans, max_x=max_x)

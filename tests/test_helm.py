@@ -122,6 +122,87 @@ class MergeTests(unittest.TestCase):
         self.assertIn("{{ .Values.a }}", out)
         self.assertIn("b: 2", out)
 
+    def test_merge_keeps_user_block_after_added_label(self):
+        old = ("apiVersion: v1\nkind: Vault\nmetadata:\n"
+               "  labels:\n    app.kubernetes.io/name: app\n")
+        new = ("apiVersion: v1\nkind: Vault\nmetadata:\n"
+               "  labels:\n    app.kubernetes.io/name: app\n"
+               "    app.kubernetes.io/component: database\n")
+        raw = ("apiVersion: vault.banzaicloud.com/v1alpha1\nkind: Vault\n"
+               "metadata:\n  labels:\n    app.kubernetes.io/name: app\n"
+               "  labels:\n"
+               "    {{- toYaml .Values.vault.labels | nindent 4 -}}\n"
+               "{{ end }}\n")
+        out = helm.merge_raw_template(old, raw, new)
+        self.assertIn(
+            "  labels:\n"
+            "    app.kubernetes.io/name: app\n"
+            "    app.kubernetes.io/component: database\n"
+            "  labels:\n", out)
+        self.assertTrue(out.rstrip().endswith("{{ end }}"))
+
+    def test_merge_adds_annotation_into_existing_template_block(self):
+        old = ("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n"
+               "  annotations:\n    x: y\n")
+        new = ("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n"
+               "  annotations:\n    x: y\n"
+               "    example.com/owner: team-a\n")
+        raw = ("apiVersion: v1\nkind: ConfigMap\nmetadata:\n"
+               "  name: {{ .Release.Name }}\n"
+               "{{- if .Values.annotations }}\n  annotations:\n"
+               "    {{- toYaml .Values.annotations | nindent 4 }}\n"
+               "{{- end }}\ndata:\n  k: v\n")
+        out = helm.merge_raw_template(old, raw, new)
+        self.assertIn(
+            "  annotations:\n"
+            "    example.com/owner: team-a\n"
+            "    {{- toYaml .Values.annotations | nindent 4 }}\n", out)
+        self.assertTrue(out.startswith(raw.split("  annotations:")[0]))
+        self.assertIn("{{- end }}\ndata:\n  k: v", out)
+
+    def test_merge_adds_new_nested_map_under_existing_parent(self):
+        old = ("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n")
+        new = ("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n"
+               "  annotations:\n    example.com/owner: team-a\n")
+        raw = ("apiVersion: v1\nkind: ConfigMap\nmetadata:\n"
+               "  name: {{ .Release.Name }}\n")
+        out = helm.merge_raw_template(old, raw, new)
+        self.assertIn(
+            "  name: {{ .Release.Name }}\n"
+            "  annotations:\n"
+            "    example.com/owner: team-a\n", out)
+
+    def test_merge_updates_any_field_and_adds_list_item(self):
+        old = ("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: a\n"
+               "spec:\n  replicas: 1\n  template:\n    spec:\n"
+               "      containers:\n        - name: app\n")
+        new = ("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: a\n"
+               "spec:\n  replicas: 3\n  template:\n    spec:\n"
+               "      containers:\n        - name: app\n"
+               "        - name: sidecar\n")
+        raw = ("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n"
+               "  name: {{ include \"chart.fullname\" . }}\n"
+               "spec:\n  replicas: 1\n"
+               "{{- with .Values.containers }}\n"
+               "  template:\n    spec:\n      containers:\n"
+               "        - name: {{ .name }}\n"
+               "{{- end }}\n")
+        out = helm.merge_raw_template(old, raw, new)
+        self.assertIn("spec:\n  replicas: 3\n", out)
+        self.assertIn("        - name: sidecar\n", out)
+        self.assertIn("{{- end }}", out)
+
+    def test_merge_updates_existing_raw_key_without_duplicating(self):
+        old = "metadata:\n  labels:\n    a: one\n"
+        new = "metadata:\n  labels:\n    a: two\n    b: three\n"
+        raw = ("metadata:\n  labels:\n    a: one\n"
+               "    {{- toYaml .Values.extra | nindent 4 }}\n")
+        out = helm.merge_raw_template(old, raw, new)
+        self.assertIn("    a: two\n", out)
+        self.assertIn("    b: three\n", out)
+        self.assertEqual(out.count("    a:"), 1)
+        self.assertIn("{{- toYaml .Values.extra | nindent 4 }}", out)
+
 
 class CandidateTests(unittest.TestCase):
     def test_candidates_include_values_paths_and_funcs(self):

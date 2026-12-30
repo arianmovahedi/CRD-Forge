@@ -230,6 +230,24 @@ class RenderTests(BaseCase):
         self.assertIn("metadata.name", out)
         a.on_key("<ESC>")
 
+    def test_modal_line_numbers_and_end_prompt_footer(self):
+        a = self.new_app()
+        a.open_helm()
+        a.select_crd("ingress")
+        a.helm_mode = True
+        a.open_helm_raw()
+        a.modal.input = "one: 1\ntwo: 2\n"
+        a.modal.cursor = 0
+        out = self.draw(a)
+        self.assertIn("1 │", out)
+        a.line_numbers = False
+        out = self.draw(a)
+        self.assertNotIn("1 │", out)
+        a.modal.end_prompt = {"line": 1, "buf": "", "token": "{{ end }}",
+                              "indent": "", "total": 3}
+        out = self.draw(a)
+        self.assertIn("end line [2/3]", out)
+
     def test_enum_and_list_modals_render(self):
         a = self.new_app()
         a.select_crd("cluster")

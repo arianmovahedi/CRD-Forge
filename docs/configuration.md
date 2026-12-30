@@ -29,6 +29,7 @@ and defaults, opens it, then loads it again and reports TOML errors.
 | `save_dir` | string | `"."` | Directory used for generated manifest paths. `"."` means write the file name in the current directory. |
 | `helm_dir` | string | `"helm-chart"` | Folder and name used for the Helm chart. |
 | `comments` | boolean | `true` | Include CRD documentation comments in generated YAML. |
+| `line_numbers` | boolean | `true` | Show line numbers in the TUI editors and the web editor. Toggle them in a TUI modal with `F2` or in the web toolbar with **Lines**. |
 | `wrap` | integer, 20–500 | `78` | Width for wrapping description and comment text. |
 | `refresh_dir` | string | `"src/bundled"` | Default output folder for `crdforge refresh` when `--out` is not given. |
 | `web_port` | integer, 1024–65535 | `8999` | Port for the local docs website (`crdforge doc --web`). |
@@ -104,6 +105,9 @@ helm_dir = "helm-chart"
 
 # include CRD documentation comments in generated manifests
 comments = true
+
+# show line numbers in the TUI and web editors
+line_numbers = true
 
 # wrap width for comment and description text
 # range: 20..500
@@ -260,6 +264,10 @@ git_auto_commit = false
   `save_dir` does not change it.
 - `comments` sets the starting comment state in the TUI. You can still toggle
   it with `c` in the browser. The Generate screen keeps its preview as is.
+- `line_numbers` sets the starting line-number state for the TUI multi-line
+  editors (Helm values, raw templates, `.tpl` files, and CRD fields) and the
+  web code editor. In a TUI modal press `F2` to toggle the gutter; in the web
+  editor use the **Lines** button. `CRDFORGE_LINE_NUMBERS` sets the same key.
 - `helm_dir` is read when the app starts. It can be a bare name or a path.
 - The parser uses `tomllib` on Python 3.11 and newer. On older Python it uses a
   small built-in parser for flat scalar TOML values.

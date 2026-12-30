@@ -129,8 +129,16 @@ with status 200 so the page can show renderer errors inline.
     context stored in `localStorage`. The top bar has visible tabs for
     Manifests, CRD Browser, and Helm Builder (the Helm chart creator), plus
     the same entries in the hamburger menu.
-  - `CodeEditor` adds line numbers, VS Code-style autocomplete panels below
+  - `CodeEditor` adds line numbers (toggle with the **Lines** toolbar button
+    or config key `line_numbers`), VS Code-style autocomplete panels below
     the cursor, inline ghost text, and multi-line "shadow" outlines.
+  - Completing a Helm block opener in the web editor opens an end-line prompt
+    under the text. Type a line number or use `↑`/`↓` to move `{{ end }}`; it
+    pushes the rest of the text down. `Enter` places it and `Esc` keeps the
+    current line.
+  - The manifest and Helm editors load `line_numbers` from `/api/config` on
+    startup. The **Lines** button toggles the gutter by adding/removing the
+    `no-lines` body class.
   - CRD shadows follow the schema for the current YAML path. They show missing
     fields with type/default samples, move down when a field is added, turn
     into `- ` list-item hints for arrays, and show item fields after `- `.
@@ -139,8 +147,8 @@ with status 200 so the page can show renderer errors inline.
   - Helm template editing calls `/api/helm/autocomplete` for `.Values` paths,
     `.Release`/`.Chart`, variables, context keys, and functions. Completing
     an `if`/`with`/`range`/`define`/`block` opener adds a closing `{{ end }}`
-    and puts the cursor on a new indented line; removing the opener removes
-    the auto-added end.
+    on the next line and opens the end-line prompt; removing the opener
+    removes the auto-added end line.
   - The right **help** panel shows the current shadow field, path, type,
     required flag, description, allowed values, default, pattern, and child
     fields, like the TUI help box. Toggle it with the Help button; toggle the

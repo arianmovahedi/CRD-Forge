@@ -1105,6 +1105,113 @@ class AppAutocompleteTests(BaseCase):
         a._auto_close_blocks(m, "{{ if .Values.x }}{{ end }}", False)
         self.assertEqual(m.input, "")
 
+    def test_auto_close_prompts_end_line_and_moves_it(self):
+        a = self._helm_app()
+        a.open_helm_raw()
+        m = a.modal
+        m.input = "top: 1\n  \nmid: 2\nend: 3\n"
+        m.cursor = len("top: 1\n  ")
+        for ch in "{{ if .Values.x }}":
+            a.on_key(ch)
+        m = a.modal
+        self.assertTrue(getattr(m, "end_prompt", None))
+        lines = m.input.split("\n")
+        self.assertEqual(lines[1], "  {{ if .Values.x }}")
+        self.assertEqual(lines[2], "  {{ end }}")
+        # Line 4 puts the end after mid: 2 and pushes the rest down.
+        for ch in "4":
+            a.on_key(ch)
+        lines = a.modal.input.split("\n")
+        self.assertEqual(lines[2], "mid: 2")
+        self.assertEqual(lines[3], "  {{ end }}")
+        self.assertEqual(lines[4], "end: 3")
+        # Arrow keys move the end line one step at a time.
+        a.on_key(UP)
+        lines = a.modal.input.split("\n")
+        self.assertEqual(lines[2], "  {{ end }}")
+        self.assertEqual(lines[3], "mid: 2")
+        a.on_key(ENTER)
+        self.assertIsNone(a.modal.end_prompt)
+        self.assertEqual(a._block_balance(a.modal.input), 0)
+
+    def test_auto_close_single_line_appends_end(self):
+        a = self._helm_app()
+        a.expanded.add("metadata")
+        a.rebuild_rows()
+        a.tree_sel = self.row_index(a, ["metadata", "name"])
+        a.on_key(ENTER)
+        m = a.modal
+        m.input = "web"
+        m.cursor = len(m.input)
+        a.on_key("{")
+        a.on_key("{")
+        for ch in " if .Values.x }":
+            a.on_key(ch)
+        a.on_key("}")
+        m = a.modal
+        self.assertIn("{{ end }}", m.input)
+        self.assertIsNone(getattr(m, "end_prompt", None))
+
+    def test_line_numbers_toggle(self):
+        from crdforge_py import config
+        from crdforge_py import render as rendermod
+        from tests.test_render_term import StubScreen
+        self.assertTrue(config.DEFAULTS["line_numbers"])
+        rendermod.init_colors()
+        a = self._helm_app()
+        a.open_helm_raw()
+        a.modal.input = "a: 1\nb: 2\n"
+        a.modal.cursor = 0
+        screen = StubScreen(40, 120)
+        rendermod.draw(screen, a)
+        self.assertIn("1 │", screen.text())
+        a.on_key("<F2>")
+        self.assertFalse(a.line_numbers)
+        screen = StubScreen(40, 120)
+        rendermod.draw(screen, a)
+        self.assertNotIn("1 │", screen.text())
+        a.on_key("<F2>")
+        self.assertTrue(a.line_numbers)
+
+    def test_raw_template_label_add_stays_inside_block(self):
+        a = self._helm_app()
+        a.values["metadata"]["labels"] = {"app.kubernetes.io/name": "app"}
+        a.rebuild_rows()
+        a.open_helm_raw()
+        raw = (
+            "apiVersion: vault.banzaicloud.com/v1alpha1\n"
+            "kind: Vault\n"
+            "metadata:\n"
+            "  name: \"{{ .Release.Name }}-vault\"\n"
+            "  namespace: \"{{ .Release.Namespace }}\"\n"
+            "  labels:\n"
+            "    app.kubernetes.io/name: app\n"
+            "  labels:\n"
+            "    {{- toYaml .Values.vault.labels | nindent 4 -}}\n"
+            "{{ end }}\n"
+        )
+        a.modal.input = raw
+        a.modal.cursor = len(raw)
+        a.on_key(CTRL_S)
+        a.expanded.add("metadata")
+        a.rebuild_rows()
+        a.tree_sel = self.row_index(a, ["metadata", "labels"])
+        a.on_key(ENTER)
+        a.on_key("a")
+        for ch in "app.kubernetes.io/component":
+            a.on_key(ch)
+        a.on_key(ENTER)
+        for ch in "database":
+            a.on_key(ch)
+        a.on_key(ENTER)
+        a.on_key(ESC)
+        merged = a.helm_raw[id(a.values)]
+        self.assertIn(
+            "    app.kubernetes.io/name: app\n"
+            "    app.kubernetes.io/component: database\n"
+            "  labels:\n", merged)
+        self.assertTrue(merged.rstrip().endswith("{{ end }}"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3018,7 +3018,18 @@ RAW_PAGES += [
         adds a matching `{{ end }}` for you. It does not add an extra leading
         space or a second end.
 
+        In a multi-line editor the end starts on the next line and the footer
+        asks for its line. Type a line number or use `↑`/`↓` to move the end.
+        The end line pushes the rest of the text down. Press `Enter` to place
+        it and `Esc` to keep the current line. This keeps an `if` inside a
+        large YAML near its block instead of at the end of the file.
+
         If you delete the opener, the auto-added end is removed too.
+
+        ## Line numbers
+
+        Press `F2` in a multi-line editor to toggle line numbers. The starting
+        state comes from `line_numbers` in `config.toml` (default `true`).
 
         ## Openers
 
@@ -3047,9 +3058,15 @@ RAW_PAGES += [
             ]),
             ("Enter", [
                 " edit raw template: Cluster                     ",
-                "{{- if .Values.enabled }}                       ",
-                "replicas: {{ .Values.replicas }}                ",
-                "{{ end }}                                       ",
+                "1 │ {{- if .Values.enabled }}                   ",
+                "2 │ {{- end }}                                  ",
+                "end line [2/2] · ↑↓ move · type line · Enter   ",
+            ]),
+            ("Enter", [
+                " edit raw template: Cluster                     ",
+                "1 │ {{- if .Values.enabled }}                   ",
+                "2 │ replicas: {{ .Values.replicas }}            ",
+                "3 │ {{- end }}                                  ",
             ]),
         ]),
         helm_widget(
@@ -3150,6 +3167,7 @@ RAW_PAGES += [
         | `save_dir` | `"."` | Folder for generated manifests |
         | `helm_dir` | `"helm-chart"` | Folder or name for the Helm chart |
         | `comments` | `true` | Include documentation comments |
+        | `line_numbers` | `true` | Show line numbers in the TUI and web editors (toggle with `F2` or the web **Lines** button) |
         | `wrap` | `78` | Wrap width for comment text |
         | `refresh_dir` | `"src/bundled"` | Output folder for `crdforge refresh` |
         | `web_port` | `8999` | Port for `crdforge doc --web` |
@@ -3221,6 +3239,7 @@ RAW_PAGES += [
                 "save_dir = \".\"",
                 "helm_dir = \"helm-chart\"",
                 "comments = true",
+                "line_numbers = true",
                 "web_port = 8999",
                 "kube_context = \"\"",
                 "helm_namespace = \"default\"",

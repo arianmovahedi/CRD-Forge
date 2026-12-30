@@ -119,4 +119,9 @@ Draws `TextModal`, `EnumModal`, or `ListModal`:
 
 Footer hints change for Helm modals (`Ctrl+S: save`, `Tab: indent N spaces`,
 `Enter: new line (auto-indent)`), CEL modals (snippet hint), and normal modals.
-The indent number comes from config.
+Multi-line modal inputs show a line-number gutter when `app.line_numbers` is
+true (from config key `line_numbers`, toggled with `F2`). `_multiline_view`
+returns the visible line window and `_multiline_input_lines` adds the
+`N │ ` gutter. When `TextModal.end_prompt` is active, the footer shows the
+current end line and the `↑↓ move · type line · Enter: place · Esc: keep`
+hints. The indent number comes from config.

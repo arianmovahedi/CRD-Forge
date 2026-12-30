@@ -458,8 +458,10 @@ are skipped. Template files keep their original names when the chart is written
 again, and `g` defaults to the same chart directory.
 
 When you edit a raw template with `t` and then change more fields in the CRD
-browser, the new fields are merged into the raw template. The render pane and
-the written chart show them, and your `{{ }}` template edits stay in place.
+browser, the new fields and values are merged into the raw template at their
+matching block (labels, annotations, `data`, spec maps, and list items). The
+render pane and the written chart show them, and your `{{ }}` template edits
+stay in place. A templated value is never overwritten.
 
 ### Build a Helm chart
 

@@ -323,7 +323,13 @@ lines or `key=@/path/to/file` lines. The helper base64-encodes the values into
 - **Helm annotation suggestions** — in `values.yaml` and raw templates, an
   `annotations:` or `labels:` block suggests keys and values. Press
   `Ctrl+Space` in a Helm editor to trigger suggestions manually. Custom keys
-  and values still work.
+  and values still work. In the CRD browser, select `metadata.labels`, press
+  `Enter`, then `a` to add another label with the key and value inputs.
+- **Line numbers and block end placement** — press `F2` in a TUI editor modal
+  to toggle line numbers (also `line_numbers` in `config.toml` and the **Lines**
+  button in the web editor). When a Helm block opener completes, a prompt lets
+  you choose the `{{ end }}` line by number or with `↑`/`↓`; the text below
+  moves down.
 - **Helm values diff and rollback** — press `V` in the Helm screen to see the
   local `values.yaml` diff against live release values and the revision
   history. Pick a revision and press `B` twice to roll back. Press `L` to
@@ -453,9 +459,21 @@ including trim markers such as `{{- with ... -}}`. In the CRD field inputs,
 autocomplete starts from the `with`/`range`/`$var` block that encloses the field
 in the raw template, then adds `.Values` and the other root suggestions.
 
-Auto-close adds `{{ end }}` when you complete a block opener. It does not add a
-leading space or a second end. Deleting an opener removes the matching
-auto-added end.
+Auto-close adds `{{ end }}` when you complete a block opener. In a multi-line
+editor the end is placed on the next line and an end-line prompt opens. Type a
+line number or use `↑`/`↓` to move the end; it pushes the rest of the text down
+as it moves. Press `Enter` to place it there, or `Esc` to keep the current
+line. Deleting an opener removes the matching auto-added end. `F2` toggles line
+numbers in the TUI editors; set the starting value with `line_numbers` in
+`config.toml`.
+
+When CRD values change after you edit a raw template with `t`, new fields and
+values for any path are detected in the template and merged into the same
+block. This covers labels, annotations, `data`, spec maps, and list items, not
+only labels. A key added from `metadata.labels` (select the row, `a`, enter
+the key and value), or any other field, stays inside its template block instead
+of moving after a block `{{ end }}`. A changed value updates the existing line;
+a raw value written with `{{ }}` is kept.
 
 The Helm preview pane renders the selected file or template with the current
 values. Pressing `g` asks for a chart directory. A relative name is joined

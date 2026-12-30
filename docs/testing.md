@@ -60,7 +60,8 @@ Notable regression tests in `tests/test_app.py`:
 - Helm autocomplete in `with`, `range`, `$var`, trim-marker blocks, and field
   inputs, including a variable defined in the raw template when the edited
   field has no line in that template.
-- Auto-close of template blocks and removal of orphaned auto-added ends.
+- Auto-close of template blocks, end-line prompt placement by line number and arrows, line-number toggle (`F2`), and removal of orphaned auto-added ends.
+- Adding a label from `metadata.labels` keeps it inside the raw template labels block and before a later `{{ end }}`. Merge tests also cover annotations, new nested maps, spec scalar updates, list items, and existing raw keys in `tests/test_helm.py`.
 - Editing an existing chart with `edit_chart` and writing it back with the
   original template names.
 - Root navigation through CRDs → ecosystem → kind, CLI Tools → each builder,

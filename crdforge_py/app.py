@@ -28,7 +28,7 @@ crdimport = importlib.import_module(".import", __package__)
 from .editors import (EditKind, EnumModal, ListModal, TextModal, commit_list,
                       modal_key, stage_label, validate_input)
 from .keys import (BACKSPACE, CTRL_C, CTRL_S, CTRL_SPACE, DELETE, DOWN, END,
-                   ENTER, ESC, F1, HOME, LEFT, PAGEDOWN, PAGEUP, RIGHT, TAB, UP)
+                   ENTER, ESC, F1, F2, HOME, LEFT, PAGEDOWN, PAGEUP, RIGHT, TAB, UP)
 from .schema import Directive, FieldKind
 
 MESSAGE_LIFETIME = 3.0
@@ -199,6 +199,7 @@ class App:
         self.search = None
         self.last_query = None
         self.comments = self.config["comments"]
+        self.line_numbers = bool(self.config.get("line_numbers", True))
         self.doc_mode = HELP
         self.render_focus = False
         self.render_scroll = 0
@@ -2078,32 +2079,138 @@ class App:
                 bal -= 1
         return bal
 
+    @staticmethod
+    def _line_col(text, pos):
+        before = text[:max(0, min(pos, len(text)))]
+        line = before.count("\n")
+        col = len(before) - (before.rfind("\n") + 1)
+        return line, col
+
+    @staticmethod
+    def _cursor_from_line_col(lines, line, col):
+        if not lines:
+            return 0
+        line = max(0, min(line, len(lines) - 1))
+        return sum(len(ln) + 1 for ln in lines[:line]) + min(col, len(lines[line]))
+
+    def _start_end_prompt(self, m, opener_idx, token, indent):
+        lines = m.input.split("\n")
+        cur_line, col = self._line_col(m.input, m.cursor)
+        idx = max(0, min(opener_idx + 1, len(lines)))
+        lines.insert(idx, indent + token)
+        if idx <= cur_line:
+            cur_line += 1
+        m.input = "\n".join(lines)
+        m.cursor = self._cursor_from_line_col(lines, cur_line, col)
+        m._auto_ends = getattr(m, "_auto_ends", 0) + 1
+        m.end_prompt = {"line": idx, "buf": "", "token": token,
+                        "indent": indent, "total": len(lines)}
+
+    def _move_end_line(self, m, new_line):
+        st = getattr(m, "end_prompt", None)
+        if not st:
+            return
+        lines = m.input.split("\n")
+        old = st.get("line", 0)
+        if old < 0 or old >= len(lines):
+            return
+        cur_line, col = self._line_col(m.input, m.cursor)
+        end_text = lines.pop(old)
+        if cur_line > old:
+            cur_line -= 1
+        elif cur_line == old:
+            cur_line = min(old, max(0, len(lines) - 1))
+            col = 0
+        new_line = max(0, min(int(new_line), len(lines)))
+        lines.insert(new_line, end_text)
+        if new_line <= cur_line:
+            cur_line += 1
+        m.input = "\n".join(lines)
+        m.cursor = self._cursor_from_line_col(lines, cur_line, col)
+        st["line"] = new_line
+        st["total"] = len(lines)
+
+    def _handle_end_prompt_key(self, m, key):
+        st = m.end_prompt
+        if key in (ENTER, ESC):
+            m.end_prompt = None
+            return
+        if key == UP:
+            st["buf"] = ""
+            self._move_end_line(m, st["line"] - 1)
+            return
+        if key == DOWN:
+            st["buf"] = ""
+            self._move_end_line(m, st["line"] + 1)
+            return
+        if key == BACKSPACE:
+            st["buf"] = (st.get("buf") or "")[:-1]
+            if st["buf"]:
+                self._move_end_line(m, int(st["buf"]) - 1)
+            return
+        if isinstance(key, str) and len(key) == 1 and key.isdigit():
+            st["buf"] = (st.get("buf") or "") + key
+            self._move_end_line(m, int(st["buf"]) - 1)
+            return
+
     def _auto_close_blocks(self, m, old_input=None, inserting=True):
         if m is None or not isinstance(m, TextModal):
+            return
+        if getattr(m, "end_prompt", None):
             return
         if old_input is None:
             old_input = m.input
         old_bal = self._block_balance(old_input)
         new_bal = self._block_balance(m.input)
-        # append an end when an insertion completes a new block opener
+        # add an end when an insertion completes a new block opener
         if inserting and new_bal > old_bal:
             add = new_bal - old_bal
-            for _ in range(add):
-                if m.multiline and not m.input.endswith("\n"):
-                    m.input += "\n"
-                m.input += "{{ end }}"
-            m._auto_ends = getattr(m, "_auto_ends", 0) + add
-            new_bal -= add
+            if m.multiline:
+                import re
+                token_re = re.compile(
+                    r"\{\{(-?)\s*(?!\{)((?:(?!\{\{).)*?)\s*(-?)\}\}", re.S)
+                best = None
+                for mm in token_re.finditer(m.input[:m.cursor]):
+                    e = mm.group(2).strip()
+                    tag = e.split(None, 1)[0] if e else ""
+                    if tag in ("if", "with", "range", "define", "block"):
+                        best = mm
+                if best is not None:
+                    opener_idx = m.input[:best.start()].count("\n")
+                    line_start = m.input.rfind("\n", 0, best.start()) + 1
+                    rest = m.input[line_start:]
+                    indent = rest[:len(rest) - len(rest.lstrip(" \t"))]
+                    token = "{{- end }}" if best.group(1) == "-" else "{{ end }}"
+                    self._start_end_prompt(m, opener_idx, token, indent)
+            else:
+                for _ in range(add):
+                    m.input += "{{ end }}"
+                m._auto_ends = getattr(m, "_auto_ends", 0) + add
+            new_bal = self._block_balance(m.input)
         # remove an orphaned auto-added end when the opener was cleared
         auto = getattr(m, "_auto_ends", 0)
         if new_bal < 0 and auto > 0:
+            import re
+            pat = re.compile(r"(?m)^[ \t]*\{\{-?\s*end\s*-?\}\}[ \t]*(?:\n|$)")
             for _ in range(min(-new_bal, auto)):
-                idx = m.input.rfind("{{ end }}")
-                if idx >= m.cursor:
-                    m.input = m.input[:idx] + m.input[idx + len("{{ end }}"):]
-                    m._auto_ends = max(0, getattr(m, "_auto_ends", 0) - 1)
+                matches = list(pat.finditer(m.input))
+                if matches:
+                    after = [mm for mm in matches if mm.start() >= m.cursor]
+                    chosen = after[-1] if after else matches[-1]
+                    start, stop = chosen.span()
+                    m.input = m.input[:start] + m.input[stop:]
+                    if m.cursor >= stop:
+                        m.cursor -= (stop - start)
+                    elif m.cursor > start:
+                        m.cursor = start
                 else:
-                    break
+                    idx = m.input.rfind("{{ end }}")
+                    if idx < 0:
+                        break
+                    m.input = m.input[:idx] + m.input[idx + len("{{ end }}"):]
+                    if m.cursor > idx:
+                        m.cursor = max(idx, m.cursor - len("{{ end }}"))
+                m._auto_ends = max(0, getattr(m, "_auto_ends", 0) - 1)
 
     def _handle_modal_key(self, key):
         m = self.modal
@@ -2118,6 +2225,16 @@ class App:
             elif key == ENTER:
                 self._commit_copy_format()
             return
+        if key == F2 and (isinstance(m, TextModal) or isinstance(m, ListModal)):
+            self.line_numbers = not getattr(self, "line_numbers", True)
+            self.say("line numbers ON" if self.line_numbers else "line numbers OFF")
+            return
+        if m is not None and isinstance(m, TextModal) and getattr(m, "end_prompt", None):
+            if key == CTRL_S and getattr(m, "helm_values", False):
+                m.end_prompt = None
+            else:
+                self._handle_end_prompt_key(m, key)
+                return
         old_input = m.input if (m is not None and isinstance(m, TextModal)) else None
         inserting = (isinstance(key, str) and len(key) == 1) or key == TAB
         if (m is not None and isinstance(m, TextModal) and key == CTRL_SPACE
@@ -5797,6 +5914,7 @@ class App:
                 self.say(f"profile load failed: {res['error']}")
                 return
             self.config = res.get("config") or config_mod.load_safe()
+            self.line_numbers = bool(self.config.get("line_numbers", True))
             new_ctx = res["values"].get("kube_context")
             if isinstance(new_ctx, str):
                 self.kube_context = new_ctx

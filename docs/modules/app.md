@@ -42,7 +42,8 @@ Loads config (`config_mod.load_safe()`). Sets defaults for:
   `staged`, keeps the raw template text and original file name per document,
   and opens the Helm screen.
 - `_sync_helm_raw(crd, values)` — merges later CRD value changes into a saved
-  raw template with `helm.merge_raw_template`, and updates its base snapshot.
+  raw template with `helm.merge_raw_template` for any field path (labels,
+  annotations, maps, list items), and updates its base snapshot.
 - `open_helm_doc(idx)` — moves a staged document back to the browser in Helm
   mode. `return_to_helm()` puts it back in `staged`.
 - `switch_doc()` — handles the document picker.
@@ -100,14 +101,23 @@ key.
 - Ctrl+S save for Helm modals.
 - Tab indent in multi-line Helm modals.
 - Live block auto-close checks.
+- `F2` toggles `app.line_numbers` (initial value from config key
+  `line_numbers`) for text and list editors.
+- End-line prompt keys while a block opener is being placed: digits choose the
+  line, Up/Down move the `{{ end }}` line, Enter/Esc places it, Backspace edits
+  the typed number. The prompt lives on `TextModal.end_prompt` as
+  `{line, buf, token, indent, total}`.
 
 It then calls `editors.modal_key` for normal modals.
 
 `_block_balance(text)` counts openers (`if`, `with`, `range`, `define`,
-`block`) and `end` tokens. `_auto_close_blocks` appends `{{ end }}` when an
-insertion opens a new block, with a newline in multi-line mode, and removes an
-auto-added end when the user deletes the opener. `_auto_ends` tracks how many
-ends were added automatically.
+`block`) and `end` tokens. `_auto_close_blocks` adds `{{ end }}` when an
+insertion opens a new block. In a multi-line modal, `_start_end_prompt` inserts
+the end line after the opener with the same indentation and opens the end-line
+prompt; `_move_end_line` repositions that line and pushes the rest of the text
+down. In a single-line modal the end is appended at the end of the input.
+Deleting the opener removes an auto-added end line. `_auto_ends` tracks how
+many ends were added automatically.
 
 `_commit_helm_modal` saves the active Helm field: chart text, release text,
 `.tpl` body, raw template override, or `values.yaml`. Raw templates are keyed

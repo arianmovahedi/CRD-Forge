@@ -48,11 +48,15 @@ silently dropped; if a file still fails, the app reports its name in the
 
 ## Raw template merge
 
-`merge_raw_template(old_base, raw, new_base)` applies line patches made by the
-user in `raw` relative to `old_base` onto `new_base`. Changed or added CRD
-values appear in the raw template, and the user's `{{ }}` edits are kept. The
-app runs this whenever a HELM document has a saved raw template and its values
-change.
+`merge_raw_template(old_base, raw, new_base)` applies changes made to the CRD
+values (`old_base` to `new_base`) to `raw`. It parses both bases as YAML and
+matches changes by key path, so any field works: labels, annotations, `data`,
+spec maps, and list items. A new key goes into the matching block in the raw
+template before trailing `{{ }}` lines such as `toYaml` and `{{ end }}`. A
+changed value updates the existing raw line, and a value written with `{{ }}`
+is kept as the user wrote it. The line-diff patch method is the fallback when
+the bases are not plain YAML. The app runs this whenever a HELM document has
+a saved raw template and its values change.
 
 ## `.tpl` and autocomplete
 

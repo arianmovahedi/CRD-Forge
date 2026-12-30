@@ -18,6 +18,7 @@ DEFAULTS = {
     "save_dir": ".",
     "helm_dir": "helm-chart",
     "comments": True,
+    "line_numbers": True,
     "wrap": 78,
     "refresh_dir": "src/bundled",
     "web_port": 8999,
@@ -139,6 +140,8 @@ DOCS = {
                  "directory/name of the generated Helm chart"),
     "comments": ("bool", None, None,
                  "include CRD documentation comments in generated manifests"),
+    "line_numbers": ("bool", None, None,
+                     "show line numbers in the TUI and web editors"),
     "wrap": ("int", 20, 500, "wrap width for comment and description text"),
     "refresh_dir": ("str", None, None,
                     "default output directory for 'crdforge refresh'"),
@@ -476,6 +479,7 @@ def _clean(raw: dict) -> dict:
 
 
 _ENV_MAP = {
+    "CRDFORGE_LINE_NUMBERS": "line_numbers",
     "CRDFORGE_DATABASE_URL": "database_url",
     "CRDFORGE_DB": "users_db",
     "CRDFORGE_GIT_USERNAME": "git_username",
@@ -540,6 +544,7 @@ _ENV_MAP = {
 }
 
 _BOOL_KEYS = {
+    "line_numbers",
     "separation_of_duties", "oidc_enabled", "oidc_auto_create",
     "oidc_verify_signature", "saml_enabled", "saml_auto_create",
     "saml_verify_signature", "sso_sync_groups", "sso_group_auto_create",

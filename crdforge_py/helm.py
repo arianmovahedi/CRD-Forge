@@ -269,17 +269,322 @@ def _line_key(line):
     return (len(line) - len(s), key)
 
 
+_TPL_TOKEN_RE = re.compile(r"\{\{.*?\}\}")
+
+
+def _template_only_line(line):
+    s = (line or "").strip()
+    if not s or s == "---" or s.startswith("#"):
+        return True
+    return _TPL_TOKEN_RE.sub("", line).strip() == ""
+
+
+def _scan_template_lines(text):
+    """Map YAML key paths to line records, ignoring Helm template lines."""
+    lines = str(text or "").split("\n")
+    records = {}
+    frames = []
+    list_counts = {}
+
+    def add_rec(path, rec):
+        records.setdefault(path, []).append(rec)
+        return rec
+
+    for idx, line in enumerate(lines):
+        clean = _TPL_TOKEN_RE.sub("", line)
+        stripped = clean.strip()
+        if not stripped or stripped == "---" or stripped.startswith("#"):
+            continue
+        orig = line.strip()
+        indent = len(clean) - len(clean.lstrip(" "))
+        content = stripped
+        while frames and indent <= frames[-1]["indent"]:
+            fr = frames.pop()
+            fr["rec"]["end"] = idx
+        parent = frames[-1]["path"] if frames else ()
+        if content == "-" or content.startswith("- "):
+            li = list_counts.get(parent, 0)
+            list_counts[parent] = li + 1
+            item_path = parent + (li,)
+            rec = {"line": idx, "indent": indent, "value": "",
+                   "end": idx + 1, "kind": "item", "path": item_path}
+            add_rec(item_path, rec)
+            frames.append({"indent": indent, "path": item_path, "rec": rec})
+            rest = content[1:].strip()
+            if rest and ":" in rest and not rest.startswith(("'", '"')):
+                kraw, vraw = rest.split(":", 1)
+                key = kraw.strip().strip("'\"")
+                if key and "{{" not in kraw and "}}" not in kraw:
+                    raw_rest = orig[1:].strip() if orig.startswith(("- ", "-")) else rest
+                    if ":" in raw_rest:
+                        vraw = raw_rest.split(":", 1)[1]
+                    kp = item_path + (key,)
+                    krec = {"line": idx, "indent": indent + 2,
+                            "value": vraw.strip(), "end": idx + 1,
+                            "kind": "key", "path": kp, "inline": True}
+                    add_rec(kp, krec)
+                    if vraw.strip() == "":
+                        frames.append({"indent": indent + 2, "path": kp,
+                                       "rec": krec})
+            continue
+        if ":" not in content:
+            continue
+        kraw, vraw = content.split(":", 1)
+        key = kraw.strip().strip("'\"")
+        if not key or "{{" in kraw or "}}" in kraw:
+            continue
+        kp = parent + (key,)
+        if ":" in orig:
+            vraw = orig.split(":", 1)[1]
+        val = vraw.strip()
+        rec = {"line": idx, "indent": indent, "value": val,
+               "end": idx + 1, "kind": "key", "path": kp}
+        add_rec(kp, rec)
+        if val == "":
+            frames.append({"indent": indent, "path": kp, "rec": rec})
+    for fr in frames:
+        fr["rec"]["end"] = len(lines)
+    return records, lines
+
+
+def _diff_yaml_values(old, new, path=()):
+    out = []
+    if isinstance(old, dict) and isinstance(new, dict):
+        for k, v in new.items():
+            if k not in old:
+                out.append(("add", path + (k,), v))
+            else:
+                out.extend(_diff_yaml_values(old[k], v, path + (k,)))
+        for k in old:
+            if k not in new:
+                out.append(("remove", path + (k,), old[k]))
+    elif isinstance(old, list) and isinstance(new, list):
+        n = min(len(old), len(new))
+        for i in range(n):
+            out.extend(_diff_yaml_values(old[i], new[i], path + (i,)))
+        for i in range(n, len(new)):
+            out.append(("add", path + (i,), new[i]))
+        for i in range(len(new), len(old)):
+            out.append(("remove", path + (i,), old[i]))
+    elif old != new:
+        out.append(("set", path, new))
+    return out
+
+
+def _scalar_yaml_text(value):
+    try:
+        import yaml
+        s = yaml.safe_dump(value, default_flow_style=True, width=1000).strip()
+        if s.endswith("..."):
+            s = s[:-3].strip()
+        return s
+    except Exception:
+        return str(value)
+
+
+def _dump_yaml_lines(obj):
+    import yaml
+    text = yaml.safe_dump(obj, sort_keys=False, default_flow_style=False)
+    return text.rstrip("\n").split("\n")
+
+
+def _reindent_lines(block_lines, target_indent):
+    lines = list(block_lines)
+    if not lines:
+        return lines
+    first = next((ln for ln in lines if ln.strip()), "")
+    base = len(first) - len(first.lstrip(" "))
+    delta = target_indent - base
+    out = []
+    for ln in lines:
+        if not ln.strip():
+            out.append(ln)
+        elif delta > 0:
+            out.append(" " * delta + ln)
+        elif delta < 0:
+            out.append(ln[(-delta):] if ln.startswith(" " * (-delta)) else ln)
+        else:
+            out.append(ln)
+    return out
+
+
+def _block_insert_index(lines, rec):
+    end = min(rec.get("end", len(lines)), len(lines))
+    idx = end
+    while idx > rec["line"] + 1 and _template_only_line(lines[idx - 1]):
+        idx -= 1
+    return idx
+
+
+def _root_insert_index(lines):
+    idx = len(lines)
+    while idx > 0 and _template_only_line(lines[idx - 1]):
+        idx -= 1
+    return idx
+
+
+def _child_indent(records, parent_path, parent_rec):
+    best = None
+    plen = len(parent_path)
+    for path, recs in records.items():
+        if len(path) != plen + 1 or path[:plen] != parent_path:
+            continue
+        for rec in recs:
+            if rec.get("inline"):
+                continue
+            if not (parent_rec["line"] < rec["line"] < parent_rec.get("end", 1 << 30)):
+                continue
+            if best is None or rec["indent"] < best:
+                best = rec["indent"]
+    if best is None:
+        return parent_rec["indent"] + 2
+    return best
+
+
+def _merge_semantic(raw, old_base, new_base, old_doc, new_doc):
+    changes = _diff_yaml_values(old_doc, new_doc)
+    if not changes:
+        return raw
+    new_records, new_lines = _scan_template_lines(new_base)
+    lines = str(raw).split("\n")
+
+    def new_value_text(path, value):
+        recs = new_records.get(path)
+        if recs and recs[0].get("value") != "":
+            return recs[0]["value"]
+        return _scalar_yaml_text(value)
+
+    def rescan():
+        nonlocal lines, raw_records
+        raw_records, lines = _scan_template_lines("\n".join(lines))
+
+    def keep_template(rec, path):
+        if "{{" not in rec.get("value", ""):
+            return False
+        # Keep a simple templated field (for example `name: {{ .Values.name }}`).
+        # A templated key on a list item is replaced by the new value.
+        return not rec.get("inline") and not any(isinstance(p, int) for p in path)
+
+    def add_path(path, value):
+        nonlocal lines, raw_records
+        recs = raw_records.get(path)
+        if recs:
+            rec = recs[0]
+            if isinstance(value, dict):
+                for k, v in value.items():
+                    add_path(path + (k,), v)
+                return
+            if isinstance(value, list):
+                for i, v in enumerate(value):
+                    add_path(path + (i,), v)
+                return
+            if keep_template(rec, path):
+                return
+            nv = new_value_text(path, value)
+            line = lines[rec["line"]]
+            colon = line.find(":")
+            if colon >= 0:
+                nline = line[:colon + 1] + (" " + nv if nv else "")
+                if nline != line:
+                    lines[rec["line"]] = nline
+                    rescan()
+            return
+        anc = path[:-1]
+        while anc and anc not in raw_records:
+            anc = anc[:-1]
+        insert_path = path[:len(anc) + 1]
+        block_lines = None
+        nrecs = new_records.get(insert_path)
+        if nrecs:
+            nr = nrecs[0]
+            block_lines = new_lines[nr["line"]:nr.get("end", nr["line"] + 1)]
+        if not block_lines:
+            rem = path[len(anc):]
+            obj = value
+            for seg in reversed(rem):
+                if isinstance(seg, int):
+                    arr = [None] * (seg + 1)
+                    arr[seg] = obj
+                    obj = arr
+                else:
+                    obj = {seg: obj}
+            block_lines = _dump_yaml_lines(obj)
+        if not anc:
+            target = 0
+            pos = _root_insert_index(lines)
+        else:
+            arec = raw_records[anc][0]
+            target = _child_indent(raw_records, anc, arec)
+            pos = _block_insert_index(lines, arec)
+        lines[pos:pos] = _reindent_lines(block_lines, target)
+        rescan()
+
+    for kind, path, value in changes:
+        raw_records, lines = _scan_template_lines("\n".join(lines))
+        if kind == "set":
+            recs = raw_records.get(path)
+            if not recs:
+                continue
+            rec = recs[0]
+            if keep_template(rec, path):
+                continue
+            nv = new_value_text(path, value)
+            line = lines[rec["line"]]
+            colon = line.find(":")
+            if colon >= 0:
+                nline = line[:colon + 1] + (" " + nv if nv else "")
+                if nline != line:
+                    lines[rec["line"]] = nline
+        elif kind == "add":
+            add_path(path, value)
+        elif kind == "remove":
+            recs = raw_records.get(path)
+            if not recs:
+                continue
+            rec = recs[0]
+            if rec.get("inline"):
+                continue
+            start, end = rec["line"], min(rec.get("end", rec["line"] + 1), len(lines))
+            block = lines[start:end]
+            if any("{{" in ln for ln in block):
+                continue
+            if rec.get("kind") == "item" or isinstance(value, (dict, list)):
+                del lines[start:end]
+            elif rec.get("value") not in ("", _scalar_yaml_text(value)):
+                continue
+            else:
+                del lines[start]
+    return "\n".join(lines)
+
+
 def merge_raw_template(old_base: str, raw: str, new_base: str) -> str:
     """Carry user template edits from `raw` onto a newer generated manifest.
 
     `old_base` is the generated manifest when the raw template was saved.
     Changes from `old_base` to `new_base` (new or changed CRD values) are
-    applied to `raw`, so later CRD edits appear in the raw template too.
+    applied to `raw`, so later CRD edits appear in the raw template too.  The
+    merge matches key paths in the raw template, so changed values and added
+    keys are placed in their existing block (labels, annotations, data, spec
+    maps, lists) and Helm `{{ }}` lines stay in place.
     """
     if old_base == new_base:
         return raw
     if raw == old_base:
         return new_base
+    try:
+        import yaml
+        old_doc = yaml.safe_load(old_base)
+        new_doc = yaml.safe_load(new_base)
+    except Exception:
+        old_doc = new_doc = None
+    if (old_doc is not None and new_doc is not None
+            and isinstance(old_doc, (dict, list))
+            and isinstance(new_doc, (dict, list))
+            and type(old_doc) is type(new_doc)):
+        try:
+            return _merge_semantic(raw, old_base, new_base, old_doc, new_doc)
+        except Exception:
+            pass
     import difflib
     old_lines = old_base.split("\n")
     raw_lines = raw.split("\n")
@@ -315,24 +620,31 @@ def merge_raw_template(old_base: str, raw: str, new_base: str) -> str:
             res[pos:pos + len(old)] = new
             cursor = pos + len(new)
         else:
+            pre_pos = None
             if pre:
                 start = max(0, cursor - len(pre))
-                pos = _find_line_seq(res, pre, start)
-                if pos is None:
-                    pos = _find_line_seq(res, pre, 0)
-                if pos is not None:
-                    ip = pos + len(pre)
-                    if ip < cursor:
-                        ip = cursor
-                    res[ip:ip] = new
-                    cursor = ip + len(new)
-                    continue
+                pre_pos = _find_line_seq(res, pre, start)
+                if pre_pos is None:
+                    pre_pos = _find_line_seq(res, pre, 0)
+            # Prefer the lines after the insertion point as the anchor.  New
+            # lines added by the CRD values sit between `pre` and `post`, and
+            # user template lines must go after them, not inside them.
             if post:
-                pos = _find_line_seq(res, post, max(0, cursor - 1))
+                after_pre = (pre_pos + len(pre)) if pre_pos is not None else cursor
+                pos = _find_line_seq(res, post, max(cursor, after_pre))
+                if pos is None and pre_pos is not None:
+                    pos = _find_line_seq(res, post, pre_pos + len(pre))
                 if pos is not None:
                     res[pos:pos] = new
                     cursor = pos + len(new)
                     continue
+            if pre_pos is not None:
+                ip = pre_pos + len(pre)
+                if ip < cursor:
+                    ip = cursor
+                res[ip:ip] = new
+                cursor = ip + len(new)
+                continue
             res.extend(new)
             cursor = len(res)
     return "\n".join(res)

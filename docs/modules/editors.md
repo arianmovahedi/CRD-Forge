@@ -17,7 +17,10 @@ Fields: `title`, `desc` (list of lines), `info`, `input`, `cursor`, `edit`,
 `helm_values`, `indent_tab`.
 
 `helm_values` marks a Helm file modal so `app._handle_modal_key` handles Ctrl+S
-and Tab. `indent_tab` enables auto-indent on Enter and the Tab hint.
+and Tab. `indent_tab` enables auto-indent on Enter and the Tab hint. In
+multi-line modals, `app` can attach an `end_prompt` dict to show and move an
+auto-added `{{ end }}` line; see `app.py`. Pressing `F2` toggles line numbers
+(no editor-model change).
 
 ### `EnumModal`
 

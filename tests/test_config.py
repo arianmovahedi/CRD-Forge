@@ -14,6 +14,26 @@ class ConfigTests(BaseCase):
         self.assertEqual(set(config.DEFAULTS), set(config.DOCS))
         self.assertEqual(config.DEFAULTS["indent"], 2)
         self.assertEqual(config.DEFAULTS["web_port"], 8999)
+        self.assertTrue(config.DEFAULTS["line_numbers"])
+        self.assertIn("line_numbers", config.DOCS)
+
+    def test_line_numbers_config_and_env(self):
+        self.write("config.toml", "line_numbers = false\n")
+        self.assertFalse(config.load()["line_numbers"])
+        old = os.environ.get("CRDFORGE_LINE_NUMBERS")
+        try:
+            os.environ["CRDFORGE_LINE_NUMBERS"] = "false"
+            self.write("config.toml", "line_numbers = true\n")
+            self.assertFalse(config.load()["line_numbers"])
+            os.environ["CRDFORGE_LINE_NUMBERS"] = "1"
+            self.assertTrue(config.load()["line_numbers"])
+        finally:
+            if old is None:
+                os.environ.pop("CRDFORGE_LINE_NUMBERS", None)
+            else:
+                os.environ["CRDFORGE_LINE_NUMBERS"] = old
+        text = config.dump()
+        self.assertIn("line_numbers = ", text)
 
     def test_config_path_honors_env(self):
         self.assertEqual(config.config_path(), os.path.join(self.tmp, "config.toml"))
