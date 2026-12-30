@@ -3114,10 +3114,21 @@ def draw_helm(stdscr, app):
     sel = min(app.helm_sel, max(0, len(ents) - 1))
     list_top = area_y + 1
     list_h = max(0, area_h - 2)
+    view = max(0, int(getattr(app, "helm_view", 0) or 0))
+    if list_h > 0:
+        if sel < view:
+            view = sel
+        elif sel >= view + list_h:
+            view = sel - list_h + 1
+        view = max(0, min(view, max(0, len(ents) - list_h)))
+    else:
+        view = 0
+    app.helm_view = view
     for i in range(list_h):
-        if i >= len(ents):
+        idx = view + i
+        if idx >= len(ents):
             break
-        e = ents[i]
+        e = ents[idx]
         if e[0] == "doc":
             label = f"template: {e[2]} {e[3]}"
             color = "light_green"
@@ -3131,7 +3142,7 @@ def draw_helm(stdscr, app):
             label = e[1]
             color = "yellow"
         sp = [(f" {label}", A(color))]
-        if i == sel:
+        if idx == sel:
             sp = [(t, a | A(rev=True)) for t, a in sp]
         draw_spans(stdscr, list_top + i, 0, sp, max_x=left_w - 1)
 
@@ -3278,7 +3289,8 @@ def draw_modal(stdscr, app):
             for i in range(vis):
                 c = ac[view + i]
                 attr = A(rev=True) if (view + i) == m.ac_sel else A("light_cyan")
-                draw_text(stdscr, ac_y + i, ix, f"  {c}", attr, max_x=max_x)
+                mark = "▸ " if (view + i) == m.ac_sel else "  "
+                draw_text(stdscr, ac_y + i, ix, f"{mark}{c}", attr, max_x=max_x)
             ac_y += vis + 1
         base = ac_y
         if m.cel:
@@ -3294,14 +3306,15 @@ def draw_modal(stdscr, app):
             if getattr(m, "indent_tab", False) and m.multiline:
                 from . import config as config_mod
                 if ac_now:
-                    footer = ("↑↓: pick · Tab: insert suggestion · Ctrl+Space: suggestions · "
-                              "Ctrl+S: save · Esc: cancel")
+                    footer = (f"{m.ac_sel + 1}/{len(ac_now)} · ↑↓/PgUp/PgDn: pick · "
+                              "Tab: insert suggestion · Ctrl+Space: suggestions · Ctrl+S: save · Esc: cancel")
                 else:
                     footer = (f"Enter: new line (auto-indent) · Tab: indent {config_mod.get('indent')} "
                               "spaces · Ctrl+Space: suggestions · Ctrl+S: save · Esc: cancel")
             elif m.multiline:
                 if ac_now:
-                    footer = "↑↓: pick · Tab: insert suggestion · Enter: new line · Esc: cancel"
+                    footer = (f"{m.ac_sel + 1}/{len(ac_now)} · ↑↓/PgUp/PgDn: pick · "
+                              "Tab: insert suggestion · Enter: new line · Esc: cancel")
                 else:
                     footer = "Enter: new line · ↑↓: move · Tab: save · Esc: cancel"
             else:

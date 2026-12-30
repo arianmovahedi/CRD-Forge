@@ -2125,13 +2125,24 @@ class App:
             self._update_autocomplete(m, force=True)
             return
         if m is not None and isinstance(m, TextModal) and getattr(m, "autocomplete", None):
+            n = len(m.autocomplete)
             if key == UP:
-                n = len(m.autocomplete)
-                m.ac_sel = (m.ac_sel + n - 1) % n
+                m.ac_sel = max(0, m.ac_sel - 1)
                 return
             if key == DOWN:
-                n = len(m.autocomplete)
-                m.ac_sel = (m.ac_sel + 1) % n
+                m.ac_sel = min(n - 1, m.ac_sel + 1)
+                return
+            if key == PAGEUP:
+                m.ac_sel = max(0, m.ac_sel - 8)
+                return
+            if key == PAGEDOWN:
+                m.ac_sel = min(n - 1, m.ac_sel + 8)
+                return
+            if key == HOME:
+                m.ac_sel = 0
+                return
+            if key == END:
+                m.ac_sel = n - 1
                 return
             if key == TAB:
                 cand = m.autocomplete[m.ac_sel]

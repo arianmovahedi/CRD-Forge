@@ -1,0 +1,19 @@
+{{- range .Values.workers }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Values.namespaces | first | default "default" }}
+spec:
+  schedule: {{ .schedule | quote }}
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: {{ .name }}
+              image: {{ .image }}
+              command: ["sh", "-c", "echo {{ .name }}"]
+{{- end }}

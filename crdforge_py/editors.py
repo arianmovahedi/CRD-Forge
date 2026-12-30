@@ -9,8 +9,8 @@ from typing import List, Optional, Tuple
 
 import yaml
 
-from .keys import (BACKSPACE, DELETE, DOWN, END, ENTER, ESC, HOME, LEFT, RIGHT,
-                   TAB, UP)
+from .keys import (BACKSPACE, DELETE, DOWN, END, ENTER, ESC, HOME, LEFT, PAGEDOWN,
+                   PAGEUP, RIGHT, TAB, UP)
 
 CEL_SNIPPETS = [
     "object.",
@@ -362,13 +362,21 @@ def list_key(app, m, key):
         m.input = cand
         m.cursor = len(cand)
         return m, False
-    if key in (UP, DOWN) and not m.multiline and getattr(m, "suggestions", None):
+    if key in (UP, DOWN, PAGEUP, PAGEDOWN, HOME, END) and not m.multiline and getattr(m, "suggestions", None):
         n = len(m.suggestions)
         if n:
             if key == UP:
-                m.sug_sel = (m.sug_sel + n - 1) % n
+                m.sug_sel = max(0, m.sug_sel - 1)
+            elif key == DOWN:
+                m.sug_sel = min(n - 1, m.sug_sel + 1)
+            elif key == PAGEUP:
+                m.sug_sel = max(0, m.sug_sel - 6)
+            elif key == PAGEDOWN:
+                m.sug_sel = min(n - 1, m.sug_sel + 6)
+            elif key == HOME:
+                m.sug_sel = 0
             else:
-                m.sug_sel = (m.sug_sel + 1) % n
+                m.sug_sel = n - 1
         return m, False
     if key == ENTER and m.multiline:
         _insert(m, "\n")

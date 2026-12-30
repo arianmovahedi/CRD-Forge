@@ -1,0 +1,39 @@
+{{- range $c := .Values.components }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $c.name }}
+  namespace: {{ $.Values.namespaces | first | default "default" }}
+  labels:
+    app: {{ $c.name }}
+    component: {{ $c.name }}
+spec:
+  replicas: {{ $c.replicas }}
+  selector:
+    matchLabels:
+      app: {{ $c.name }}
+  template:
+    metadata:
+      labels:
+        app: {{ $c.name }}
+    spec:
+      containers:
+        - name: {{ $c.name }}
+          image: nginx:1.27
+          ports:
+            - containerPort: {{ $c.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $c.name }}
+  namespace: {{ $.Values.namespaces | first | default "default" }}
+spec:
+  type: ClusterIP
+  selector:
+    app: {{ $c.name }}
+  ports:
+    - port: {{ $c.port }}
+      targetPort: {{ $c.port }}
+{{- end }}

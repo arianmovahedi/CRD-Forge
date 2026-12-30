@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import re
 import shlex
 import subprocess
 import threading
@@ -2544,6 +2545,65 @@ class DiagramBody(BaseModel):
     prefix: str = "deploy"
 
 
+def _split_yaml_docs(text):
+    docs = []
+    cur = []
+    for line in str(text or "").splitlines():
+        if re.match(r"^\s*---\s*$", line):
+            if cur:
+                docs.append("\n".join(cur))
+                cur = []
+        else:
+            cur.append(line)
+    if cur:
+        docs.append("\n".join(cur))
+    return docs
+
+
+def _diagram_docs(text):
+    """Parse diagram input document by document, keeping valid documents."""
+    docs = []
+    warnings = []
+    for chunk in _split_yaml_docs(text):
+        body = [ln for ln in chunk.splitlines()
+                if ln.strip() and not ln.strip().startswith("#")]
+        if not body:
+            continue
+        parsed = None
+        try:
+            parsed = yaml.safe_load(chunk)
+        except yaml.YAMLError as exc:
+            if "{{" in chunk:
+                try:
+                    parsed = yaml.safe_load(helm.placeholder_yaml(chunk))
+                    if parsed is not None:
+                        warnings.append(
+                            "one document used Helm actions; rendered with placeholders")
+                except yaml.YAMLError:
+                    parsed = None
+            if parsed is None:
+                mk = re.search(r"(?m)^\s*kind:\s*([A-Za-z0-9_.-]+)\s*$", chunk)
+                if mk:
+                    kind = mk.group(1)
+                    av = re.search(r"(?m)^\s*apiVersion:\s*([A-Za-z0-9_./-]+)\s*$", chunk)
+                    nm = re.search(r"(?m)^\s*name:\s*(\S[^\n]*?)\s*$", chunk)
+                    ns = re.search(r"(?m)^\s*namespace:\s*(\S[^\n]*?)\s*$", chunk)
+                    meta = {"name": nm.group(1).strip("'\"") if nm else kind.lower()}
+                    if ns:
+                        meta["namespace"] = ns.group(1).strip("'\"")
+                    parsed = {"apiVersion": av.group(1) if av else "v1",
+                              "kind": kind, "metadata": meta}
+                    warnings.append(f"recovered {kind} from invalid YAML: {str(exc).splitlines()[0]}")
+                else:
+                    warnings.append(
+                        f"skipped a document with invalid YAML: {str(exc).splitlines()[0]}")
+        if isinstance(parsed, dict):
+            docs.append(parsed)
+        elif isinstance(parsed, list):
+            docs.extend([d for d in parsed if isinstance(d, dict)])
+    return docs, warnings
+
+
 def _diagram_model(body, request):
     cfg = _web_cfg(request)
     text = body.text or ""
@@ -2554,14 +2614,13 @@ def _diagram_model(body, request):
             raise HTTPException(status_code=404, detail="manifest not found")
         with open(target, encoding="utf-8") as fh:
             text = fh.read()
-    try:
-        docs = [d for d in yaml.safe_load_all(text or "") if isinstance(d, dict)]
-    except yaml.YAMLError as exc:
-        raise HTTPException(status_code=400, detail=f"invalid YAML: {exc}")
+    docs, warnings = _diagram_docs(text)
     ctx = _cluster_ctx(body.context, cfg) or ""
     pairs = [(SimpleNamespace(kind=str(doc.get("kind") or "Resource")), doc)
              for doc in docs]
     model = diagram_mod.build_model(pairs, context=ctx)
+    if warnings:
+        model["warnings"] = warnings
     return model, ctx
 
 
@@ -2576,7 +2635,8 @@ def api_diagram(body: DiagramBody, request: Request = None):
     return JSONResponse({"ok": True, "boxes": boxes,
                          "mermaid": diagram_mod.mermaid_text(model),
                          "namespaces": [ns.get("name") for ns in model.get("namespaces") or []],
-                         "items": items, "context": ctx})
+                         "items": items, "context": ctx,
+                         "warnings": model.get("warnings") or []})
 
 
 @app.post("/api/diagram/save")

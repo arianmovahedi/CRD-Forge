@@ -1,0 +1,22 @@
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "big-sample-chart.fullname" . }}
+  namespace: {{ .Values.namespaces | first | default "default" }}
+  labels:
+{{ include "big-sample-chart.labels" . | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "big-sample-chart.fullname" . }}
+                port:
+                  number: {{ .Values.service.port }}
+{{- end }}

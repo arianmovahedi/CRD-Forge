@@ -79,6 +79,9 @@ def _workload_refs(pod_spec):
         sec = _dict(v.get("secret")).get("secretName")
         if sec:
             refs.append(("Secret", str(sec)))
+        pvc = _dict(v.get("persistentVolumeClaim")).get("claimName")
+        if pvc:
+            refs.append(("PersistentVolumeClaim", str(pvc)))
         proj = _dict(v.get("projected"))
         for src in _list(proj.get("sources")):
             if not isinstance(src, dict):
@@ -89,6 +92,13 @@ def _workload_refs(pod_spec):
             sec = _dict(src.get("secret")).get("name")
             if sec:
                 refs.append(("Secret", str(sec)))
+    sa = ps.get("serviceAccountName") or ps.get("serviceAccount")
+    if isinstance(sa, str) and sa:
+        refs.append(("ServiceAccount", sa))
+    for ips in _list(ps.get("imagePullSecrets")):
+        name = _dict(ips).get("name")
+        if name:
+            refs.append(("Secret", str(name)))
     for c in _list(ps.get("containers")) + _list(ps.get("initContainers")):
         if not isinstance(c, dict):
             continue
@@ -114,21 +124,42 @@ def _workload_refs(pod_spec):
     return refs
 
 
+def _flatten_docs(docs):
+    """Expand Kubernetes ``List`` documents into their items."""
+    out = []
+    for crd, values in docs or []:
+        if crd is None or not isinstance(values, dict):
+            continue
+        kind = getattr(crd, "kind", "") or str(values.get("kind") or "")
+        if (kind.endswith("List") and isinstance(values.get("items"), list)):
+            for item in values.get("items") or []:
+                if isinstance(item, dict):
+                    item_kind = str(item.get("kind") or "Resource")
+                    out.append((_KindOnly(item_kind), item))
+            continue
+        out.append((crd, values))
+    return out
+
+
+class _KindOnly:
+    def __init__(self, kind):
+        self.kind = kind
+
+
 def build_model(docs, context=""):
     """Build a deployment model from ``[(crd, values), ...]``."""
     items = []
     links = []
     counter = 0
     namespace_names = set()
-    for crd, values in docs or []:
-        if crd is None or not isinstance(values, dict):
-            continue
+    declared_namespaces = set()
+    for crd, values in _flatten_docs(docs or []):
         kind = getattr(crd, "kind", "") or "Resource"
         meta = _dict(values.get("metadata"))
         name = str(meta.get("name") or "(unnamed)")
         if kind == "Namespace":
             ns = name
-            namespace_names.add(ns)
+            declared_namespaces.add(ns)
             continue
         if isinstance(meta.get("namespace"), str) and meta["namespace"]:
             ns = meta["namespace"]
@@ -177,10 +208,21 @@ def build_model(docs, context=""):
         }
         if kind == "Ingress":
             item["backends"] = []
+            default_svc = _dict(_dict(_dict(spec.get("defaultBackend"))
+                                      .get("service"))).get("name")
+            if default_svc:
+                item["backends"].append(str(default_svc))
+            for tls in _list(spec.get("tls")):
+                sec = _dict(tls).get("secretName")
+                if sec:
+                    item["refs"].append(("Secret", str(sec)))
             for rule in _list(spec.get("rules")):
                 rule = _dict(rule)
                 for path in _list(_dict(rule.get("http")).get("paths")):
-                    svc = _dict(_dict(_dict(path).get("backend")).get("service")).get("name")
+                    backend = _dict(_dict(path).get("backend"))
+                    svc = _dict(backend.get("service")).get("name")
+                    if not svc:
+                        svc = backend.get("serviceName")
                     if svc:
                         item["backends"].append(str(svc))
         items.append(item)
@@ -226,7 +268,7 @@ def build_model(docs, context=""):
                 add_link(src, target, "uses")
 
     groups = []
-    for ns in sorted(namespace_names):
+    for ns in sorted(namespace_names | declared_namespaces):
         group_items = [i for i in items if i["namespace"] == ns]
         order = {"Service": 0, "Ingress": 0}
         group_items.sort(key=lambda i: (order.get(i["kind"], 1),
@@ -422,27 +464,60 @@ def mermaid_text(model):
     return "\n".join(lines) + "\n"
 
 
-def boxes_text(model, width=64):
-    """Return a simple ASCII boxes view for the TUI."""
+def _wrap_text(text, width):
+    """Wrap text to width without dropping characters (keeps leading indent)."""
+    width = max(1, int(width))
+    out = []
+    for raw in str(text or "").split("\n"):
+        if len(raw) <= width:
+            out.append(raw)
+            continue
+        lead = raw[:len(raw) - len(raw.lstrip(" \t"))]
+        body = raw.strip()
+        avail = max(1, width - len(lead))
+        while len(body) > avail:
+            cut = body.rfind(" ", 0, avail + 1)
+            if cut <= 0:
+                cut = avail
+            out.append(lead + body[:cut].rstrip())
+            body = body[cut:].strip()
+        out.append(lead + body)
+    return out or [""]
+
+
+def boxes_text(model, width=None):
+    """Return a simple ASCII boxes view (wraps lines; width=None shows full lines)."""
     if not model.get("namespaces"):
         return ["(no documents yet — select a CRD or open a chart first)"]
-    out = []
-    inner = max(20, width - 4)
+    logical = []
     for ns in model["namespaces"]:
+        lines = []
+        for item in ns["items"]:
+            lines.append(f"[{item['kind']}] {item['name']}")
+            for d in _detail_lines(item):
+                lines.append("  " + d)
+            for lk in model["links"]:
+                if lk["from"] == item["id"]:
+                    ln = f"  `--> {lk['to_label']}" + (f" ({lk['label']})" if lk.get("label") else "")
+                    lines.append(ln)
+        logical.append((ns, lines))
+    if width is None:
+        needed = max([len("(no resources)") + 4]
+                     + [len(f" namespace: {ns['name']} ") + 4 for ns, _ in logical]
+                     + [len(line) + 4 for _, lines in logical for line in lines])
+        width = max(64, needed)
+    inner = max(20, width - 4)
+    out = []
+    for ns, lines in logical:
         title = f" namespace: {ns['name']} "
         top = "+-" + title + "-" * max(0, width - len(title) - 3) + "+"
         out.append(top)
         if not ns["items"]:
             out.append("| " + "(no resources)".ljust(inner) + " |")
-        for item in ns["items"]:
-            head = f"[{item['kind']}] {item['name']}"
-            out.append("| " + head[:inner].ljust(inner) + " |")
-            for d in _detail_lines(item):
-                out.append("| " + ("  " + d)[:inner].ljust(inner) + " |")
-            for lk in model["links"]:
-                if lk["from"] == item["id"]:
-                    ln = f"  `--> {lk['to_label']}" + (f" ({lk['label']})" if lk.get("label") else "")
-                    out.append("| " + ln[:inner].ljust(inner) + " |")
+        else:
+            for line in lines:
+                for wrapped in _wrap_text(line, inner):
+                    out.append("| " + wrapped[:inner].ljust(inner) + " |")
         out.append("+" + "-" * (inner + 2) + "+")
         out.append("")
     return out
@@ -594,56 +669,70 @@ def _item_png_lines(item, model):
 
 
 def render_png(model, path, context=""):
-    """Render the deployment model to a PNG file and return its path."""
+    """Render the deployment model to a PNG file (all lines wrapped, never cut)."""
     scale = 2
     char_w = 6 * scale
     line_h = 10 * scale
-    max_chars = 78
-    width = 960
+    max_chars = 100
     pad = 24
     ns_gap = 22
-    # measure
+    title = "DEPLOYMENT VIEW"
+    if context:
+        title += f"  ·  {context}"
+    title_lines = _wrap_text(title, max_chars)
     blocks = []
     for ns in model.get("namespaces", []):
-        ns_lines = 1
+        lines = []
+        if not ns["items"]:
+            lines.append(("(NO RESOURCES)", GRAY))
         for item in ns["items"]:
-            ns_lines += len(_item_png_lines(item, model)) + 1
-        blocks.append((ns, ns_lines))
-    total_h = pad * 2 + 46
-    for ns, nlines in blocks:
-        total_h += nlines * line_h + 26 + ns_gap
+            color = BLUE if item["kind"] == "Service" else (
+                GREEN if item["kind"] in WORKLOAD_KINDS or item["kind"] == "Pod" else CYAN)
+            item_lines = _item_png_lines(item, model)
+            for li, text in enumerate(item_lines):
+                c = color
+                if li > 0 and text.lstrip().startswith("-->"):
+                    c = GRAY
+                for wrapped in _wrap_text(text, max_chars):
+                    lines.append((wrapped, c))
+            lines.append(("", 0))
+        blocks.append((ns, lines))
+    longest = max([len(t) for t in title_lines]
+                  + [len("CRDFORGE DEPLOYMENT DIAGRAM")]
+                  + [len(f"NAMESPACE: {ns['name']}") for ns, _ in blocks]
+                  + [len(text) for _, lines in blocks for text, _c in lines
+                     if text] + [60])
+    width = max(960, pad * 2 + longest * char_w + 12)
+    total_h = pad + 66
+    for bi, (ns, lines) in enumerate(blocks):
+        box_h = len(lines) * line_h + 50
+        total_h += box_h + (ns_gap if bi < len(blocks) - 1 else 0)
+    total_h += pad
     if not blocks:
         total_h = 260
     height = max(240, total_h)
     canvas = _Canvas(width, height)
     canvas.rect(0, 0, width, 4, CYAN)
-    title = "DEPLOYMENT VIEW"
-    if context:
-        title += f"  ·  {context}"
-    canvas.text(pad, pad, title[:max_chars], CYAN, scale)
-    canvas.text(pad, pad + line_h + 8,
-                "CRDFORGE DEPLOYMENT DIAGRAM", GRAY, 2)
+    ty = pad
+    for tl in title_lines:
+        canvas.text(pad, ty, tl, CYAN, scale)
+        ty += line_h
+    canvas.text(pad, ty + 8, "CRDFORGE DEPLOYMENT DIAGRAM", GRAY, 2)
     y = pad + 66
     if not blocks:
-        canvas.text(pad, y, "NO RESOURCES YET - SELECT A CRD OR OPEN A CHART", GRAY, scale)
-    for ns, nlines in blocks:
-        box_h = nlines * line_h + 26
+        for wrapped in _wrap_text("NO RESOURCES YET - SELECT A CRD OR OPEN A CHART",
+                                  max_chars):
+            canvas.text(pad, y, wrapped, GRAY, scale)
+            y += line_h
+    for ns, lines in blocks:
+        box_h = len(lines) * line_h + 50
         canvas.frame(pad - 8, y, width - (pad - 8) * 2, box_h, BORDER, 2)
         header = f"NAMESPACE: {ns['name']}"
-        canvas.text(pad + 8, y + 10, header[:max_chars], YELLOW, scale)
-        iy = y + 12 + line_h + 10
-        if not ns["items"]:
-            canvas.text(pad + 18, iy, "(NO RESOURCES)", GRAY, scale)
-        for item in ns["items"]:
-            color = BLUE if item["kind"] == "Service" else (
-                GREEN if item["kind"] in WORKLOAD_KINDS or item["kind"] == "Pod" else CYAN)
-            lines = _item_png_lines(item, model)
-            for li, text in enumerate(lines):
-                c = color
-                if li > 0 and text.lstrip().startswith("-->"):
-                    c = GRAY
-                canvas.text(pad + 18, iy, text[:max_chars], c, scale)
-                iy += line_h
+        canvas.text(pad + 8, y + 10, header, YELLOW, scale)
+        iy = y + 42
+        for text, c in lines:
+            if text:
+                canvas.text(pad + 18, iy, text, c, scale)
             iy += line_h
         y += box_h + ns_gap
     os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)

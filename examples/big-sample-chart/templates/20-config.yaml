@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+  namespace: {{ .Values.namespaces | first | default "default" }}
+  labels:
+{{ include "big-sample-chart.labels" . | nindent 4 }}
+data:
+  greeting: {{ .Values.config.greeting | quote }}
+  logLevel: {{ .Values.config.logLevel | default "info" | quote }}
+{{- if .Values.features.metrics }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-metrics-config
+  namespace: {{ .Values.namespaces | first | default "default" }}
+data:
+  metrics: "true"
+{{- end }}
+{{- with .Values.features.cache }}
+{{- if .enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $.Release.Name }}-cache-config
+  namespace: {{ $.Values.namespaces | first | default "default" }}
+data:
+  size: {{ .size | quote }}
+{{- end }}
+{{- end }}

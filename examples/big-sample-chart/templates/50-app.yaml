@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "big-sample-chart.fullname" . }}
+  namespace: {{ .Values.namespaces | first | default "default" }}
+  labels:
+{{ include "big-sample-chart.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+{{ include "big-sample-chart.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+{{ include "big-sample-chart.selectorLabels" . | nindent 8 }}
+    spec:
+      containers:
+        - name: app
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: {{ .Release.Name }}-config
+            - secretRef:
+                name: {{ .Release.Name }}-secret
+          {{- if .Values.features.tracing }}
+          env:
+            - name: TRACING
+              value: "true"
+          {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "big-sample-chart.fullname" . }}
+  namespace: {{ .Values.namespaces | first | default "default" }}
+  labels:
+{{ include "big-sample-chart.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+{{ include "big-sample-chart.selectorLabels" . | nindent 4 }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: 8080

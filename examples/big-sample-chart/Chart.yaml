@@ -1,0 +1,6 @@
+apiVersion: v2
+name: big-sample-chart
+description: A large sample Helm chart used to test the builder, autocomplete, scrolling and diagram
+type: application
+version: 1.2.3
+appVersion: "2.0.0"
